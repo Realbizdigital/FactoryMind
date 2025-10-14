@@ -1,6 +1,7 @@
 'use client';
 
-import { useFormState, useFormStatus } from 'react-dom';
+import { useActionState } from 'react';
+import { useFormStatus } from 'react-dom';
 import { useEffect } from 'react';
 import { runFaultDetection } from '@/app/actions/factory';
 import { Button } from '@/components/ui/button';
@@ -38,7 +39,7 @@ function SubmitButton() {
 }
 
 export function FaultDetectionForm() {
-  const [state, formAction] = useFormState(runFaultDetection, initialState);
+  const [state, formAction] = useActionState(runFaultDetection, initialState);
   const { toast } = useToast();
 
   useEffect(() => {
