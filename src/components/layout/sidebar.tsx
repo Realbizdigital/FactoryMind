@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Factory, LayoutDashboard, AlertTriangle, Bot, UserCheck, FileText } from 'lucide-react';
+import { Factory, LayoutDashboard, AlertTriangle, Bot, UserCheck, FileText, Camera } from 'lucide-react';
 import {
   Sidebar,
   SidebarHeader,
@@ -11,10 +11,14 @@ import {
   SidebarMenuItem,
   SidebarMenuButton,
   SidebarFooter,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
 } from '@/components/ui/sidebar';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 
 const AppSidebar = () => {
   const pathname = usePathname();
@@ -24,9 +28,10 @@ const AppSidebar = () => {
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/dashboard/fault-detection', label: 'Fault Detection', icon: AlertTriangle },
     { href: '/dashboard/optimization', label: 'Optimization', icon: Bot },
-    { href: '/dashboard/ergonomics', label: 'Ergonomics', icon: UserCheck },
     { href: '/dashboard/reporting', label: 'Reporting', icon: FileText },
   ];
+  
+  const isErgonomicsActive = pathname.startsWith('/dashboard/ergonomics');
 
   return (
     <Sidebar>
@@ -44,7 +49,7 @@ const AppSidebar = () => {
             <SidebarMenuItem key={item.href}>
               <SidebarMenuButton
                 asChild
-                isActive={pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href))}
+                isActive={pathname === item.href}
                 tooltip={{ children: item.label, side: 'right' }}
               >
                 <Link href={item.href}>
@@ -54,6 +59,37 @@ const AppSidebar = () => {
               </SidebarMenuButton>
             </SidebarMenuItem>
           ))}
+          
+          <Collapsible asChild>
+            <>
+              <SidebarMenuItem>
+                <CollapsibleTrigger asChild>
+                  <SidebarMenuButton
+                    isActive={isErgonomicsActive}
+                    tooltip={{ children: 'Ergonomics', side: 'right' }}
+                  >
+                    <UserCheck />
+                    <span>Ergonomics</span>
+                  </SidebarMenuButton>
+                </CollapsibleTrigger>
+              </SidebarMenuItem>
+              <CollapsibleContent asChild>
+                <SidebarMenuSub>
+                  <SidebarMenuSubItem>
+                    <SidebarMenuSubButton asChild isActive={pathname === '/dashboard/ergonomics'}>
+                        <Link href="/dashboard/ergonomics"><FileText />Video Analysis</Link>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                  <SidebarMenuSubItem>
+                    <SidebarMenuSubButton asChild isActive={pathname === '/dashboard/ergonomics/live'}>
+                        <Link href="/dashboard/ergonomics/live"><Camera />Live Analysis</Link>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                </SidebarMenuSub>
+              </CollapsibleContent>
+            </>
+          </Collapsible>
+
         </SidebarMenu>
       </SidebarContent>
       <SidebarFooter>
