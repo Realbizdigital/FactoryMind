@@ -60,31 +60,31 @@ const AppSidebar = () => {
             </SidebarMenuItem>
           ))}
           
-          <Collapsible asChild open={isErgonomicsActive} defaultOpen={isErgonomicsActive}>
+          <Collapsible open={isErgonomicsActive} defaultOpen={isErgonomicsActive} asChild>
             <SidebarMenuItem>
-              <CollapsibleTrigger asChild>
-                <SidebarMenuButton
-                  isActive={isErgonomicsActive}
-                  tooltip={{ children: 'Ergonomics', side: 'right' }}
-                >
-                  <UserCheck />
-                  <span>Ergonomics</span>
-                </SidebarMenuButton>
-              </CollapsibleTrigger>
-              <CollapsibleContent asChild>
-                <SidebarMenuSub>
-                  <SidebarMenuSubItem>
-                    <SidebarMenuSubButton asChild isActive={pathname === '/dashboard/ergonomics'}>
-                        <Link href="/dashboard/ergonomics"><FileText />Video Analysis</Link>
-                    </SidebarMenuSubButton>
-                  </SidebarMenuSubItem>
-                  <SidebarMenuSubItem>
-                    <SidebarMenuSubButton asChild isActive={pathname === '/dashboard/ergonomics/live'}>
-                        <Link href="/dashboard/ergonomics/live"><Camera />Live Analysis</Link>
-                    </SidebarMenuSubButton>
-                  </SidebarMenuSubItem>
-                </SidebarMenuSub>
-              </CollapsibleContent>
+                <CollapsibleTrigger asChild>
+                  <SidebarMenuButton
+                    isActive={isErgonomicsActive}
+                    tooltip={{ children: 'Ergonomics', side: 'right' }}
+                  >
+                    <UserCheck />
+                    <span>Ergonomics</span>
+                  </SidebarMenuButton>
+                </CollapsibleTrigger>
+                <CollapsibleContent asChild>
+                  <SidebarMenuSub>
+                    <SidebarMenuSubItem>
+                      <SidebarMenuSubButton asChild isActive={pathname === '/dashboard/ergonomics'}>
+                          <Link href="/dashboard/ergonomics"><FileText />Video Analysis</Link>
+                      </SidebarMenuSubButton>
+                    </SidebarMenuSubItem>
+                    <SidebarMenuSubItem>
+                      <SidebarMenuSubButton asChild isActive={pathname === '/dashboard/ergonomics/live'}>
+                          <Link href="/dashboard/ergonomics/live"><Camera />Live Analysis</Link>
+                      </SidebarMenuSubButton>
+                    </SidebarMenuSubItem>
+                  </SidebarMenuSub>
+                </CollapsibleContent>
             </SidebarMenuItem>
           </Collapsible>
 
