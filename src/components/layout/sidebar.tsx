@@ -60,7 +60,7 @@ const AppSidebar = () => {
             </SidebarMenuItem>
           ))}
           
-          <Collapsible asChild>
+          <Collapsible asChild open={isErgonomicsActive} defaultOpen={isErgonomicsActive}>
             <SidebarMenuItem>
               <CollapsibleTrigger asChild>
                 <SidebarMenuButton
