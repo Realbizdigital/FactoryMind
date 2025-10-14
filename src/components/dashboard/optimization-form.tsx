@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useActionState } from 'react';
@@ -8,11 +9,21 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Bot, Check, Loader, Rocket, ShieldCheck } from 'lucide-react';
+import { Bot, Check, Loader, Rocket, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
-import { Badge } from '../ui/badge';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 
 const initialState = { message: '', errors: {} };
 
@@ -138,11 +149,32 @@ export function OptimizationForm() {
                             <CardTitle>Suggested Configuration</CardTitle>
                             <CardDescription>AI-generated settings to meet your goals.</CardDescription>
                         </div>
-                        <Button onClick={handleDeploy} disabled={deployStatus !== 'idle'} size="sm">
-                            {deployStatus === 'idle' && <><Rocket className="mr-2 h-4 w-4" />Deploy</>}
-                            {deployStatus === 'deploying' && <><Loader className="mr-2 h-4 w-4 animate-spin" />Deploying...</>}
-                            {deployStatus === 'deployed' && <><Check className="mr-2 h-4 w-4" />Deployed</>}
-                        </Button>
+                         <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button size="sm" disabled={deployStatus !== 'idle'}>
+                              {deployStatus === 'idle' && <><Rocket className="mr-2 h-4 w-4" />Deploy</>}
+                              {deployStatus === 'deploying' && <><Loader className="mr-2 h-4 w-4 animate-spin" />Deploying...</>}
+                              {deployStatus === 'deployed' && <><ShieldCheck className="mr-2 h-4 w-4" />Deployed</>}
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Confirm Secure Deployment</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                You are about to deploy a new configuration to the live production line.
+                                This action uses a secure, atomic update protocol with automated safety checks.
+                                Are you sure you want to proceed?
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancel</AlertDialogCancel>
+                              <AlertDialogAction onClick={handleDeploy}>
+                                <ShieldCheck className="mr-2 h-4 w-4" />
+                                Confirm & Deploy
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
                     </div>
                 </CardHeader>
                 <CardContent>
