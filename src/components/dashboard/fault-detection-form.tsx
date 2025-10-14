@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { AlertCircle, CheckCircle, Lightbulb, Loader, Proportions, Wrench, Thermometer, Gauge, Waves, Zap, Ampere } from 'lucide-react';
+import { AlertCircle, CheckCircle, Lightbulb, Loader, Proportions, Wrench, Thermometer, Gauge, Waves, Zap, Bolt } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { Slider } from '../ui/slider';
@@ -109,7 +109,7 @@ export function FaultDetectionForm() {
                 <SensorSlider name="pressure_psi" label="Pressure (PSI)" icon={<Gauge className='h-4 w-4'/>} value={sensorData.pressure_psi} onChange={handleSliderChange('pressure_psi')} min={50} max={250} step={0.1} />
                 <SensorSlider name="vibration_hz" label="Vibration (Hz)" icon={<Waves className='h-4 w-4'/>} value={sensorData.vibration_hz} onChange={handleSliderChange('vibration_hz')} min={0} max={100} step={0.1} />
                 <SensorSlider name="voltage_v" label="Voltage (V)" icon={<Zap className='h-4 w-4'/>} value={sensorData.voltage_v} onChange={handleSliderChange('voltage_v')} min={200} max={260} step={0.1} />
-                <SensorSlider name="current_a" label="Current (A)" icon={<Ampere className='h-4 w-4'/>} value={sensorData.current_a} onChange={handleSliderChange('current_a')} min={1} max={15} step={0.1} />
+                <SensorSlider name="current_a" label="Current (A)" icon={<Bolt className='h-4 w-4'/>} value={sensorData.current_a} onChange={handleSliderChange('current_a')} min={1} max={15} step={0.1} />
             </div>
             <SubmitButton />
           </form>
