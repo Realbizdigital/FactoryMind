@@ -1,17 +1,16 @@
 
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { useFormStatus } from 'react-dom';
-import { useEffect, useState } from 'react';
 import { runOptimization } from '@/app/actions/factory';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Bot, Check, Loader, Rocket, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { Bot, Check, Loader, Rocket, ShieldCheck, TrendingUp, Zap, UserCheck as UserCheckIcon } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
 import { ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 import {
   AlertDialog,
@@ -24,8 +23,15 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { Checkbox } from '../ui/checkbox';
 
 const initialState = { message: '', errors: {} };
+
+const optimizationGoals = [
+    { id: 'throughput', label: 'Maximize Throughput', icon: <TrendingUp className="h-5 w-5 text-blue-500"/> },
+    { id: 'energy', label: 'Minimize Energy Consumption', icon: <Zap className="h-5 w-5 text-yellow-500"/> },
+    { id: 'ergonomics', label: 'Improve Operator Ergonomics', icon: <UserCheckIcon className="h-5 w-5 text-green-500"/> },
+];
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -72,9 +78,8 @@ export function OptimizationForm() {
 
   const chartData = state.data
     ? [
-        { name: 'Throughput', value: state.data.predictedThroughput, fill: 'var(--color-throughput)' },
-        { name: 'Energy', value: state.data.predictedEnergyConsumption, fill: 'var(--color-energy)' },
-        { name: 'Ergonomics', value: state.data.predictedErgonomicsScore, fill: 'var(--color-ergonomics)' },
+        { name: 'Predicted', throughput: state.data.predictedThroughput, energy: state.data.predictedEnergyConsumption, ergonomics: state.data.predictedErgonomicsScore },
+        { name: 'Current', throughput: Math.round(state.data.predictedThroughput * 0.8), energy: Math.round(state.data.predictedEnergyConsumption * 1.2), ergonomics: Math.round(state.data.predictedErgonomicsScore * 0.9) },
       ]
     : [];
 
@@ -93,14 +98,19 @@ export function OptimizationForm() {
         </CardHeader>
         <CardContent>
           <form action={formAction} className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="optimizationGoals">Optimization Goals</Label>
-              <Textarea
-                id="optimizationGoals"
-                name="optimizationGoals"
-                placeholder="e.g., Maximize throughput, Minimize energy consumption"
-                defaultValue="Maximize throughput, Improve operator ergonomics"
-              />
+            <div className="space-y-4">
+              <Label>Optimization Goals</Label>
+              <div className="space-y-2">
+                {optimizationGoals.map(goal => (
+                    <div key={goal.id} className="flex items-center space-x-3 rounded-md border p-3">
+                        <Checkbox id={goal.id} name="optimizationGoals" value={goal.label} defaultChecked={['throughput', 'ergonomics'].includes(goal.id)}/>
+                        <Label htmlFor={goal.id} className="flex items-center gap-2 font-normal">
+                            {goal.icon}
+                            {goal.label}
+                        </Label>
+                    </div>
+                ))}
+              </div>
               {state.errors?.optimizationGoals && <p className="text-sm font-medium text-destructive">{state.errors.optimizationGoals}</p>}
             </div>
             <div className="space-y-2">
@@ -124,18 +134,26 @@ export function OptimizationForm() {
           <div className="space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle>Predicted Outcomes</CardTitle>
-                <CardDescription>Performance forecast with the suggested configuration.</CardDescription>
+                <CardTitle>Predicted vs. Current Performance</CardTitle>
+                <CardDescription>Forecasted improvements with the suggested configuration.</CardDescription>
               </CardHeader>
               <CardContent>
-                <ChartContainer config={chartConfig} className="h-[200px] w-full">
+                <ChartContainer config={chartConfig} className="h-[250px] w-full">
                   <ResponsiveContainer>
-                    <BarChart data={chartData} layout="vertical" margin={{ left: 10 }}>
-                      <CartesianGrid horizontal={false} />
-                      <XAxis type="number" hide />
-                      <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={80}/>
-                      <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
-                      <Bar dataKey="value" radius={5} />
+                    <BarChart data={chartData} >
+                      <CartesianGrid vertical={false} />
+                       <XAxis
+                        dataKey="name"
+                        tickLine={false}
+                        tickMargin={10}
+                        axisLine={false}
+                      />
+                      <YAxis />
+                      <ChartTooltip content={<ChartTooltipContent />} />
+                      <Legend />
+                      <Bar dataKey="throughput" fill="var(--color-throughput)" radius={4} />
+                      <Bar dataKey="energy" fill="var(--color-energy)" radius={4} />
+                      <Bar dataKey="ergonomics" fill="var(--color-ergonomics)" radius={4} />
                     </BarChart>
                   </ResponsiveContainer>
                 </ChartContainer>
@@ -159,7 +177,7 @@ export function OptimizationForm() {
                           </AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader>
-                              <AlertDialogTitle>Confirm Secure Deployment</AlertDialogTitle>
+                              <CardTitle>Confirm Secure Deployment</CardTitle>
                               <AlertDialogDescription>
                                 You are about to deploy a new configuration to the live production line.
                                 This action uses a secure, atomic update protocol with automated safety checks.

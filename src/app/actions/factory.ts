@@ -69,7 +69,7 @@ export async function runFaultDetection(prevState: FaultDetectionState, formData
 
 // Optimization
 const OptimizationSchema = z.object({
-  optimizationGoals: z.string().min(3, 'Please provide at least one optimization goal.'),
+  optimizationGoals: z.array(z.string()).min(1, 'Please select at least one optimization goal.'),
   constraints: z.string().min(3, 'Please provide at least one constraint.'),
 });
 
@@ -84,10 +84,10 @@ type OptimizationState = {
 
 export async function runOptimization(prevState: OptimizationState, formData: FormData): Promise<OptimizationState> {
   const validatedFields = OptimizationSchema.safeParse({
-    optimizationGoals: formData.get('optimizationGoals'),
+    optimizationGoals: formData.getAll('optimizationGoals'),
     constraints: formData.get('constraints'),
   });
-
+  
   if (!validatedFields.success) {
     return {
       message: 'Invalid form data. Please check the fields and try again.',
@@ -96,13 +96,11 @@ export async function runOptimization(prevState: OptimizationState, formData: Fo
   }
 
   try {
-    const goals = validatedFields.data.optimizationGoals.split(',').map((g) => g.trim());
-
     // Mock data as per the AI flow input requirements
     const result = await optimizeFactoryConfig({
       realTimeData: JSON.stringify({ temperature: 75.5, pressure: 1012, vibration: 0.02, cycle_time_ms: 850 }),
       aiModels: 'FactorySim-v2.1, EnergyPredict-v1.5, ErgoScore-v1.2',
-      optimizationGoals: goals,
+      optimizationGoals: validatedFields.data.optimizationGoals,
       constraints: validatedFields.data.constraints,
     });
     return { message: 'success', data: result };
