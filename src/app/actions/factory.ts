@@ -8,6 +8,10 @@ import {
   ergonomicsAnalysis,
   type ErgonomicsAnalysisOutput,
 } from '@/ai/flows/ergonomics-analysis-flow';
+import { 
+  liveErgonomicsAnalysis, 
+  type LiveErgonomicsAnalysisOutput 
+} from '@/ai/flows/live-ergonomics-analysis-flow';
 import { optimizeFactoryConfig, type OptimizeFactoryConfigOutput } from '@/ai/flows/optimize-factory-config';
 import { z } from 'zod';
 
@@ -152,4 +156,20 @@ export async function runErgonomicsAnalysis(prevState: ErgonomicsState, formData
     console.error(error);
     return { message: 'An unexpected error occurred during ergonomics analysis.' };
   }
+}
+
+// Live Ergonomics Analysis
+export async function runLiveErgonomicsAnalysis(workstationId: string, imageDataUri: string): Promise<LiveErgonomicsAnalysisOutput> {
+    try {
+      const result = await liveErgonomicsAnalysis({
+        workstationId,
+        imageDataUri,
+      });
+      return result;
+    } catch (error) {
+      console.error('Error in live ergonomics analysis:', error);
+      // We throw the error so the client-side can handle it.
+      // This is different from form actions where we return a state.
+      throw new Error('An unexpected error occurred during live analysis.');
+    }
 }
