@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Factory, LayoutDashboard, AlertTriangle, Bot } from 'lucide-react';
+import { Factory, LayoutDashboard, AlertTriangle, Bot, UserCheck } from 'lucide-react';
 import {
   Sidebar,
   SidebarHeader,
@@ -24,6 +24,7 @@ const AppSidebar = () => {
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/dashboard/fault-detection', label: 'Fault Detection', icon: AlertTriangle },
     { href: '/dashboard/optimization', label: 'Optimization', icon: Bot },
+    { href: '/dashboard/ergonomics', label: 'Ergonomics', icon: UserCheck },
   ];
 
   return (
