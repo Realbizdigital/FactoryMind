@@ -23,7 +23,7 @@ The central hub of the application, providing a real-time, at-a-glance overview 
 
 This module moves beyond reactive maintenance by forecasting equipment failures before they happen, a concept known as **Remaining Useful Life (RUL)** prediction.
 
--   **Real-time Analysis**: Users can input simulated sensor data (e.g., temperature, pressure, vibration, voltage) for a specific piece of equipment.
+-   **Real-time Analysis**: Users can input simulated sensor data (e.g., temperature, pressure, vibration, voltage) for a specific piece of equipment using interactive sliders.
 -   **AI-Powered Prediction**: The Genkit-powered AI flow analyzes the data, detects anomalies, and predicts the equipment's RUL (e.g., "15 days," "2000 cycles").
 -   **Actionable Insights**: Based on the analysis, the system provides a confidence score for its prediction and suggests concrete maintenance actions (e.g., "Schedule lubrication for bearing assembly within 48 hours," "Replace coolant filter").
 
@@ -31,8 +31,8 @@ This module moves beyond reactive maintenance by forecasting equipment failures 
 
 This powerful tool allows users to run "what-if" scenarios to find the most optimal factory configuration based on competing objectives.
 
--   **Goal Definition**: Users can select multiple optimization goals, such as maximizing production throughput, minimizing energy consumption, or improving operator ergonomics.
--   **Constraint-Based Analysis**: Users define operational constraints (e.g., "Maintain quality score above 98%," "Robot arm speed not to exceed 1.5 m/s").
+-   **Goal Definition**: Users can select multiple optimization goals from a checklist, such as maximizing production throughput, minimizing energy consumption, or improving operator ergonomics.
+-   **Constraint-Based Analysis**: Users define operational constraints in a text area (e.g., "Maintain quality score above 98%," "Robot arm speed not to exceed 1.5 m/s").
 -   **AI-Generated Suggestions**: The AI engine analyzes the goals and constraints to generate a new, optimized factory configuration (e.g., "Increase conveyor speed by 15%, re-allocate Task A to Station 3").
 -   **Performance Comparison**: The results are presented in a clear chart, comparing the predicted performance of the new configuration against the current setup across all target metrics.
 
