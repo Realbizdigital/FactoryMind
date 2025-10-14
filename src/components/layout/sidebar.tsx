@@ -61,18 +61,16 @@ const AppSidebar = () => {
           ))}
           
           <Collapsible asChild>
-            <>
-              <SidebarMenuItem>
-                <CollapsibleTrigger asChild>
-                  <SidebarMenuButton
-                    isActive={isErgonomicsActive}
-                    tooltip={{ children: 'Ergonomics', side: 'right' }}
-                  >
-                    <UserCheck />
-                    <span>Ergonomics</span>
-                  </SidebarMenuButton>
-                </CollapsibleTrigger>
-              </SidebarMenuItem>
+            <SidebarMenuItem>
+              <CollapsibleTrigger asChild>
+                <SidebarMenuButton
+                  isActive={isErgonomicsActive}
+                  tooltip={{ children: 'Ergonomics', side: 'right' }}
+                >
+                  <UserCheck />
+                  <span>Ergonomics</span>
+                </SidebarMenuButton>
+              </CollapsibleTrigger>
               <CollapsibleContent asChild>
                 <SidebarMenuSub>
                   <SidebarMenuSubItem>
@@ -87,7 +85,7 @@ const AppSidebar = () => {
                   </SidebarMenuSubItem>
                 </SidebarMenuSub>
               </CollapsibleContent>
-            </>
+            </SidebarMenuItem>
           </Collapsible>
 
         </SidebarMenu>
