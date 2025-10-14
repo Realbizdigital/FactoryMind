@@ -1,6 +1,7 @@
 'use client';
 
-import { useFormState, useFormStatus } from 'react-dom';
+import { useActionState } from 'react';
+import { useFormStatus } from 'react-dom';
 import { useEffect, useState } from 'react';
 import { runOptimization } from '@/app/actions/factory';
 import { Button } from '@/components/ui/button';
@@ -26,7 +27,7 @@ function SubmitButton() {
 }
 
 export function OptimizationForm() {
-  const [state, formAction] = useFormState(runOptimization, initialState);
+  const [state, formAction] = useActionState(runOptimization, initialState);
   const { toast } = useToast();
   const [deployStatus, setDeployStatus] = useState<'idle' | 'deploying' | 'deployed'>('idle');
 
