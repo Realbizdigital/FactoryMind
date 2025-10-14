@@ -34,42 +34,67 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
-const RobotStation = ({ x, label, status }: { x: number; label: string; status: 'ok' | 'warning' | 'error' }) => {
-  const statusConfig = {
-    ok: { color: 'hsl(var(--accent))', filter: 'drop-shadow(0 0 3px hsl(var(--accent)))' },
-    warning: { color: '#f59e0b', filter: 'drop-shadow(0 0 3px #f59e0b)' },
-    error: { color: 'hsl(var(--destructive))', filter: 'drop-shadow(0 0 3px hsl(var(--destructive)))' },
-  };
 
-  return (
-    <g transform={`translate(${x}, 40)`}>
-      <path d="M18 8V4.2c0-1.2-1-2.2-2.2-2.2H8.2C7 2 6 3 6 4.2V8" fill="hsl(var(--muted-foreground))" />
-      <path d="M6 8h12v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8Z" fill="hsl(var(--muted-foreground))" opacity="0.8" />
-      <path d="M12 12v5" stroke="hsl(var(--card))" strokeWidth="1.5" strokeLinecap="round" />
-      <circle cx="12" cy="9" r="1" fill="hsl(var(--card))" />
-      <circle cx={18} cy={-15} r="5" fill={statusConfig[status].color} className="status-indicator" style={{ filter: statusConfig[status].filter }} />
-      <text x="12" y="-28" textAnchor="middle" fontSize="12" fill="hsl(var(--foreground))" className="font-semibold">
-        {label}
-      </text>
-    </g>
-  );
-};
+const FactoryLayout = () => {
+    const RobotStation = ({ label, status, style }: { label: string, status: 'ok' | 'warning' | 'error', style: React.CSSProperties }) => {
+        const statusConfig = {
+            ok: { color: 'hsl(var(--accent))', filter: 'drop-shadow(0 0 3px hsl(var(--accent)))' },
+            warning: { color: '#f59e0b', filter: 'drop-shadow(0 0 3px #f59e0b)' },
+            error: { color: 'hsl(var(--destructive))', filter: 'drop-shadow(0 0 3px hsl(var(--destructive)))' },
+        };
 
+        return (
+            <div className="absolute w-24 h-32" style={style}>
+                {/* Base */}
+                <div className="absolute bottom-0 w-full h-4 bg-muted-foreground/50 rounded-t-sm" />
+                {/* Body */}
+                <div className="absolute bottom-4 w-20 h-20 bg-muted-foreground/80 left-1/2 -translate-x-1/2 rounded-sm" />
+                {/* Arm */}
+                <div className="absolute bottom-12 left-1/2 -translate-x-1/2 w-4 h-10 bg-muted-foreground origin-bottom animate-robot-arm">
+                    <div className="w-full h-2 bg-card/80" />
+                </div>
+                 {/* Status Light */}
+                <div 
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full status-indicator"
+                    style={{ backgroundColor: statusConfig[status].color, filter: statusConfig[status].filter }}
+                 />
+                 <div className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs font-semibold text-foreground">{label}</div>
+            </div>
+        )
+    };
 
-const FactoryLayout = () => (
-  <svg viewBox="0 0 700 130" className="w-full h-auto">
-    <rect x="0" y="80" width="700" height="40" rx="5" fill="hsl(var(--muted))" />
-    <g>
-      <path d="M0 100 L 700 100" stroke="hsl(var(--border))" strokeWidth="2" strokeDasharray="10 5" className="animate-[dash_20s_linear_infinite]" />
-      <style>{`@keyframes dash { to { stroke-dashoffset: -1000; } }`}</style>
-    </g>
+    return (
+        <div className="w-full h-[300px] flex items-center justify-center p-4">
+            <div className="relative w-full h-full" style={{ perspective: '800px' }}>
+                {/* Conveyor Belt */}
+                <div className="absolute w-full h-24 bg-muted-foreground/20 top-1/2 -translate-y-1/2" style={{ transform: 'rotateX(60deg)' }}>
+                    <div className="absolute top-0 left-0 w-full h-full bg-[linear-gradient(to_right,hsl(var(--border))_1px,transparent_1px)] bg-[size:20px_100%] animate-conveyor" />
+                </div>
+                
+                {/* Robots */}
+                <div className="absolute w-full h-full" style={{ transform: 'rotateX(60deg) translateY(-20px)' }}>
+                   <RobotStation label="Station 1" status="ok" style={{ left: '10%', bottom: '65%' }} />
+                   <RobotStation label="Station 2" status="ok" style={{ left: '35%', bottom: '65%' }} />
+                   <RobotStation label="Station 3" status="warning" style={{ left: '60%', bottom: '65%' }} />
+                   <RobotStation label="Station 4" status="error" style={{ left: '85%', bottom: '65%' }} />
+                </div>
+            </div>
+             <style>{`
+                @keyframes conveyor {
+                    to { background-position-x: -20px; }
+                }
+                .animate-conveyor { animation: conveyor 0.5s linear infinite; }
 
-    <RobotStation x={100} label="Station 1" status="ok" />
-    <RobotStation x={275} label="Station 2" status="ok" />
-    <RobotStation x={450} label="Station 3" status="warning" />
-    <RobotStation x={625} label="Station 4" status="error" />
-  </svg>
-);
+                @keyframes robot-arm {
+                    0%, 100% { transform: rotate(0deg); }
+                    25% { transform: rotate(20deg); }
+                    75% { transform: rotate(-20deg); }
+                }
+                .animate-robot-arm { animation: robot-arm 4s ease-in-out infinite; }
+            `}</style>
+        </div>
+    )
+}
 
 
 export default function DashboardPage() {
@@ -100,7 +125,7 @@ export default function DashboardPage() {
             <CardTitle>Production Overview</CardTitle>
           </CardHeader>
           <CardContent className="pl-2">
-            <ChartContainer config={chartConfig} className="h-[250px] w-full">
+            <ChartContainer config={chartConfig} className="h-[300px] w-full">
               <ResponsiveContainer>
                 <BarChart data={chartData} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
                   <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} fontSize={12} />
@@ -125,7 +150,7 @@ export default function DashboardPage() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="flex items-center justify-center pt-6">
+          <CardContent className="flex items-center justify-center">
             <FactoryLayout />
           </CardContent>
         </Card>
