@@ -42,7 +42,7 @@ it('keeps sample reports separate from saved data', async () => {
   render(<Reports />);
   await screen.findByText('Packing bench');
   fireEvent.click(screen.getByRole('button', { name: 'Show sample reports' }));
-  expect(screen.getByText(/Sample data �/)).toBeVisible();
+  expect(screen.getByText(/Sample data -/)).toBeVisible();
   expect(readHistory(localStorage).records).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Show my reports' }));
   expect(await screen.findByText('Packing bench')).toBeVisible();

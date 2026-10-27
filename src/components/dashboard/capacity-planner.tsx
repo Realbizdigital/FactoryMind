@@ -171,7 +171,7 @@ export function CapacityPlanner() {
                         id={id + '-error'}
                         className="text-xs text-destructive"
                       >
-                        Enter {field.min}�{field.max}
+                        Enter {field.min}-{field.max}
                         {field.key === 'machines' ? ' whole machines' : ''}.
                       </p>
                     )}
@@ -274,13 +274,13 @@ export function CapacityPlanner() {
         </summary>
         <div className="mt-3 space-y-2 text-sm text-muted-foreground">
           <p>
-            OEE = availability � performance � quality, using fractions. Total
-            units = floor(hours � 3600 � machines � availability � performance �
-            ideal cycle time). Good units = floor(total units � quality).
+            OEE = availability * performance * quality, using fractions. Total
+            units = floor(hours * 3600 * machines * availability * performance /
+            ideal cycle time). Good units = floor(total units * quality).
           </p>
           <p>
-            Daily energy = hours � machines � (availability � active power +
-            downtime fraction � downtime power). Cost = energy � tariff. Active
+            Daily energy = hours * machines * (availability * active power +
+            downtime fraction * downtime power). Cost = energy * tariff. Active
             power is assumed throughout available time, including speed losses
             and rejected units. No demand charges, standby outside scheduled
             hours, startup costs, material costs, or maintenance costs are

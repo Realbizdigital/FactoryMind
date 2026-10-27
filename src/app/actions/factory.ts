@@ -52,7 +52,7 @@ const FaultDetectionSchema = z.object({
       },
       {
         message:
-          'Sensor data must be a JSON object with 1�64 named finite numeric readings.',
+          'Sensor data must be a JSON object with 1-64 named finite numeric readings.',
       }
     ),
 });
