@@ -35,13 +35,25 @@ const FaultDetectionSchema = z.object({
           return (
             typeof parsed === 'object' &&
             !Array.isArray(parsed) &&
-            parsed !== null
+            parsed !== null &&
+            Object.keys(parsed).length > 0 &&
+            Object.keys(parsed).length <= 64 &&
+            Object.entries(parsed).every(
+              ([key, value]) =>
+                key.trim().length > 0 &&
+                key.length <= 64 &&
+                typeof value === 'number' &&
+                Number.isFinite(value)
+            )
           );
         } catch (e) {
           return false;
         }
       },
-      { message: 'Sensor data must be a valid JSON object string.' }
+      {
+        message:
+          'Sensor data must be a JSON object with 1�64 named finite numeric readings.',
+      }
     ),
 });
 

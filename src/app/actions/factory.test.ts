@@ -125,7 +125,7 @@ describe('fault detection', () => {
       (
         await runFaultDetection(
           previous,
-          form({ equipmentType: 'Motor', sensorData: '{}' })
+          form({ equipmentType: 'Motor', sensorData: '{"temperature":75}' })
         )
       ).message
     ).toContain('unexpected error');
@@ -233,3 +233,26 @@ it('handles non-Error provider rejections without logging their contents', async
     })
   );
 });
+
+it.each([
+  '{}',
+  '{"temperature":"hot"}',
+  '{"temperature":null}',
+  '{"temperature":1e400}',
+  '{"":1}',
+  JSON.stringify(
+    Object.fromEntries(
+      Array.from({ length: 65 }, (_, index) => [`sensor${index}`, index])
+    )
+  ),
+])(
+  'rejects sensor data that violates the numeric flow contract: %s',
+  async (sensorData) => {
+    const result = await runFaultDetection(
+      previous,
+      form({ equipmentType: 'Motor', sensorData })
+    );
+    expect(result.errors?.sensorData).toBeDefined();
+    expect(faultDetectionAndPrediction).not.toHaveBeenCalled();
+  }
+);

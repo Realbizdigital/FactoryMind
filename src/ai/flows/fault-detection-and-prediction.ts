@@ -34,6 +34,8 @@ const FaultDetectionAndPredictionOutputSchema = z.object({
     .describe('The predicted remaining useful life of the equipment.'),
   confidenceLevel: z
     .number()
+    .min(0)
+    .max(1)
     .describe('The confidence level of the prediction (0-1).'),
   suggestedActions: z
     .string()
