@@ -4,7 +4,9 @@ export function GET() {
     {
       status: 'ok',
       aiConfigured: Boolean(
-        process.env.GOOGLE_GENAI_API_KEY || process.env.GOOGLE_API_KEY
+        process.env.GEMINI_API_KEY ||
+        process.env.GOOGLE_GENAI_API_KEY ||
+        process.env.GOOGLE_API_KEY
       ),
     },
     { headers: { 'Cache-Control': 'no-store' } }
