@@ -44,6 +44,7 @@ const AppSidebar = () => {
       icon: AlertTriangle,
     },
     { href: '/dashboard/optimization', label: 'Optimization', icon: Bot },
+    { href: '/dashboard/planning', label: 'Capacity Planning', icon: Factory },
     { href: '/dashboard/reporting', label: 'Reporting', icon: FileText },
   ];
 
@@ -78,11 +79,7 @@ const AppSidebar = () => {
             </SidebarMenuItem>
           ))}
 
-          <Collapsible
-            open={isErgonomicsActive}
-            defaultOpen={isErgonomicsActive}
-            asChild
-          >
+          <Collapsible defaultOpen={isErgonomicsActive} asChild>
             <SidebarMenuItem>
               <CollapsibleTrigger asChild>
                 <SidebarMenuButton
