@@ -5,7 +5,13 @@ import { useToast } from '@/hooks/use-toast';
 import { runLiveErgonomicsAnalysis } from '@/app/actions/factory';
 import type { LiveErgonomicsAnalysisOutput } from '@/ai/flows/live-ergonomics-analysis-flow';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from '@/components/ui/card';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -221,7 +227,9 @@ export function LiveErgonomicsAnalysis() {
 
           {analysisResult && (
             <div className="space-y-4">
-              <Alert variant={analysisResult.isOptimal ? 'default' : 'destructive'}>
+              <Alert
+                variant={analysisResult.isOptimal ? 'default' : 'destructive'}
+              >
                 {analysisResult.isOptimal ? (
                   <CheckCircle className="h-4 w-4" />
                 ) : (

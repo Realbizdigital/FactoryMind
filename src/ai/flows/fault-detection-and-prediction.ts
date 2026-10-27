@@ -9,33 +9,50 @@
  * - `FaultDetectionAndPredictionOutput`: The output schema for the `faultDetectionAndPrediction` function.
  */
 
-import {ai} from '@/ai/genkit';
-import {z} from 'genkit';
+import { ai } from '@/ai/genkit';
+import { z } from 'genkit';
 
 const FaultDetectionAndPredictionInputSchema = z.object({
-  sensorData: z.record(z.string(), z.number()).describe('Real-time sensor data from factory equipment.'),
+  sensorData: z
+    .record(z.string(), z.number())
+    .describe('Real-time sensor data from factory equipment.'),
   equipmentType: z.string().describe('The type of equipment being monitored.'),
-  historicalMaintenanceData: z.string().optional().describe('Historical maintenance records for the equipment (optional).'),
+  historicalMaintenanceData: z
+    .string()
+    .optional()
+    .describe('Historical maintenance records for the equipment (optional).'),
 });
-export type FaultDetectionAndPredictionInput = z.infer<typeof FaultDetectionAndPredictionInputSchema>;
+export type FaultDetectionAndPredictionInput = z.infer<
+  typeof FaultDetectionAndPredictionInputSchema
+>;
 
 const FaultDetectionAndPredictionOutputSchema = z.object({
   faultDetected: z.boolean().describe('Whether a fault has been detected.'),
   faultDescription: z.string().describe('A description of the detected fault.'),
-  predictedRemainingUsefulLife: z.string().describe('The predicted remaining useful life of the equipment.'),
-  confidenceLevel: z.number().describe('The confidence level of the prediction (0-1).'),
-  suggestedActions: z.string().describe('Suggested actions to mitigate the fault.'),
+  predictedRemainingUsefulLife: z
+    .string()
+    .describe('The predicted remaining useful life of the equipment.'),
+  confidenceLevel: z
+    .number()
+    .describe('The confidence level of the prediction (0-1).'),
+  suggestedActions: z
+    .string()
+    .describe('Suggested actions to mitigate the fault.'),
 });
-export type FaultDetectionAndPredictionOutput = z.infer<typeof FaultDetectionAndPredictionOutputSchema>;
+export type FaultDetectionAndPredictionOutput = z.infer<
+  typeof FaultDetectionAndPredictionOutputSchema
+>;
 
-export async function faultDetectionAndPrediction(input: FaultDetectionAndPredictionInput): Promise<FaultDetectionAndPredictionOutput> {
+export async function faultDetectionAndPrediction(
+  input: FaultDetectionAndPredictionInput
+): Promise<FaultDetectionAndPredictionOutput> {
   return faultDetectionAndPredictionFlow(input);
 }
 
 const faultDetectionAndPredictionPrompt = ai.definePrompt({
   name: 'faultDetectionAndPredictionPrompt',
-  input: {schema: FaultDetectionAndPredictionInputSchema},
-  output: {schema: FaultDetectionAndPredictionOutputSchema},
+  input: { schema: FaultDetectionAndPredictionInputSchema },
+  output: { schema: FaultDetectionAndPredictionOutputSchema },
   prompt: `You are an expert in analyzing factory equipment data to detect faults and predict remaining useful life.
 
   Analyze the provided sensor data from the {{{equipmentType}}} equipment to determine if any faults are present and predict the remaining useful life.
@@ -62,8 +79,8 @@ const faultDetectionAndPredictionFlow = ai.defineFlow(
     inputSchema: FaultDetectionAndPredictionInputSchema,
     outputSchema: FaultDetectionAndPredictionOutputSchema,
   },
-  async input => {
-    const {output} = await faultDetectionAndPredictionPrompt(input);
+  async (input) => {
+    const { output } = await faultDetectionAndPredictionPrompt(input);
     return output!;
   }
 );

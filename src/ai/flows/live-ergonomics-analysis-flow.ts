@@ -14,27 +14,45 @@ import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 
 const LiveErgonomicsAnalysisInputSchema = z.object({
-  workstationId: z.string().describe('The ID of the workstation being analyzed.'),
+  workstationId: z
+    .string()
+    .describe('The ID of the workstation being analyzed.'),
   imageDataUri: z
     .string()
     .describe(
       "A single image frame of the operator at the workstation, as a data URI that must include a MIME type and use Base64 encoding. Expected format: 'data:<mimetype>;base64,<encoded_data>'."
     ),
 });
-export type LiveErgonomicsAnalysisInput = z.infer<typeof LiveErgonomicsAnalysisInputSchema>;
+export type LiveErgonomicsAnalysisInput = z.infer<
+  typeof LiveErgonomicsAnalysisInputSchema
+>;
 
 const LiveErgonomicsAnalysisOutputSchema = z.object({
-  postureDescription: z.string().describe('A brief, real-time description of the operator\'s current posture.'),
-  immediateRisks: z.array(z.string()).describe('A list of any immediate ergonomic risks detected in the current frame (e.g., "Over-reaching", "Neck bent").'),
-  isOptimal: z.boolean().describe('Whether the current posture is considered ergonomically optimal.'),
+  postureDescription: z
+    .string()
+    .describe(
+      "A brief, real-time description of the operator's current posture."
+    ),
+  immediateRisks: z
+    .array(z.string())
+    .describe(
+      'A list of any immediate ergonomic risks detected in the current frame (e.g., "Over-reaching", "Neck bent").'
+    ),
+  isOptimal: z
+    .boolean()
+    .describe(
+      'Whether the current posture is considered ergonomically optimal.'
+    ),
 });
-export type LiveErgonomicsAnalysisOutput = z.infer<typeof LiveErgonomicsAnalysisOutputSchema>;
+export type LiveErgonomicsAnalysisOutput = z.infer<
+  typeof LiveErgonomicsAnalysisOutputSchema
+>;
 
-
-export async function liveErgonomicsAnalysis(input: LiveErgonomicsAnalysisInput): Promise<LiveErgonomicsAnalysisOutput> {
+export async function liveErgonomicsAnalysis(
+  input: LiveErgonomicsAnalysisInput
+): Promise<LiveErgonomicsAnalysisOutput> {
   return liveErgonomicsAnalysisFlow(input);
 }
-
 
 const prompt = ai.definePrompt({
   name: 'liveErgonomicsAnalysisPrompt',
@@ -53,7 +71,6 @@ Based on this single frame, perform the following analysis:
 
 Your response must be concise and in the required structured format. Prioritize speed and immediate feedback over a deep, comprehensive analysis.`,
 });
-
 
 const liveErgonomicsAnalysisFlow = ai.defineFlow(
   {
