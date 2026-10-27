@@ -120,7 +120,7 @@ export function Reports() {
     ? (
         ergonomics.reduce((sum, value) => sum + value, 0) / ergonomics.length
       ).toFixed(1)
-    : '�';
+    : 'N/A';
   return (
     <div className="space-y-6">
       <div>
@@ -180,7 +180,7 @@ export function Reports() {
       </div>
       {demo && (
         <p role="status" className="rounded-md border border-amber-500 p-3">
-          Sample data � these reports are fictional and are not saved to your
+          Sample data - these reports are fictional and are not saved to your
           history.
         </p>
       )}
@@ -303,7 +303,7 @@ export function Reports() {
       <p role="status" className="text-sm text-muted-foreground">
         {loaded
           ? `${visible.length} matching reports`
-          : 'Loading saved reports�'}
+          : 'Loading saved reports...'}
       </p>
       {loaded && !visible.length && !error && (
         <Card>
@@ -332,7 +332,7 @@ export function Reports() {
                 </span>
               </div>
               <p className="text-sm text-muted-foreground">
-                {kindLabels[record.kind]} �{' '}
+                {kindLabels[record.kind]} -{' '}
                 <time dateTime={record.createdAt}>
                   {new Date(record.createdAt).toLocaleString()}
                 </time>
