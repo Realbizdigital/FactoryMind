@@ -42,26 +42,23 @@ A dedicated suite of tools to enhance operator safety and well-being.
 
 - **Live Ergonomics Monitoring**:
   - Utilizes a live webcam feed to perform real-time ergonomic analysis of an operator at their workstation.
-  - The AI provides continuous feedback on posture, identifying immediate risks like over-reaching or poor neck/back angles.
+  - When enabled, analysis sends sequential snapshots for posture feedback, identifying risks like over-reaching or poor neck/back angles. Sessions stop after 12 requests and stop when the tab is hidden.
   - The UI displays a live posture description and a boolean "Optimal/Not Optimal" status.
 - **Ergonomics Video Analysis**:
   - Allows users to upload pre-recorded videos of workstation tasks for a more in-depth assessment.
   - The AI analyzes the entire video to produce an overall ergonomic score (0-100), identifies specific risk factors with timestamps, assesses operator fatigue, and provides a list of actionable suggestions for improvement.
 
-### 2.5 Secure Over-the-Air (OTA) Deployment Simulation
+### 2.5 Deployment Simulation
 
-This feature simulates the critical process of deploying a new, optimized configuration from the digital twin to the physical hardware on the factory floor.
+Optimization results include a simulated deployment confirmation and progress indicator. The dialog explicitly states that no production hardware is connected and no real safety protocol is executed. This is a UI demonstration, not an OTA update implementation.
 
-- **Safety Confirmation**: When a user decides to deploy a new configuration from the Optimization page, a confirmation dialog appears.
-- **Process Simulation**: The dialog explicitly states that a secure, atomic update protocol with safety checks is being initiated. This reinforces the concept of a safe deployment process, a critical requirement in real-world industrial environments. The UI then simulates the deployment process, providing feedback to the user.
+### 2.6 Saved Reports and Review Workflow
 
-### 2.6 Comprehensive Analytics & Reporting
+The Reporting page retains opt-in analysis summaries and metrics in the current browser, with custom report titles, type/status/text/date filters, review and reopen actions, confirmed deletion, and filtered CSV export. Sample data is clearly labeled and remains separate from saved history. It does not retain uploaded videos, camera frames, or raw sensor readings.
 
-A dedicated page that serves as a foundation for historical data analysis. It is currently a placeholder but is designed to house:
+### 2.7 Offline Capacity and Energy Planning
 
-- Historical trend analysis for KPIs.
-- Downloadable energy usage reports.
-- Ergonomic scorecards to track improvements over time.
+The Capacity Planning page compares baseline and scenario inputs for daily good output, OEE, energy use, daily energy cost, and cost per good unit. It validates assumptions, handles zero-output cases, and displays the calculation method and modeling limits. Users can save planning summaries to reports without an AI provider key.
 
 ## 3. Tech Stack
 
