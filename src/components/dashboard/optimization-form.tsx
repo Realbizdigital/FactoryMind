@@ -133,7 +133,7 @@ export function OptimizationForm() {
           ergonomics: state.data.predictedErgonomicsScore,
         },
         {
-          name: 'Current',
+          name: 'Simulated baseline',
           throughput: Math.round(state.data.predictedThroughput * 0.8),
           energy: Math.round(state.data.predictedEnergyConsumption * 1.2),
           ergonomics: Math.round(state.data.predictedErgonomicsScore * 0.9),

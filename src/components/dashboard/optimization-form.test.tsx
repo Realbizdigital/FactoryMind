@@ -43,12 +43,25 @@ it('shows field errors returned by the server action', () => {
 it('submits selected goal values and edited constraints under the action field names', () => {
   mocks.state = { message: '', errors: {} };
   render(<OptimizationForm />);
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Minimize Energy Consumption' }));
-  fireEvent.change(screen.getByLabelText('Constraints'), { target: { value: 'Keep energy below 50 kWh' } });
-  const element = screen.getByRole('button', { name: 'Run Optimization' }).closest('form')!;
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: 'Minimize Energy Consumption' })
+  );
+  fireEvent.change(screen.getByLabelText('Constraints'), {
+    target: { value: 'Keep energy below 50 kWh' },
+  });
+  const element = screen
+    .getByRole('button', { name: 'Run Optimization' })
+    .closest('form')!;
   let submitted: FormData | undefined;
-  element.addEventListener('submit', event => { event.preventDefault(); submitted = new FormData(element); });
+  element.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitted = new FormData(element);
+  });
   fireEvent.submit(element);
-  expect(submitted!.getAll('optimizationGoals')).toEqual(['Maximize Throughput', 'Minimize Energy Consumption', 'Improve Operator Ergonomics']);
+  expect(submitted!.getAll('optimizationGoals')).toEqual([
+    'Maximize Throughput',
+    'Minimize Energy Consumption',
+    'Improve Operator Ergonomics',
+  ]);
   expect(submitted!.get('constraints')).toBe('Keep energy below 50 kWh');
 });
