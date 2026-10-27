@@ -1,5 +1,7 @@
 'use client';
 
+import { SaveAnalysis } from './save-analysis';
+
 import { useEffect, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { runFaultDetection } from '@/app/actions/factory';
@@ -234,6 +236,14 @@ export function FaultDetectionForm() {
         </h2>
         {state.data ? (
           <div className="space-y-4">
+            <SaveAnalysis
+              draft={{
+                kind: 'fault',
+                title: 'Fault detection analysis',
+                summary: state.data.faultDescription.slice(0, 2000),
+                metrics: { confidence: state.data.confidenceLevel * 100 },
+              }}
+            />
             <Alert
               variant={state.data.faultDetected ? 'destructive' : 'default'}
             >

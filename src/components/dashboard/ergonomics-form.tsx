@@ -1,5 +1,7 @@
 'use client';
 
+import { SaveAnalysis } from './save-analysis';
+
 import { useEffect, useRef, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { runErgonomicsAnalysis } from '@/app/actions/factory';
@@ -187,6 +189,14 @@ export function ErgonomicsAnalysisForm() {
         </h2>
         {state.data ? (
           <div className="space-y-4">
+            <SaveAnalysis
+              draft={{
+                kind: 'ergonomics',
+                title: 'Workstation ergonomics',
+                summary: state.data.suggestions.join('; ').slice(0, 2000),
+                metrics: { ergonomics: state.data.ergonomicScore },
+              }}
+            />
             <Card>
               <CardHeader>
                 <CardTitle>

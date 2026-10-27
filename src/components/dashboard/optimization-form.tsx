@@ -1,5 +1,7 @@
 'use client';
 
+import { SaveAnalysis } from './save-analysis';
+
 import { useEffect, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { runOptimization } from '@/app/actions/factory';
@@ -215,6 +217,18 @@ export function OptimizationForm() {
         </h2>
         {state.data ? (
           <div className="space-y-4">
+            <SaveAnalysis
+              draft={{
+                kind: 'optimization',
+                title: 'Optimization scenario',
+                summary: state.data.analysisReport.slice(0, 2000),
+                metrics: {
+                  throughput: state.data.predictedThroughput,
+                  energy: state.data.predictedEnergyConsumption,
+                  ergonomics: state.data.predictedErgonomicsScore,
+                },
+              }}
+            />
             <Card>
               <CardHeader>
                 <CardTitle>Predicted vs. Simulated Baseline</CardTitle>
