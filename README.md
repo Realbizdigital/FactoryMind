@@ -160,3 +160,23 @@ Docker itself is required to validate this deployment path.
 
 Keep each feature or fix focused and include tests for its behavior. Run all quality checks before opening a PR.
 Do not manufacture commits, contributors, or releases to improve a score; maintenance history must reflect real work.
+
+## Reporting and capacity planning
+
+- **Capacity Planning** (`/dashboard/planning`) works without an AI key. Compare baseline and scenario assumptions for machine capacity, OEE, scheduled energy, and energy cost. Expand the calculation method to inspect formulas and limits. Estimates do not include factory bottlenecks, demand charges, or material costs.
+- **Saved Reports** (`/dashboard/reporting`) replaces the reporting placeholder. Use **Save to reports** after a successful fault, optimization, or ergonomics analysis, or after creating a capacity plan. Name the report to identify a workstation or shift. Saving is opt-in.
+- Reports retain at most 200 summaries and metric sets in the current browser's localStorage. No uploaded media or raw sensor inputs are stored. This is not a shared database or an encrypted archive; export before clearing site data. Provider-generated summaries can contain sensitive information, so review them before saving or exporting.
+- Filter reports by analysis type, review status, search text, or inclusive UTC dates. Mark reports reviewed, reopen them, or confirm deletion. CSV exports contain only matching rows and neutralize spreadsheet formula prefixes. Sample reports are clearly labeled and never saved into real history.
+- Review status records a local workflow choice; it is not a safety approval or hardware deployment authorization. Planner cost values use the selected currency and entered tariff without exchange-rate conversion.
+
+## Live analysis privacy and request limits
+
+The camera opens only after **Enable Camera**. Preview stays local until analysis is enabled. Each analysis sends a resized JPEG snapshot to Google AI. Requests run sequentially, with five seconds after completion before the next request. A session stops after 12 requests, on a provider error, when the camera is stopped, when the page is hidden, or when the component unmounts. Stale responses are discarded and delayed camera permissions are cleaned up.
+
+Stopping cannot cancel an already-submitted provider request. Session limits are client-side cost controls, not authentication or a server-enforced spending quota. Restarting creates a new session. Do not expose paid actions publicly without server-side access controls and usage budgets.
+
+## Operations
+
+`GET /api/health` returns an uncached liveness response and an `aiConfigured` boolean. This checks only whether a supported key variable is present; it does not validate the key or call Google. Use `/api/health` for an HTTP liveness probe, and use deployment-specific readiness checks for real dependencies.
+
+The workspace includes a mobile sidebar toggle, keyboard skip navigation, and a route error screen with retry. Its header labels factory visuals as simulations. The core business-logic coverage scope includes server actions, report storage/export, capacity calculations, and the live-session controller; it is not whole-application coverage.
