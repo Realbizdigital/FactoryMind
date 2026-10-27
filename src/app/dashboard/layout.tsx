@@ -11,7 +11,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset>
+      <SidebarInset className="min-w-0">
         <a
           href="#workspace-content"
           className="sr-only focus:not-sr-only focus:p-3"
@@ -41,7 +41,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <main
           id="workspace-content"
           tabIndex={-1}
-          className="p-4 sm:p-6 lg:p-8 min-h-screen"
+          className="min-w-0 p-4 sm:p-6 lg:p-8 min-h-screen"
         >
           {children}
         </main>
