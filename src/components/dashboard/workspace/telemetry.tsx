@@ -1,6 +1,6 @@
 'use client';
 import { TelemetryAnalytics } from './telemetry-analytics';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
 import type { Asset, WorkOrder } from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
@@ -24,10 +24,18 @@ export function TelemetrySection({
 }) {
   type Page<T> = { items: T[]; total: number };
   const [selectedAsset, setSelectedAsset] = useState('');
+  const revision = useRef(0);
+  useEffect(
+    () => () => {
+      revision.current++;
+    },
+    []
+  );
   const [telemetry, setTelemetry] = useState<
     { id: string; recordedAt: string; readings: Record<string, number> }[]
   >([]);
   const loadTelemetry = async () => {
+    const current = ++revision.current;
     try {
       const result = await apiRequest<
         Page<{
@@ -36,9 +44,9 @@ export function TelemetrySection({
           readings: Record<string, number>;
         }>
       >(`/assets/${selectedAsset}/telemetry?limit=10`);
-      setTelemetry(result.items);
+      if (current === revision.current) setTelemetry(result.items);
     } catch (cause) {
-      fail(cause);
+      if (current === revision.current) fail(cause);
     }
   };
   return (
@@ -57,6 +65,7 @@ export function TelemetrySection({
           className={selectClass}
           value={selectedAsset}
           onChange={(event) => {
+            revision.current++;
             setSelectedAsset(event.target.value);
             setTelemetry([]);
           }}
