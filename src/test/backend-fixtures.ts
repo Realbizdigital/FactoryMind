@@ -52,6 +52,8 @@ export async function backendFixture() {
         : {}),
       ...options.headers,
     };
+    if (options.origin === '') delete headers.origin;
+    if (options.cookie === '') delete headers.cookie;
     return api(
       new Request(config.origin + '/api/v1' + path, {
         method: options.method || 'GET',

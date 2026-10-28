@@ -205,6 +205,20 @@ export async function changePassword(
         'Account changed. Sign in again and retry.'
       );
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
-    audit(db, user.id, 'account.password_changed', user.id, {}, now);
+    const revokedTokens = Number(
+      db
+        .prepare(
+          'UPDATE api_tokens SET revoked_ms = ? WHERE user_id = ? AND revoked_ms IS NULL'
+        )
+        .run(now, user.id).changes
+    );
+    audit(
+      db,
+      user.id,
+      'account.password_changed',
+      user.id,
+      { revokedTokens },
+      now
+    );
   });
 }

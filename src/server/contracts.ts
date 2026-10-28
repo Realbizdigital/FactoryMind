@@ -104,6 +104,7 @@ export const readingsSchema = z
   );
 export const telemetrySchema = z
   .object({
+    batchId: idSchema.optional(),
     samples: z
       .array(
         z
@@ -162,3 +163,12 @@ export const orderFiltersSchema = paginationSchema
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
 export type AssetInput = z.infer<typeof assetSchema>;
 export type OrderInput = z.infer<typeof orderSchema>;
+
+export const telemetrySummarySchema = z
+  .object({
+    metric: z.string().trim().min(1).max(64),
+    bucket: z.enum(['hour', 'day']).default('hour'),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();

@@ -3,7 +3,7 @@
   "info": {
     "title": "FactoryMind API",
     "version": "1.0.0",
-    "description": "Private account-owned operational records and capacity planning. Origin is mandatory on mutations. Single-host SQLite persistence; no hardware control commands."
+    "description": "Private account-owned records and capacity planning. Cookie mutations require exact APP_ORIGIN. Scoped Bearer integrations may omit Origin; any supplied Origin must match. Single-host SQLite; no hardware control commands."
   },
   "servers": [
     {
@@ -1203,7 +1203,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       },
       "post": {
         "operationId": "post_reports",
@@ -1213,11 +1221,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -1383,7 +1391,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/reports/{id}": {
@@ -1534,7 +1550,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       },
       "patch": {
         "operationId": "patch_reports__id_",
@@ -1553,11 +1577,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -1702,7 +1726,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       },
       "delete": {
         "operationId": "delete_reports__id_",
@@ -1721,11 +1753,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -1852,7 +1884,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/reports/import": {
@@ -1864,11 +1904,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -2027,7 +2067,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/reports/export": {
@@ -2225,7 +2273,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/assets": {
@@ -2389,7 +2445,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       },
       "post": {
         "operationId": "post_assets",
@@ -2399,11 +2463,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -2548,7 +2612,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/assets/{id}": {
@@ -2699,7 +2771,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       },
       "patch": {
         "operationId": "patch_assets__id_",
@@ -2718,11 +2798,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -2867,7 +2947,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/assets/{id}/telemetry": {
@@ -3058,7 +3146,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       },
       "post": {
         "operationId": "post_assets__id__telemetry",
@@ -3077,11 +3173,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -3099,9 +3195,12 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 100
+                        },
+                        "replayed": {
+                          "type": "boolean"
                         }
                       },
-                      "required": ["accepted"],
+                      "required": ["accepted", "replayed"],
                       "additionalProperties": false
                     },
                     "requestId": {
@@ -3235,7 +3334,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/work-orders": {
@@ -3408,7 +3515,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       },
       "post": {
         "operationId": "post_work_orders",
@@ -3418,11 +3533,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -3567,7 +3682,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/work-orders/{id}": {
@@ -3718,7 +3841,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       },
       "patch": {
         "operationId": "patch_work_orders__id_",
@@ -3737,11 +3868,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -3886,7 +4017,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/planning/calculate": {
@@ -3898,11 +4037,11 @@
           {
             "in": "header",
             "name": "Origin",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Must equal configured APP_ORIGIN exactly."
+            "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
           }
         ],
         "responses": {
@@ -4047,7 +4186,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/summary": {
@@ -4188,7 +4335,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/v1/audit": {
@@ -4352,7 +4507,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ]
       }
     },
     "/api/health": {
@@ -4438,6 +4601,842 @@
           }
         }
       }
+    },
+    "/api/v1/auth/tokens": {
+      "get": {
+        "operationId": "listIntegrationTokens",
+        "summary": "List newest 200 credential metadata entries",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/TokenMetadata"
+                          }
+                        }
+                      },
+                      "required": ["items"],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createIntegrationToken",
+        "summary": "Create a scoped token with current password proof; return secret once",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TokenCreated"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenCreate"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured APP_ORIGIN."
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "revokeAllIntegrationTokens",
+        "summary": "Revoke every integration token for the signed-in account",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revoked": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": ["revoked"],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured APP_ORIGIN."
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/tokens/{id}": {
+      "delete": {
+        "operationId": "revokeIntegrationToken",
+        "summary": "Idempotently revoke an owned credential",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TokenMetadata"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured APP_ORIGIN."
+          }
+        ]
+      }
+    },
+    "/api/v1/assets/{id}/telemetry/summary": {
+      "get": {
+        "operationId": "summarizeTelemetry",
+        "summary": "Aggregate stored readings into observed UTC buckets; requires telemetry:read for tokens",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TelemetrySummary"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["hour", "day"],
+              "default": "hour"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "description": "Inclusive bounds. Defaults to last 24 hours. Maximum 31 days hourly or 366 days daily. Empty totals have null aggregates; empty buckets are omitted. Until may not exceed now by more than five minutes."
+      }
     }
   },
   "components": {
@@ -4447,6 +5446,12 @@
         "in": "cookie",
         "name": "factorymind_session",
         "description": "Issued by /api/v1/auth/login; HttpOnly SameSite=Lax, Secure on HTTPS."
+      },
+      "integrationToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Opaque API token",
+        "description": "Scoped, expiring account token. Send without a session cookie. Credential management requires sessionCookie."
       }
     },
     "schemas": {
@@ -4995,6 +6000,11 @@
             },
             "minItems": 1,
             "maxItems": 100
+          },
+          "batchId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional replay key scoped to account and asset; retain for retries until the configured pruning window."
           }
         },
         "required": ["samples"],
@@ -5578,6 +6588,217 @@
           }
         },
         "required": ["items", "total", "limit", "offset"],
+        "additionalProperties": false
+      },
+      "TokenCreate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "writeOnly": true
+          },
+          "expiresInDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90
+          },
+          "scopes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 11,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "assets:read",
+                "assets:write",
+                "telemetry:read",
+                "telemetry:write",
+                "reports:read",
+                "reports:write",
+                "work-orders:read",
+                "work-orders:write",
+                "planning:calculate",
+                "summary:read",
+                "audit:read"
+              ]
+            }
+          },
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          }
+        },
+        "required": ["name", "password", "expiresInDays", "scopes"],
+        "additionalProperties": false
+      },
+      "TokenMetadata": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "assets:read",
+                "assets:write",
+                "telemetry:read",
+                "telemetry:write",
+                "reports:read",
+                "reports:write",
+                "work-orders:read",
+                "work-orders:write",
+                "planning:calculate",
+                "summary:read",
+                "audit:read"
+              ]
+            }
+          },
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "scopes",
+          "assetId",
+          "createdAt",
+          "expiresAt",
+          "lastUsedAt",
+          "revokedAt"
+        ],
+        "additionalProperties": false
+      },
+      "TokenCreated": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/TokenMetadata"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Returned exactly once. Store securely."
+          }
+        },
+        "required": ["token", "secret"],
+        "additionalProperties": false
+      },
+      "TelemetrySummary": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string",
+            "enum": ["hour", "day"]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "min": {
+                "type": ["number", "null"]
+              },
+              "max": {
+                "type": ["number", "null"]
+              },
+              "average": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": ["count", "min", "max", "average"],
+            "additionalProperties": false
+          },
+          "buckets": {
+            "type": "array",
+            "maxItems": 745,
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "average": {
+                  "type": "number"
+                }
+              },
+              "required": ["start", "count", "min", "max", "average"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "assetId",
+          "metric",
+          "bucket",
+          "since",
+          "until",
+          "totals",
+          "buckets"
+        ],
         "additionalProperties": false
       }
     }

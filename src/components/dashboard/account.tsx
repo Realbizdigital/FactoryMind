@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { IntegrationTokens } from './integration-tokens';
 import { apiRequest, ACCOUNT_EVENT, type AccountUser } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -124,6 +125,7 @@ export function AccountPanel() {
               </div>
             </CardContent>
           </Card>
+          <IntegrationTokens />
           <Card>
             <CardHeader>
               <CardTitle>Change password</CardTitle>
@@ -148,7 +150,7 @@ export function AccountPanel() {
                     form.reset();
                     setUser(null);
                     setMessage(
-                      'Password updated. Sign in again; all previous sessions were revoked.'
+                      'Password updated. Sign in again; all previous sessions and API tokens were revoked.'
                     );
                     notify();
                   } catch (cause) {

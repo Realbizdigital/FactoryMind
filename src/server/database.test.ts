@@ -25,7 +25,7 @@ it('applies migrations idempotently and rejects checksum drift', () => {
   expect(
     fixture.db.prepare('SELECT count(*) AS count FROM schema_migrations').get()!
       .count
-  ).toBe(1);
+  ).toBe(2);
   fixture.db
     .prepare('UPDATE schema_migrations SET checksum = ? WHERE version = 1')
     .run('tampered');
@@ -126,4 +126,21 @@ it('refuses to run an older application against a newer database version', () =>
   expect(() => migrateDatabase(fixture.db)).toThrow(
     'newer than this application'
   );
+});
+
+it('upgrades a version-one database while preserving accounts and sessions', () => {
+  fixture.db.exec(
+    'DROP TABLE telemetry_batches; DROP TABLE api_tokens; DELETE FROM schema_migrations WHERE version = 2;'
+  );
+  migrateDatabase(fixture.db);
+  expect(
+    fixture.db.prepare('SELECT count(*) AS total FROM users').get()!.total
+  ).toBe(2);
+  expect(
+    fixture.db.prepare('SELECT count(*) AS total FROM sessions').get()!.total
+  ).toBe(2);
+  expect(
+    fixture.db.prepare('SELECT count(*) AS total FROM api_tokens').get()!.total
+  ).toBe(0);
+  expect(fixture.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });

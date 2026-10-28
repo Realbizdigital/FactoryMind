@@ -1,4 +1,5 @@
 'use client';
+import { TelemetryAnalytics } from './telemetry-analytics';
 import { useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
 import type { Asset, WorkOrder } from '@/server/operations';
@@ -79,6 +80,7 @@ export function TelemetrySection({
                   await apiRequest(`/assets/${selectedAsset}/telemetry`, {
                     method: 'POST',
                     body: JSON.stringify({
+                      batchId: crypto.randomUUID(),
                       samples: [
                         {
                           recordedAt: new Date().toISOString(),
@@ -106,6 +108,7 @@ export function TelemetrySection({
             <Button variant="outline" disabled={busy} onClick={loadTelemetry}>
               Load 10 recent samples
             </Button>
+            <TelemetryAnalytics key={selectedAsset} assetId={selectedAsset} />
             <ul className="space-y-2">
               {telemetry.map((sample) => (
                 <li

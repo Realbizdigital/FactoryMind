@@ -23,6 +23,15 @@ CREATE INDEX audit_owner_date ON audit_events(user_id, created_at DESC, id DESC)
 CREATE TABLE rate_counters (scope TEXT NOT NULL, subject TEXT NOT NULL, bucket INTEGER NOT NULL, count INTEGER NOT NULL CHECK(count >= 0), expires_ms INTEGER NOT NULL, PRIMARY KEY(scope, subject, bucket)) STRICT;
 `,
   },
+  {
+    version: 2,
+    sql: `
+CREATE TABLE api_tokens (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL, scopes_json TEXT NOT NULL CHECK(json_valid(scopes_json)), asset_id TEXT REFERENCES assets(id), created_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, last_used_ms INTEGER, revoked_ms INTEGER) STRICT;
+CREATE INDEX api_tokens_owner ON api_tokens(user_id, created_ms DESC);
+CREATE TABLE telemetry_batches (user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), batch_id TEXT NOT NULL, request_hash TEXT NOT NULL, accepted INTEGER NOT NULL CHECK(accepted > 0), created_ms INTEGER NOT NULL, PRIMARY KEY(user_id, asset_id, batch_id)) STRICT;
+CREATE INDEX telemetry_batches_expiry ON telemetry_batches(created_ms);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -101,6 +110,11 @@ export function pruneDatabase(
   retentionDays = 90
 ) {
   return transaction(db, () => ({
+    batches: Number(
+      db
+        .prepare('DELETE FROM telemetry_batches WHERE created_ms < ?')
+        .run(now - retentionDays * 86400000).changes
+    ),
     sessions: Number(
       db.prepare('DELETE FROM sessions WHERE expires_ms <= ?').run(now).changes
     ),
