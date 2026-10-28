@@ -5,12 +5,11 @@ import { calculatePlan, planSchema } from '@/lib/capacity-plan';
 import type { BackendConfig } from './config';
 import { login, register, userByToken, logout, changePassword } from './auth';
 import { readSessionToken, sessionCookie } from './security';
-import { consumeLimits, analysisUsage } from './rate-limit';
+import { consumeLimits } from './rate-limit';
 import { ApiError, notFound } from './errors';
 import * as contract from './contracts';
 import * as reports from './reports';
 import * as operations from './operations';
-import { executeAi } from './ai-api';
 import {
   allow,
   errorResponse,
@@ -133,13 +132,7 @@ export function createApi(
       );
       return result;
     }
-    if (path === 'usage') {
-      allow(request, ['GET']);
-      return json(
-        analysisUsage(db, user.id, config.dailyAiLimit, now),
-        requestId
-      );
-    }
+
     if (path === 'summary') {
       allow(request, ['GET']);
       return json(operations.dashboardSummary(db, user.id, now), requestId);
@@ -324,21 +317,6 @@ export function createApi(
       allow(request, ['POST']);
       return json(
         calculatePlan(planSchema.parse(await readJson(request, 8000))),
-        requestId
-      );
-    }
-    const analysisMatch = /^analysis\/(fault|optimization|live)$/.exec(path);
-    if (analysisMatch) {
-      allow(request, ['POST']);
-      return json(
-        await executeAi(
-          db,
-          user.id,
-          analysisMatch[1],
-          await readJson(request, 600000),
-          config.dailyAiLimit,
-          now
-        ),
         requestId
       );
     }

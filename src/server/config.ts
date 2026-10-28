@@ -3,7 +3,6 @@ export type BackendConfig = {
   origin: string;
   secureCookies: boolean;
   registrationToken: string;
-  dailyAiLimit: number;
   sessionHours: number;
 };
 function positive(name: string, fallback: number, max: number) {
@@ -36,7 +35,6 @@ export function backendConfig(): BackendConfig {
     origin: origin.origin,
     secureCookies: origin.protocol === 'https:',
     registrationToken,
-    dailyAiLimit: positive('AI_DAILY_LIMIT', 100, 10000),
     sessionHours: positive('SESSION_HOURS', 8, 168),
   };
 }

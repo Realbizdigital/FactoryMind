@@ -39,10 +39,9 @@ All paths below have the `/api/v1` prefix.
 | POST      | /analysis/optimization | Session + quota  | Data/model context, goals, constraints                         |
 | POST      | /analysis/live         | Session + quota  | Workstation ID, bounded image data URI                         |
 | GET       | /summary               | Session          | Account totals                                                 |
-| GET       | /usage                 | Session          | Daily AI count and reset                                       |
 | GET       | /audit                 | Session          | limit, offset                                                  |
 
-Public routes outside v1: GET /api/health (liveness/key presence), GET /api/ready (database readiness), GET /api/openapi (specification). Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
+Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
 ## Accounts
 
@@ -154,41 +153,13 @@ cancelled -> open
 
 Keeping the same status while editing metadata is allowed. Direct open-to-completed is rejected. Fields can remove an asset/dueAt using null. GET list accepts limit/offset and optional exact status. No delete or notification endpoint is implemented.
 
-## Planning and AI
+## Capacity planning
 
-Planning POST requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff; ranges/formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner calls the same pure calculation locally without authentication.
-
-Fault POST:
-
-```json
-{
-  "equipmentType": "Motor",
-  "sensorData": { "temperature": 75, "vibration": 0.02 },
-  "historicalMaintenanceData": "Operator-entered history, if available."
-}
-```
-
-Optimization POST:
-
-```json
-{
-  "realTimeData": "{\"temperature\":75}",
-  "aiModels": "Operator-provided model context",
-  "optimizationGoals": ["Maximize Throughput"],
-  "constraints": "Maintain quality above 98%."
-}
-```
-
-Allowed goals are Maximize Throughput, Minimize Energy Consumption, Improve Operator Ergonomics (1-3 values). Context is bounded to 10000 characters, model description 1000, constraints 3-5000. Fault history is optional and max 5000; readings follow the numeric contract.
-
-Live POST accepts workstationId (1-100 trimmed) and imageDataUri (JPEG/PNG/WebP base64 URI, max 500000 characters). Video ergonomics is available through the UI server action, not a separate REST upload endpoint. Video is limited to 500000 bytes and declared MP4/WebM/QuickTime.
-
-Provider keys must be configured. All AI routes and UI actions reserve from the same account budgets (6/minute plus configured daily UTC allowance). A failed provider request remains counted. API calls can return 502 AI_PROVIDER_ERROR; missing provider config gives 503. Results are not automatically persisted. Paid operations have no automatic retries, monetary accounting or guaranteed cancellation.
+POST /planning/calculate requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff. Ranges and formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner uses the same pure calculation locally without authentication.
 
 ## Operational data
 
 - Summary: assets, openWorkOrders, reports, reportsAwaitingReview, samplesReceivedLast24Hours, generatedAt. These are persisted account counts, not dashboard sample KPIs.
-- Usage: used, maximum, remaining, resetsAt; daily reservation count, not actual provider invoice cost.
 - Audit: paginated id/event/resourceId/metadata/createdAt. Passwords, tokens, report content and raw readings are not included. Mutations and audit rows commit together. No audit-delete API exists; operator retention pruning can remove old events.
 
 ## Errors and client behavior
@@ -205,12 +176,11 @@ Provider keys must be configured. All AI routes and UI actions reserve from the 
 | 415    | UNSUPPORTED_MEDIA_TYPE                                                                   | Use application/json                                                 |
 | 429    | RATE_LIMITED                                                                             | Back off using Retry-After; avoid retry storms                       |
 | 500    | INTERNAL_ERROR                                                                           | Retain requestId for operator diagnostics                            |
-| 502    | AI_PROVIDER_ERROR                                                                        | Review provider availability/usage before a deliberate retry         |
-| 503    | BACKEND_UNAVAILABLE, AI_NOT_CONFIGURED                                                   | Operator must fix configuration/storage/provider setup               |
+| 503    | BACKEND_UNAVAILABLE                                                                      | Operator must fix configuration or storage                           |
 
-Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, telemetry 256000, planning 8000, AI JSON 600000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
+Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
 
-Private API traffic also uses a 120/minute account cap. Login, registration, password changes and AI have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
+Private API traffic also uses a 120/minute account cap. Login, registration and password changes have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
 
 ## Integration cautions
 

@@ -2,7 +2,6 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
-  serverExternalPackages: ['genkit', '@genkit-ai/google-genai'],
   images: {
     remotePatterns: [
       {

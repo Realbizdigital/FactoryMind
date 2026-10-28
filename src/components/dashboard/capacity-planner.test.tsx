@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { CapacityPlanner } from './capacity-planner';
 afterEach(cleanup);
-it('calculates a comparison without an AI service', () => {
+it('calculates a comparison without an external service', () => {
   render(<CapacityPlanner />);
   expect(screen.getByRole('table')).toBeVisible();
   expect(screen.getByText(/Scenario energy cost per good unit:/)).toBeVisible();

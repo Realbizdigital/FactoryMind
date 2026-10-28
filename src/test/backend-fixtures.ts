@@ -11,7 +11,6 @@ export async function backendFixture() {
     origin: 'http://localhost:9002',
     secureCookies: false,
     registrationToken: 'test-only-invitation-token-with-48-characters-long',
-    dailyAiLimit: 10,
     sessionHours: 8,
   };
   async function seed(email: string) {

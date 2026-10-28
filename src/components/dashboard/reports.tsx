@@ -314,7 +314,7 @@ export function Reports() {
                 : 'No saved reports yet. Save a successful analysis or a capacity plan to start your history.'}
             </p>
             <Link href="/dashboard/planning" className="underline">
-              Create a capacity plan without an AI key
+              Create a capacity plan
             </Link>
           </CardContent>
         </Card>
