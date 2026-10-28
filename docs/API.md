@@ -1,0 +1,217 @@
+# FactoryMind HTTP API
+
+This reference describes the implemented Node/SQLite backend. See [OpenAPI](openapi.json) for machine-readable operations and schemas, and the [README](../README.md) for provisioning/deployment, retention, privacy and limitations.
+
+## Transport and authentication
+
+Base path: `/api/v1`. All private resources require the `factorymind_session` cookie issued by login. There is no bearer-token or API-key authentication. Browser same-origin requests send cookies automatically; CLI clients need a cookie jar. Do not log, share or commit it.
+
+Every mutation requires `Origin` equal to APP_ORIGIN, even non-browser clients. Missing/wrong Origin returns 403 before mutation. JSON writes require application/json. Duplicate query keys are rejected. There is no open CORS policy.
+
+All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?},requestId}`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
+
+## Endpoint matrix
+
+All paths below have the `/api/v1` prefix.
+
+| Method    | Path                   | Auth             | Body/query                                                     |
+| --------- | ---------------------- | ---------------- | -------------------------------------------------------------- |
+| POST      | /auth/register         | Invitation       | email, name, password, registrationToken                       |
+| POST      | /auth/login            | Public           | email, password                                                |
+| GET       | /auth/me               | Optional session | Returns nullable user, registrationEnabled                     |
+| POST      | /auth/logout           | Session          | No body required                                               |
+| POST      | /auth/logout-all       | Session          | No body required                                               |
+| POST      | /auth/password         | Session          | currentPassword, newPassword                                   |
+| GET       | /reports               | Session          | limit, offset, kind, status, search, since, until              |
+| POST      | /reports               | Session          | kind, title, summary, metrics, optional clientId               |
+| GET       | /reports/{id}          | Owner            | UUID                                                           |
+| PATCH     | /reports/{id}          | Owner            | version and title/summary/status changes                       |
+| DELETE    | /reports/{id}          | Owner            | version                                                        |
+| POST      | /reports/import        | Session          | records: 1-200 browser-format records                          |
+| GET       | /reports/export        | Session          | Report filters; pagination ignored for export                  |
+| GET/POST  | /assets                | Session          | Pagination / asset fields                                      |
+| GET/PATCH | /assets/{id}           | Owner            | UUID / version and changed metadata                            |
+| GET/POST  | /assets/{id}/telemetry | Owner            | Pagination/date-time filters / samples batch                   |
+| GET/POST  | /work-orders           | Session          | Pagination/status filter / work-order fields                   |
+| GET/PATCH | /work-orders/{id}      | Owner            | UUID / version and changed fields/status                       |
+| POST      | /planning/calculate    | Session          | Full capacity plan input                                       |
+| POST      | /analysis/fault        | Session + quota  | Equipment type, numeric readings, optional maintenance history |
+| POST      | /analysis/optimization | Session + quota  | Data/model context, goals, constraints                         |
+| POST      | /analysis/live         | Session + quota  | Workstation ID, bounded image data URI                         |
+| GET       | /summary               | Session          | Account totals                                                 |
+| GET       | /usage                 | Session          | Daily AI count and reset                                       |
+| GET       | /audit                 | Session          | limit, offset                                                  |
+
+Public routes outside v1: GET /api/health (liveness/key presence), GET /api/ready (database readiness), GET /api/openapi (specification). Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
+
+## Accounts
+
+Register with an operator-provisioned invitation:
+
+```json
+{
+  "email": "operator@example.test",
+  "name": "Operator",
+  "password": "REPLACE_WITH_A_UNIQUE_PASSWORD",
+  "registrationToken": "OPERATOR_PROVIDED_INVITATION"
+}
+```
+
+Registration returns 201 with `data.user`, but does not set a session. Email is trimmed/lowercased and must be valid, max 254 characters. Name is 1-100 trimmed characters. Registration/change passwords are 12-128 characters. Invitation must match configured secret; no configured secret closes signup.
+
+Login accepts email/password and returns `data.user` plus HttpOnly SameSite=Lax cookie, Secure on HTTPS. GET /auth/me returns `{user:null,registrationEnabled:boolean}` when signed out. User objects contain id, email, name and createdAt, never a password hash/token.
+
+Logout revokes one session; logout-all revokes every session for the account. Password replacement verifies the old password, stores a new salted hash, revokes every session and clears the current cookie. The client must log in again. Unknown login accounts and wrong passwords use the same error. There is no recovery or verification-email endpoint.
+
+## Reports
+
+Create a private summary:
+
+```json
+{
+  "kind": "planning",
+  "title": "Shift 2 energy scenario",
+  "summary": "Assumptions and estimated result, reviewed by operator.",
+  "metrics": { "goodUnits": 803, "energy": 88.8, "dailyCost": 13.32 },
+  "clientId": "1e3b4c5d-1111-4222-8333-123456789abc"
+}
+```
+
+Kinds: fault, optimization, ergonomics, planning. Title: 1-120 trimmed characters. Summary: at most 2000. Metrics permit only throughput, energy, ergonomics, confidence, goodUnits and dailyCost. Values are finite/nonnegative, at most 1e12; confidence/ergonomics are 0-100. Currency/assumptions belong in summary; metric fields alone do not encode units beyond this convention.
+
+Creation sets server UUID, new status, version 1 and timestamps. Optional clientId is unique within the account. Exact replay returns existing report with 200; new insertion returns 201. Reusing it with different content returns 409 rather than overwriting.
+
+List query defaults: limit=50, offset=0. Maximum limit=100, offset=10000. Return data: `{items,total,limit,offset,nextOffset}`. Ordering is createdAt descending then ID descending. Kinds/statuses are exact; search is a literal case-insensitive title/summary substring; since/until are inclusive YYYY-MM-DD UTC dates. Invalid dates/reversed ranges return 400. Concurrent inserts can shift offset-based pages; this is not snapshot pagination.
+
+Edit requires current version:
+
+```json
+{ "version": 1, "status": "reviewed", "title": "Reviewed scenario" }
+```
+
+Only title, summary and status can change. At least one changed field is required. Status is new/reviewed. Successful edits increment version and updatedAt. DELETE accepts `{version:2}` and returns 204. Stale versions return 409; foreign/missing IDs return 404. Deletion retains an audit event, not report text.
+
+Import accepts `{records:[...]}` in the existing browser record format: id, createdAt, kind, title, summary, metrics, status. Original IDs become client IDs; createdAt is preserved/normalized and may not be over five minutes in the future. The batch is transactional. Exact duplicate content is skipped, conflicting reused IDs roll back the whole batch. Response: `{imported,skipped}`. Browser originals remain unchanged. Review state of an existing server match is not overwritten.
+
+Export applies the same type/status/search/date filters, ignores pagination and emits all matching rows within the 5000-report account cap. Fields are quoted/escaped and spreadsheet-formula prefixes neutralized. It returns a UTF-8 CSV attachment. Exporting does not remove data.
+
+## Asset registry
+
+```json
+{
+  "name": "Motor A",
+  "equipmentType": "Induction motor",
+  "location": "Line 1",
+  "status": "active"
+}
+```
+
+Name: 1-120 characters; equipmentType: 1-100; location: up to 150, default empty. Status defaults active and can be active/maintenance/offline/retired. Records have id, createdAt, updatedAt and version. GET list returns items/total/limit/offset.
+
+PATCH requires version plus changed fields. There is no delete endpoint: retire assets to preserve associated history. Retired assets remain readable/editable but cannot receive new telemetry. Asset status is metadata and never a hardware command. Account limit: 1000.
+
+## Telemetry
+
+```json
+{
+  "samples": [
+    {
+      "recordedAt": "2026-10-28T08:00:00.000Z",
+      "readings": { "temperature_celsius": 75, "vibration_hz": 0.02 }
+    }
+  ]
+}
+```
+
+Batches contain 1-100 samples. Each sample has 1-64 nonempty named metrics; names max 64 characters and numeric values finite from -1e12 to 1e12. Units are caller-defined. Time must be valid offset-aware ISO, no older than 366 days and at most five minutes ahead of server time. Stored times normalize to UTC. The server assigns sample ID and receivedAt.
+
+POST returns 201 `{accepted:N}`. Any invalid sample rolls back the batch. Asset ownership is checked before ingest. Storage cap is 100000 samples/account until operator pruning. Duplicate readings/timestamps are allowed: this endpoint is not deduplicating sensor delivery.
+
+GET accepts limit/offset and optional ISO since/until inclusive recorded-time filters. Return items include id, assetId, recordedAt, receivedAt and readings. Ordering is recordedAt descending then ID descending. This is HTTP storage, not an authenticated hardware-provenance or streaming protocol.
+
+## Maintenance work orders
+
+```json
+{
+  "assetId": null,
+  "title": "Inspect bearings",
+  "description": "Investigate recent vibration readings.",
+  "priority": "high",
+  "dueAt": "2026-10-29T12:00:00.000Z"
+}
+```
+
+Asset is optional/null but must be owned when provided. Title: 1-160 characters; description max 4000, default empty. Priority: low/medium/high/critical, default medium. dueAt is null or ISO timestamp. Creation starts open/version 1. Cap: 5000/account.
+
+PATCH accepts version and changed metadata/status. Allowed state transitions:
+
+```text
+open -> in_progress or cancelled
+in_progress -> completed or cancelled
+completed -> open
+cancelled -> open
+```
+
+Keeping the same status while editing metadata is allowed. Direct open-to-completed is rejected. Fields can remove an asset/dueAt using null. GET list accepts limit/offset and optional exact status. No delete or notification endpoint is implemented.
+
+## Planning and AI
+
+Planning POST requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff; ranges/formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner calls the same pure calculation locally without authentication.
+
+Fault POST:
+
+```json
+{
+  "equipmentType": "Motor",
+  "sensorData": { "temperature": 75, "vibration": 0.02 },
+  "historicalMaintenanceData": "Operator-entered history, if available."
+}
+```
+
+Optimization POST:
+
+```json
+{
+  "realTimeData": "{\"temperature\":75}",
+  "aiModels": "Operator-provided model context",
+  "optimizationGoals": ["Maximize Throughput"],
+  "constraints": "Maintain quality above 98%."
+}
+```
+
+Allowed goals are Maximize Throughput, Minimize Energy Consumption, Improve Operator Ergonomics (1-3 values). Context is bounded to 10000 characters, model description 1000, constraints 3-5000. Fault history is optional and max 5000; readings follow the numeric contract.
+
+Live POST accepts workstationId (1-100 trimmed) and imageDataUri (JPEG/PNG/WebP base64 URI, max 500000 characters). Video ergonomics is available through the UI server action, not a separate REST upload endpoint. Video is limited to 500000 bytes and declared MP4/WebM/QuickTime.
+
+Provider keys must be configured. All AI routes and UI actions reserve from the same account budgets (6/minute plus configured daily UTC allowance). A failed provider request remains counted. API calls can return 502 AI_PROVIDER_ERROR; missing provider config gives 503. Results are not automatically persisted. Paid operations have no automatic retries, monetary accounting or guaranteed cancellation.
+
+## Operational data
+
+- Summary: assets, openWorkOrders, reports, reportsAwaitingReview, samplesReceivedLast24Hours, generatedAt. These are persisted account counts, not dashboard sample KPIs.
+- Usage: used, maximum, remaining, resetsAt; daily reservation count, not actual provider invoice cost.
+- Audit: paginated id/event/resourceId/metadata/createdAt. Passwords, tokens, report content and raw readings are not included. Mutations and audit rows commit together. No audit-delete API exists; operator retention pruning can remove old events.
+
+## Errors and client behavior
+
+| Status | Typical codes                                                                            | Client action                                                        |
+| ------ | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 400    | VALIDATION_ERROR, INVALID_JSON, INVALID_QUERY, INVALID_TIMESTAMP                         | Correct input; do not retry unchanged                                |
+| 401    | AUTH_REQUIRED, INVALID_CREDENTIALS                                                       | Sign in or correct credentials                                       |
+| 403    | ORIGIN_REJECTED, REGISTRATION_DISABLED                                                   | Match configured origin or obtain valid invitation                   |
+| 404    | NOT_FOUND                                                                                | Treat as missing/unavailable; foreign IDs intentionally look missing |
+| 405    | METHOD_NOT_ALLOWED                                                                       | Follow Allow and documented method                                   |
+| 409    | VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, STORAGE_LIMIT, ASSET_RETIRED | Reload/reconcile or resolve resource/retention policy                |
+| 413    | BODY_TOO_LARGE                                                                           | Reduce the actual streamed request size                              |
+| 415    | UNSUPPORTED_MEDIA_TYPE                                                                   | Use application/json                                                 |
+| 429    | RATE_LIMITED                                                                             | Back off using Retry-After; avoid retry storms                       |
+| 500    | INTERNAL_ERROR                                                                           | Retain requestId for operator diagnostics                            |
+| 502    | AI_PROVIDER_ERROR                                                                        | Review provider availability/usage before a deliberate retry         |
+| 503    | BACKEND_UNAVAILABLE, AI_NOT_CONFIGURED                                                   | Operator must fix configuration/storage/provider setup               |
+
+Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, telemetry 256000, planning 8000, AI JSON 600000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
+
+Private API traffic also uses a 120/minute account cap. Login, registration, password changes and AI have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
+
+## Integration cautions
+
+Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no service credentials, webhook callbacks, batch jobs, push notifications or real-time subscriptions. Do not infer these capabilities from resource names.

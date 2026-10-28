@@ -1,28 +1,43 @@
-# Engineering quality and remaining work
+# Quality verification and remaining limits
 
-The supplied assessment reported zero tests, no CI or lint configuration, no environment example, and a large sidebar module. This change adds executable checks rather than asserting a new third-party score.
+The original assessment reported no tests, CI or lint configuration. The project now includes working report/planning workflows and an account-owned persistent backend. This document records the measured scope, not an external score or valuation.
 
-| Area            | Verification added                                                                                                                                                                                                                                   |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tests           | 86 tests: server action success, validation and failure paths; form submission and saved reporting workflows; capacity formulas and validation; camera lifecycle, sequential requests, stale responses and session limits; sidebar toggle regression |
-| Coverage        | Server actions: 100% lines, statements and functions; 88.46% branches. Report storage/export, capacity calculations and the live-session controller have separate enforced coverage thresholds; this is not whole-application coverage.              |
-| CI              | Required lint, formatting, TypeScript, tests and build; separate advisory dependency audit                                                                                                                                                           |
-| Setup           | Locked npm installation, Node 22, environment example, runtime-only Docker credentials                                                                                                                                                               |
-| Maintainability | Sidebar split into four modules below 300 lines, preserving the public import path                                                                                                                                                                   |
-| Robustness      | Bounded text, goal allowlist, video MIME/size checks, live-image validation, redacted JSON failure events                                                                                                                                            |
+## Verified engineering scope
 
-## Security limits
+| Area              | Current evidence                                                                                                                                                     |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tests             | 150 passing tests covering UI actions, planning/report logic, camera lifecycle, real SQLite services, HTTP adapters, authentication, ownership, quotas and readiness |
+| Selected coverage | Combined measured business logic: 94.25% lines, 88.21% branches; backend group: 93.2% lines and 88.4% branches; server actions: 100% lines and 91.42% branches       |
+| CI                | Install, lint, formatting, TypeScript, coverage-enforced tests and production build; advisory production audit                                                       |
+| Persistence       | Checksum-verified forward migrations, SQLite transactions, foreign keys, WAL and optimistic resource versions                                                        |
+| Accounts          | Invited signup, scrypt password hashes, opaque digested sessions, expiry/revocation/password changes and account isolation                                           |
+| Paid analysis     | Session checks and atomic persisted minute/day reservations shared across REST and server actions                                                                    |
+| Operations        | Asset registry, bounded telemetry batches, maintenance status lifecycle, immutable-via-API audit metadata and account totals                                         |
+| Data safety       | Atomic imports/batches, replay-safe report client IDs, strict input contracts, streamed size limits and CSV formula protection                                       |
+| Recovery          | Verified migration, read-only integrity, consistent backup and retention CLI commands against isolated test data                                                     |
+| Documentation     | Comprehensive README, detailed HTTP reference, OpenAPI 3.1 specification and runtime environment example                                                             |
+| Deployment        | Standalone Node start helper, non-root image and persistent-volume Compose configuration                                                                             |
 
-After compatible dependency updates, the local production audit reports 64 affected packages: 59 moderate, 5 high, zero critical. The complete development and production tree reports 70: 59 moderate, 11 high, zero critical. Counts are a snapshot and may change as npm publishes advisories.
+Coverage refers only to modules explicitly listed in vitest.config.mts. It does not represent the whole UI, all possible concurrency schedules, a security audit or industrial validation. Provider calls are mocked in tests. No real factory hardware is contacted.
 
-Remaining high production findings involve Zod 3, Genkit/OpenTelemetry dependencies and Next.js's nested PostCSS. The audit job remains advisory and must be reviewed before deployment. A clean audit is not claimed. Avoid untested major-version overrides of transitive packages.
+## Dependency audit
 
-The application is a simulation and has no authentication, per-user quotas, persistent telemetry backend, or real hardware safety protocol. Server actions can call a paid provider. Add access controls and request budgets before a public production deployment. MIME validation checks the declared type; it does not inspect media bytes.
+Compatible updates removed the initially reported critical advisories. The last measured production audit reported 64 affected packages: 59 moderate, 5 high and zero critical. The full tree reported 70: 59 moderate, 11 high and zero critical. Counts can change as advisories are published; use CI's current output before deployment.
 
-Docker execution was not verified locally because Docker is unavailable. AI tests use mocked providers; successful live Gemini requests require a real key and were not exercised. Longer maintenance history, independent contributors and production reliability require ongoing real work.
+Remaining production findings involve upstream Genkit/OpenTelemetry, Zod and framework PostCSS dependencies. The audit job is advisory and visibly reports failure while these remain. A clean vulnerability audit is not claimed; untested major-version overrides are not presented as fixes.
 
-## Product additions
+## Operational and product boundaries
 
-The reporting placeholder is now a working browser-local report workflow with opt-in named summaries, date/type/status/text filters, review states, confirmed deletion, sample data, and safe CSV exports. Capacity Planning provides a deterministic baseline/scenario comparison with explicit formulas and zero-baseline handling. Health checks require no paid provider calls. Mobile navigation and recovery controls make the existing tools accessible on smaller screens.
+- Accounts are private per user. There are no shared organizations, roles, external identity providers, MFA, email verification or recovery emails.
+- Registration requires an operator invitation and is disabled by default. Lost-account recovery requires an explicitly designed operator procedure; there is no hidden default password.
+- SQLite needs one durable host/local volume. It is not a distributed database, immutable audit ledger or encrypted backup service.
+- Request budgets count attempts, not money. Failed provider calls remain counted. No provider cancellation guarantee, durable queue or invoice-level cost tracking is implemented.
+- Browser reports remain local unless users select the server destination or explicit import. Media is not persisted; numeric telemetry submitted to the backend is persisted.
+- Telemetry is an authenticated HTTP storage contract, not an automatic sensor connector, calibration system or trusted hardware-provenance check.
+- Work orders and asset statuses are records, not machinery commands. Simulated deployment does not execute OTA updates or safety protocols.
+- Uploaded MIME declarations and sizes are checked, but media content is not malware-scanned or certified for industrial safety.
+- Docker is unavailable in this development environment. Its deployment configuration must be exercised on a Docker-capable host.
+- Real paid Gemini requests have not been exercised in verification. Keys, model access and provider budgets require deployment-specific checks.
+- Backups, encryption, TLS, host access controls, retention scheduling and external monitoring remain operator responsibilities.
 
-Live analysis no longer requests a camera automatically. It cleans up pending permission requests, stops tracks on navigation/backgrounding, ignores stale results, resizes snapshots and avoids overlapping provider requests. Each session is capped at 12 calls. This does not replace backend authentication or spending quotas. Reports remain local to one browser and are not a multi-user system.
+The README and API reference distinguish implemented behavior from future integrations. Historical maintenance quality and external valuation require real ongoing work; no artificial contributors, backdated commits or score claims are introduced.

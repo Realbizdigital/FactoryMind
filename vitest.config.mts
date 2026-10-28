@@ -4,6 +4,7 @@ export default defineConfig({
   oxc: { jsx: { runtime: 'automatic' } },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   test: {
+    maxWorkers: 4,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     coverage: {
@@ -13,8 +14,15 @@ export default defineConfig({
         'src/lib/analysis-history.ts',
         'src/lib/capacity-plan.ts',
         'src/hooks/use-live-analysis.ts',
+        'src/server/{auth,security,rate-limit,reports,operations,http,database,config,analysis-access,ai-api,api}.ts',
       ],
       thresholds: {
+        'src/server/**': {
+          lines: 80,
+          branches: 70,
+          functions: 80,
+          statements: 80,
+        },
         'src/app/actions/factory.ts': {
           lines: 85,
           branches: 80,
