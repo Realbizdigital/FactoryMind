@@ -23,8 +23,12 @@ try {
     );
   else if (command === 'integrity') {
     const checks = db.prepare('PRAGMA integrity_check').all();
-    console.log(JSON.stringify(checks));
-    if (checks.some((row) => row.integrity_check !== 'ok'))
+    const foreignKeys = db.prepare('PRAGMA foreign_key_check').all();
+    console.log(JSON.stringify({ integrity: checks, foreignKeys }));
+    if (
+      checks.some((row) => row.integrity_check !== 'ok') ||
+      foreignKeys.length > 0
+    )
       process.exitCode = 1;
   } else if (command === 'backup') {
     if (!process.argv[3])
