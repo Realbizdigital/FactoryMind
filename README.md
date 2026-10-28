@@ -62,7 +62,7 @@ Browser and server reports are separate destinations. Existing local history is 
 
 ## Requirements
 
-- **Node.js 22.13.0 or newer** and npm. CI and Docker use the Node 22 release line.
+- **Node.js 22.13.0 or newer** and npm. CI covers Node 22 and 24 on Linux and Node 24 on Windows; Docker uses Node 22.
 - A writable **persistent local filesystem**. SQLite is built into Node; no external database installation or native driver compilation is required.
 - A modern browser.
 - Optional Docker/Compose for container deployment.
@@ -250,7 +250,7 @@ npm run db:check
 
 Backup uses SQLite VACUUM INTO to produce a consistent copy including committed WAL content. Supply a new/empty filename; existing backup data is not silently overwritten. Protect copies like credentials and store them outside the application host according to your retention policy.
 
-`db:check` opens the configured database read-only and runs PRAGMA integrity_check; it does not initialize or migrate it. Check a backup by setting FACTORYMIND_DB_PATH to its filename. An `ok` result does not replace a restore exercise or application-level checks.
+`db:check` opens the configured database read-only and runs PRAGMA integrity_check and foreign_key_check; it does not initialize or migrate it. Check a backup by setting FACTORYMIND_DB_PATH to its filename. The command returns integrity and foreignKeys arrays and exits unsuccessfully for corruption or broken references. A clean result does not replace a restore exercise or application-level checks.
 
 ### Restore runbook
 
@@ -395,9 +395,9 @@ npm run build
 
 The suite combines React components, deterministic planner/browser-storage cases and **real SQLite integration tests**. Backend tests use isolated in-memory databases or named temporary files. Cases cover passwords, revocation/expiry, account isolation, edit conflicts, Origin/body-size handling, transaction rollback, telemetry timestamps, maintenance transitions, persistent request limits, backup consistency and migration checksums.
 
-Tests use isolated data and do not contact industrial hardware. Fixture emails/passwords are test-only. Do not run experiments against production data. Coverage targets specifically listed business-logic modules, not the entire product or industrial model validity. Inspect generated coverage output and assertions when changing boundaries.
+Tests use isolated data and do not contact industrial hardware. Fixture emails/passwords are test-only. Do not run experiments against production data. Coverage includes server code, shared logic, dashboard components, API route handlers and the error boundary. Generated UI primitives, illustration metadata and tests are excluded; coverage does not establish industrial model validity. Inspect generated coverage output and assertions when changing boundaries.
 
-GitHub Actions runs install, lint, formatting, typecheck, tests and build on push/PR. A separate advisory production-dependency audit may fail while upstream advisories remain; review it before deployment. Dependabot checks npm and Actions dependencies weekly. Passing functional checks does not establish a clean security audit.
+GitHub Actions runs install, lint, formatting, typecheck, tests and build on push/PR. A blocking audit checks all dependencies and fails on any reported vulnerability. Dependabot checks npm and Actions dependencies weekly. Passing functional checks does not establish a clean security audit.
 
 ## Commands
 
@@ -465,7 +465,7 @@ This is a functioning account backend, not a complete enterprise identity servic
 - No MFA, SSO, verification email, password recovery, administrator console, service-account tokens, team role model, webhooks, notifications, distributed queue, socket streaming or industrial connector is implemented.
 - Metric names/units are caller-defined. Numeric validation does not establish calibration, provenance or trusted sensor identity.
 - Audit rows share the same database and are prunable; a database administrator can modify them. They are not a compliance-grade immutable ledger.
-- Known upstream dependency advisories remain. Read the advisory audit job before deployment.
+- Dependency advisories change over time. Run the blocking audit and review the latest CI result before deployment.
 - Host filesystem access can reveal the database/environment; secure the deployment boundary and backup copies.
 
 See [quality and operational limits](docs/quality.md) for test coverage, dependency findings and deployment boundaries.
@@ -501,3 +501,15 @@ GET `/api/v1/assets/{id}/telemetry/summary?metric=temperature_celsius&bucket=hou
 Results contain count, minimum, maximum and mean per observed UTC bucket and across the whole selected range. The overall mean is weighted by the number of readings. Samples missing the selected metric are excluded. Empty results return count zero and null aggregate values; empty buckets are omitted. Metric names are treated literally, including punctuation. Values retain the caller's units: name metrics consistently. This is descriptive aggregation, not anomaly detection or a prediction.
 
 Schema migration 2 adds `api_tokens` and `telemetry_batches` without changing existing accounts or operational records. Back up before upgrading. Older application versions intentionally refuse newer schema versions; rollback requires the matching database backup.
+
+## Verification and security operations
+
+Run `npm run audit` to check all locked dependencies; the CI job fails on any reported vulnerability. Zod is on the patched major 4 line. An npm override updates Next.js's transitive PostCSS within major 8; review and remove it when a framework release resolves that dependency and the clean audit remains green.
+
+`npm run test:smoke` requires a production build. It creates an isolated database and ephemeral localhost server, exercises authentication, Origin checks, scoped tokens, telemetry replay/aggregation, reports and work orders, then backs up, restores and verifies persistence. It removes only its own temporary directory. Never run destructive tests against a production account.
+
+For browser verification, run `npx playwright install chromium` and `npm run test:e2e` after building. Playwright starts a separate localhost server and database. It tests offline saving, account/workspace actions, mobile overflow and axe WCAG checks. Automated checks do not certify complete accessibility.
+
+CI verifies Node 22 and 24 on Linux and Node 24 on Windows, uploads scoped coverage reports, builds and exercises the production application, builds/tests the Docker image, and publishes a runtime SPDX SBOM artifact. CodeQL runs on changes and weekly. GitHub Actions are pinned to immutable commits and Dependabot proposes updates. Browser failure traces contain disposable fixtures; artifacts have bounded retention.
+
+See [contributing](CONTRIBUTING.md), [security policy](SECURITY.md), [threat model](docs/THREAT-MODEL.md), [operations and recovery](docs/OPERATIONS.md), and [changelog](CHANGELOG.md).
