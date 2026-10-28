@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { AccountLink } from '@/components/dashboard/account';
 import AppSidebar from '@/components/layout/sidebar';
 import Link from 'next/link';
 import {
@@ -30,6 +31,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
             aria-label="Workspace shortcuts"
             className="ml-auto flex gap-4 text-sm"
           >
+            <AccountLink />
+            <Link className="underline" href="/dashboard/workspace">
+              Server workspace
+            </Link>
             <Link className="underline" href="/dashboard/planning">
               Plan capacity
             </Link>

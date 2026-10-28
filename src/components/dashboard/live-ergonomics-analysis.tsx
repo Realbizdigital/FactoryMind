@@ -66,9 +66,10 @@ export function LiveErgonomicsAnalysis() {
             )}
           </CardTitle>
           <CardDescription>
-            Camera preview stays on this device until you enable analysis.
-            Analysis sends a JPEG snapshot to Google AI, with up to 12 requests
-            per session and at least 5 seconds between completed requests.
+            Sign in before enabling paid analysis. Camera preview stays on this
+            device until you enable analysis. Analysis sends a JPEG snapshot to
+            Google AI, with up to 12 requests per session and at least 5 seconds
+            between completed requests.
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -37,6 +37,7 @@ const AppSidebar = () => {
   const userAvatar = PlaceHolderImages.find((img) => img.id === 'user-avatar');
 
   const menuItems = [
+    { href: '/dashboard/workspace', label: 'Server Workspace', icon: Factory },
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     {
       href: '/dashboard/fault-detection',
@@ -135,7 +136,7 @@ const AppSidebar = () => {
           <div className="flex flex-col overflow-hidden">
             <span className="text-sm font-medium truncate">Operator</span>
             <span className="text-xs text-sidebar-foreground/70 truncate">
-              operator@factorymind.ai
+              Simulation workspace
             </span>
           </div>
         </div>
