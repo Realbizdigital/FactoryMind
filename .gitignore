@@ -50,3 +50,7 @@ firestore-debug.log
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# Browser test artifacts
+/playwright-report/
+/test-results/
