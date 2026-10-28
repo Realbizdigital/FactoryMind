@@ -10,33 +10,63 @@
  * - OptimizeFactoryConfigOutput - The output type for the optimizeFactoryConfig function.
  */
 
-import {ai} from '@/ai/genkit';
-import {z} from 'genkit';
+import { ai } from '@/ai/genkit';
+import { z } from 'genkit';
 
 const OptimizeFactoryConfigInputSchema = z.object({
-  realTimeData: z.string().describe('Real-time data from the factory, including sensor readings, control signals, etc.'),
-  aiModels: z.string().describe('AI models for simulating factory operations and predicting outcomes.'),
+  realTimeData: z
+    .string()
+    .describe(
+      'Real-time data from the factory, including sensor readings, control signals, etc.'
+    ),
+  aiModels: z
+    .string()
+    .describe(
+      'AI models for simulating factory operations and predicting outcomes.'
+    ),
   optimizationGoals: z
     .array(z.string())
     .describe(
       'A list of optimization goals, such as maximizing throughput, minimizing energy consumption, and improving operator ergonomics.'
     ),
-  constraints: z.string().describe('Constraints on the optimization, such as physical limitations of the factory.'),
+  constraints: z
+    .string()
+    .describe(
+      'Constraints on the optimization, such as physical limitations of the factory.'
+    ),
 });
-export type OptimizeFactoryConfigInput = z.infer<typeof OptimizeFactoryConfigInputSchema>;
+export type OptimizeFactoryConfigInput = z.infer<
+  typeof OptimizeFactoryConfigInputSchema
+>;
 
 const OptimizeFactoryConfigOutputSchema = z.object({
-  suggestedConfig: z.string().describe('The suggested factory configuration to optimize the specified goals.'),
-  predictedThroughput: z.number().describe('The predicted throughput of the factory with the suggested configuration.'),
+  suggestedConfig: z
+    .string()
+    .describe(
+      'The suggested factory configuration to optimize the specified goals.'
+    ),
+  predictedThroughput: z
+    .number()
+    .describe(
+      'The predicted throughput of the factory with the suggested configuration.'
+    ),
   predictedEnergyConsumption: z
     .number()
-    .describe('The predicted energy consumption of the factory with the suggested configuration.'),
+    .describe(
+      'The predicted energy consumption of the factory with the suggested configuration.'
+    ),
   predictedErgonomicsScore: z
     .number()
-    .describe('The predicted ergonomics score of the factory with the suggested configuration.'),
-  analysisReport: z.string().describe('A detailed analysis report of the optimization scenario.'),
+    .describe(
+      'The predicted ergonomics score of the factory with the suggested configuration.'
+    ),
+  analysisReport: z
+    .string()
+    .describe('A detailed analysis report of the optimization scenario.'),
 });
-export type OptimizeFactoryConfigOutput = z.infer<typeof OptimizeFactoryConfigOutputSchema>;
+export type OptimizeFactoryConfigOutput = z.infer<
+  typeof OptimizeFactoryConfigOutputSchema
+>;
 
 export async function optimizeFactoryConfig(
   input: OptimizeFactoryConfigInput
@@ -46,8 +76,8 @@ export async function optimizeFactoryConfig(
 
 const prompt = ai.definePrompt({
   name: 'optimizeFactoryConfigPrompt',
-  input: {schema: OptimizeFactoryConfigInputSchema},
-  output: {schema: OptimizeFactoryConfigOutputSchema},
+  input: { schema: OptimizeFactoryConfigInputSchema },
+  output: { schema: OptimizeFactoryConfigOutputSchema },
   prompt: `You are an AI-driven optimization tool for factory configurations.
 
 You will analyze the provided real-time data, AI models, optimization goals, and constraints to suggest an optimized factory configuration.
@@ -70,8 +100,8 @@ const optimizeFactoryConfigFlow = ai.defineFlow(
     inputSchema: OptimizeFactoryConfigInputSchema,
     outputSchema: OptimizeFactoryConfigOutputSchema,
   },
-  async input => {
-    const {output} = await prompt(input);
+  async (input) => {
+    const { output } = await prompt(input);
     return output!;
   }
 );

@@ -1,11 +1,14 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
-import { useToast } from '@/hooks/use-toast';
-import { runLiveErgonomicsAnalysis } from '@/app/actions/factory';
-import type { LiveErgonomicsAnalysisOutput } from '@/ai/flows/live-ergonomics-analysis-flow';
+import { useLiveAnalysis } from '@/hooks/use-live-analysis';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from '@/components/ui/card';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -21,108 +24,21 @@ import {
 import { Switch } from '../ui/switch';
 
 export function LiveErgonomicsAnalysis() {
-  const { toast } = useToast();
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const analysisIntervalRef = useRef<NodeJS.Timeout | null>(null);
-
-  const [hasCameraPermission, setHasCameraPermission] = useState(false);
-  const [isCameraOn, setIsCameraOn] = useState(false);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysisResult, setAnalysisResult] =
-    useState<LiveErgonomicsAnalysisOutput | null>(null);
-  const [workstationId, setWorkstationId] = useState('LIVE-STATION-01');
-
-  const startCamera = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      setHasCameraPermission(true);
-      setIsCameraOn(true);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch (error) {
-      console.error('Error accessing camera:', error);
-      setHasCameraPermission(false);
-      setIsCameraOn(false);
-      toast({
-        variant: 'destructive',
-        title: 'Camera Access Denied',
-        description:
-          'Please enable camera permissions in your browser settings.',
-      });
-    }
-  };
-
-  const stopCamera = () => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const stream = videoRef.current.srcObject as MediaStream;
-      stream.getTracks().forEach((track) => track.stop());
-      videoRef.current.srcObject = null;
-    }
-    setIsCameraOn(false);
-    stopAnalysis();
-  };
-
-  const captureFrame = (): string | null => {
-    if (videoRef.current && canvasRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const context = canvas.getContext('2d');
-      if (context) {
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        return canvas.toDataURL('image/jpeg');
-      }
-    }
-    return null;
-  };
-
-  const performAnalysis = async () => {
-    const imageDataUri = captureFrame();
-    if (!imageDataUri) return;
-
-    try {
-      const result = await runLiveErgonomicsAnalysis(
-        workstationId,
-        imageDataUri
-      );
-      setAnalysisResult(result);
-    } catch (error: any) {
-      console.error(error);
-      toast({
-        variant: 'destructive',
-        title: 'Analysis Failed',
-        description: error.message || 'Could not get analysis from the AI.',
-      });
-      stopAnalysis(); // Stop on error
-    }
-  };
-
-  const startAnalysis = () => {
-    if (analysisIntervalRef.current) return;
-    setIsAnalyzing(true);
-    setAnalysisResult(null);
-    performAnalysis(); // Perform one immediately
-    analysisIntervalRef.current = setInterval(performAnalysis, 5000); // Analyze every 5 seconds
-  };
-
-  const stopAnalysis = () => {
-    if (analysisIntervalRef.current) {
-      clearInterval(analysisIntervalRef.current);
-      analysisIntervalRef.current = null;
-    }
-    setIsAnalyzing(false);
-  };
-
-  useEffect(() => {
-    startCamera();
-    return () => {
-      stopCamera();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const {
+    videoRef,
+    canvasRef,
+    isCameraOn,
+    hasCameraPermission,
+    isAnalyzing,
+    analysisResult,
+    workstationId,
+    setWorkstationId,
+    callCount,
+    startCamera,
+    stopCamera,
+    startAnalysis,
+    stopAnalysis,
+  } = useLiveAnalysis();
 
   return (
     <div className="grid gap-8 lg:grid-cols-2">
@@ -150,7 +66,10 @@ export function LiveErgonomicsAnalysis() {
             )}
           </CardTitle>
           <CardDescription>
-            The AI is monitoring this feed for ergonomic analysis.
+            Sign in before enabling paid analysis. Camera preview stays on this
+            device until you enable analysis. Analysis sends a JPEG snapshot to
+            Google AI, with up to 12 requests per session and at least 5 seconds
+            between completed requests.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -173,12 +92,23 @@ export function LiveErgonomicsAnalysis() {
             )}
           </div>
           <div className="mt-4 space-y-4">
+            {isCameraOn && (
+              <Button variant="outline" onClick={stopCamera}>
+                Turn off camera
+              </Button>
+            )}
+            <p role="status" className="text-sm text-muted-foreground">
+              Requests this session: {callCount} / 12. Stopping prevents new
+              requests; an in-flight request may still complete. Camera and
+              analysis stop when this tab is hidden.
+            </p>
             <div className="space-y-2">
               <Label htmlFor="workstationId">Workstation ID</Label>
               <Input
                 id="workstationId"
                 value={workstationId}
                 onChange={(e) => setWorkstationId(e.target.value)}
+                maxLength={100}
                 disabled={isAnalyzing}
               />
             </div>
@@ -221,7 +151,9 @@ export function LiveErgonomicsAnalysis() {
 
           {analysisResult && (
             <div className="space-y-4">
-              <Alert variant={analysisResult.isOptimal ? 'default' : 'destructive'}>
+              <Alert
+                variant={analysisResult.isOptimal ? 'default' : 'destructive'}
+              >
                 {analysisResult.isOptimal ? (
                   <CheckCircle className="h-4 w-4" />
                 ) : (

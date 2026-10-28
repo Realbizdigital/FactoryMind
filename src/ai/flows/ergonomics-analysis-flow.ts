@@ -14,7 +14,9 @@ import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 
 const ErgonomicsAnalysisInputSchema = z.object({
-  workstationId: z.string().describe('The ID of the workstation being analyzed.'),
+  workstationId: z
+    .string()
+    .describe('The ID of the workstation being analyzed.'),
   operatorId: z.string().describe('The ID of the operator in the video.'),
   videoDataUri: z
     .string()
@@ -22,26 +24,56 @@ const ErgonomicsAnalysisInputSchema = z.object({
       "A video of the operator at the workstation, as a data URI that must include a MIME type and use Base64 encoding. Expected format: 'data:<mimetype>;base64,<encoded_data>'."
     ),
 });
-export type ErgonomicsAnalysisInput = z.infer<typeof ErgonomicsAnalysisInputSchema>;
+export type ErgonomicsAnalysisInput = z.infer<
+  typeof ErgonomicsAnalysisInputSchema
+>;
 
 const ErgonomicsAnalysisOutputSchema = z.object({
-  ergonomicScore: z.number().min(0).max(100).describe('An overall ergonomics score from 0 (poor) to 100 (excellent).'),
-  riskFactors: z.array(z.object({
-    type: z.string().describe('The type of ergonomic risk (e.g., "Awkward Posture", "Repetitive Motion", "Forceful Exertion").'),
-    description: z.string().describe('A detailed description of the identified risk.'),
-    severity: z.enum(['Low', 'Medium', 'High']).describe('The severity level of the risk.'),
-    timestamp: z.string().describe('The approximate timestamp in the video where the risk occurs (e.g., "0:15-0:22").'),
-  })).describe('A list of identified ergonomic risk factors.'),
-  fatigueLevel: z.enum(['Low', 'Moderate', 'High', 'Very High']).describe('The assessed fatigue level of the operator.'),
-  suggestions: z.array(z.string()).describe('A list of actionable suggestions to improve ergonomics and reduce risk.'),
+  ergonomicScore: z
+    .number()
+    .min(0)
+    .max(100)
+    .describe('An overall ergonomics score from 0 (poor) to 100 (excellent).'),
+  riskFactors: z
+    .array(
+      z.object({
+        type: z
+          .string()
+          .describe(
+            'The type of ergonomic risk (e.g., "Awkward Posture", "Repetitive Motion", "Forceful Exertion").'
+          ),
+        description: z
+          .string()
+          .describe('A detailed description of the identified risk.'),
+        severity: z
+          .enum(['Low', 'Medium', 'High'])
+          .describe('The severity level of the risk.'),
+        timestamp: z
+          .string()
+          .describe(
+            'The approximate timestamp in the video where the risk occurs (e.g., "0:15-0:22").'
+          ),
+      })
+    )
+    .describe('A list of identified ergonomic risk factors.'),
+  fatigueLevel: z
+    .enum(['Low', 'Moderate', 'High', 'Very High'])
+    .describe('The assessed fatigue level of the operator.'),
+  suggestions: z
+    .array(z.string())
+    .describe(
+      'A list of actionable suggestions to improve ergonomics and reduce risk.'
+    ),
 });
-export type ErgonomicsAnalysisOutput = z.infer<typeof ErgonomicsAnalysisOutputSchema>;
+export type ErgonomicsAnalysisOutput = z.infer<
+  typeof ErgonomicsAnalysisOutputSchema
+>;
 
-
-export async function ergonomicsAnalysis(input: ErgonomicsAnalysisInput): Promise<ErgonomicsAnalysisOutput> {
+export async function ergonomicsAnalysis(
+  input: ErgonomicsAnalysisInput
+): Promise<ErgonomicsAnalysisOutput> {
   return ergonomicsAnalysisFlow(input);
 }
-
 
 const prompt = ai.definePrompt({
   name: 'ergonomicsAnalysisPrompt',
@@ -61,7 +93,6 @@ Based on the video, perform the following analysis:
 
 Your response must be in a structured format.`,
 });
-
 
 const ergonomicsAnalysisFlow = ai.defineFlow(
   {
