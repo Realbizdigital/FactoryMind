@@ -1,0 +1,126 @@
+// @vitest-environment node
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { mkdtempSync, readdirSync, unlinkSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import {
+  openDatabase,
+  migrateDatabase,
+  pruneDatabase,
+  transaction,
+} from './database';
+import { reserveAnalysis, analysisUsage } from './rate-limit';
+import { backendFixture } from '@/test/backend-fixtures';
+let fixture: Awaited<ReturnType<typeof backendFixture>>;
+beforeEach(async () => {
+  fixture = await backendFixture();
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+});
+afterEach(() => {
+  fixture.db.close();
+  vi.restoreAllMocks();
+});
+it('applies migrations idempotently and rejects checksum drift', () => {
+  migrateDatabase(fixture.db);
+  expect(
+    fixture.db.prepare('SELECT count(*) AS count FROM schema_migrations').get()!
+      .count
+  ).toBe(1);
+  fixture.db
+    .prepare('UPDATE schema_migrations SET checksum = ? WHERE version = 1')
+    .run('tampered');
+  expect(() => migrateDatabase(fixture.db)).toThrow('checksum mismatch');
+});
+it('rolls back failed transactions', () => {
+  expect(() =>
+    transaction(fixture.db, () => {
+      fixture.db
+        .prepare('INSERT INTO rate_counters VALUES (?, ?, ?, ?, ?)')
+        .run('scope', 'subject', 1, 1, 2);
+      throw new Error('rollback');
+    })
+  ).toThrow();
+  expect(fixture.db.prepare('SELECT * FROM rate_counters').all()).toHaveLength(
+    0
+  );
+});
+it('enforces shared per-minute and daily AI budgets with atomic rollback', () => {
+  for (let index = 0; index < 6; index++)
+    reserveAnalysis(fixture.db, fixture.alice.id, 7, fixture.now());
+  expect(() =>
+    reserveAnalysis(fixture.db, fixture.alice.id, 7, fixture.now())
+  ).toThrow('budget exhausted');
+  expect(
+    analysisUsage(fixture.db, fixture.alice.id, 7, fixture.now()).used
+  ).toBe(6);
+  fixture.advance(60000);
+  reserveAnalysis(fixture.db, fixture.alice.id, 7, fixture.now());
+  expect(() =>
+    reserveAnalysis(fixture.db, fixture.alice.id, 7, fixture.now())
+  ).toThrow();
+  const minute = fixture.db
+    .prepare(
+      "SELECT count FROM rate_counters WHERE scope = 'ai-minute' AND subject = ? AND bucket = ?"
+    )
+    .get(fixture.alice.id, Math.floor(fixture.now() / 60000));
+  expect(minute!.count).toBe(1);
+  fixture.advance(86400000);
+  expect(
+    analysisUsage(fixture.db, fixture.alice.id, 7, fixture.now()).remaining
+  ).toBe(7);
+});
+it('persists data and quota counters across database reopen and produces a consistent backup', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'factorymind-db-test-'));
+  const filename = path.join(directory, 'source.sqlite');
+  const backup = path.join(directory, 'backup.sqlite');
+  let db = openDatabase(filename);
+  db.prepare('INSERT INTO rate_counters VALUES (?, ?, ?, ?, ?)').run(
+    'test',
+    'subject',
+    1,
+    3,
+    9999999999999
+  );
+  db.prepare('VACUUM INTO ?').run(backup);
+  db.close();
+  db = openDatabase(filename);
+  expect(db.prepare('SELECT count FROM rate_counters').get()!.count).toBe(3);
+  db.close();
+  const snapshot = openDatabase(backup);
+  expect(
+    snapshot.prepare('PRAGMA integrity_check').get()!.integrity_check
+  ).toBe('ok');
+  expect(snapshot.prepare('SELECT count FROM rate_counters').get()!.count).toBe(
+    3
+  );
+  snapshot.close();
+  // Remove only the known files in the temporary directory created by this test.
+  for (const name of readdirSync(directory)) {
+    if (!/^(source|backup)\.sqlite(?:-wal|-shm)?$/.test(name))
+      throw new Error('Unexpected temporary file');
+    unlinkSync(path.join(directory, name));
+  }
+  rmdirSync(directory);
+});
+it('prunes expired sessions and counters without deleting reports or assets', async () => {
+  await fixture.request('/assets', {
+    method: 'POST',
+    body: { name: 'Motor', equipmentType: 'Motor' },
+  });
+  reserveAnalysis(fixture.db, fixture.alice.id, 10, fixture.now());
+  const result = pruneDatabase(fixture.db, fixture.now() + 100 * 86400000, 90);
+  expect(result.sessions).toBe(2);
+  expect(result.counters).toBeGreaterThan(0);
+  expect(
+    fixture.db.prepare('SELECT count(*) AS count FROM assets').get()!.count
+  ).toBe(1);
+});
+
+it('refuses to run an older application against a newer database version', () => {
+  fixture.db
+    .prepare('INSERT INTO schema_migrations VALUES (?, ?, ?)')
+    .run(999, 'future', new Date().toISOString());
+  expect(() => migrateDatabase(fixture.db)).toThrow(
+    'newer than this application'
+  );
+});
