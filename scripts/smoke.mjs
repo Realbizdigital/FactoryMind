@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, rm, lstat, copyFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { randomUUID, randomBytes } from 'node:crypto';
+
+const exec = promisify(execFile);
+const root = process.cwd();
+const external = process.argv[2] === '--url' ? process.argv[3] : null;
+if (external && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(external))
+  throw new Error(
+    'Smoke tests may target only an explicitly isolated localhost HTTP server.'
+  );
+const directory = external
+  ? null
+  : await mkdtemp(path.join(tmpdir(), 'factorymind-smoke-'));
+const invitation = external
+  ? process.env.FACTORYMIND_SMOKE_INVITATION
+  : randomBytes(32).toString('hex');
+if (!invitation) throw new Error('An isolated server invitation is required.');
+const portServer = createServer();
+let url = external;
+if (!url) {
+  portServer.listen(0, '127.0.0.1');
+  await once(portServer, 'listening');
+  const port = portServer.address().port;
+  await new Promise((resolve) => portServer.close(resolve));
+  url = `http://127.0.0.1:${port}`;
+}
+const env = {
+  ...process.env,
+  NODE_ENV: 'production',
+  NEXT_TELEMETRY_DISABLED: '1',
+  APP_ORIGIN: url,
+  PORT: new URL(url).port,
+  HOSTNAME: '127.0.0.1',
+  FACTORYMIND_REGISTRATION_TOKEN: invitation,
+  FACTORYMIND_DB_PATH: directory ? path.join(directory, 'source.sqlite') : '',
+};
+let child;
+let tail = '';
+async function start() {
+  child = spawn(process.execPath, ['scripts/start.mjs'], {
+    cwd: root,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  for (const stream of [child.stdout, child.stderr])
+    stream.on('data', (chunk) => {
+      tail = (tail + chunk).slice(-10000);
+    });
+  child.on('error', (error) => {
+    tail += error.message;
+  });
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null)
+      throw new Error(`Production server exited: ${tail}`);
+    try {
+      if (
+        (await fetch(url + '/api/ready', { signal: AbortSignal.timeout(2000) }))
+          .ok
+      )
+        return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`Production server did not become ready: ${tail}`);
+}
+async function stop() {
+  if (child && child.exitCode === null && child.signalCode === null) {
+    const exited = once(child, 'exit');
+    child.kill();
+    await exited;
+  }
+}
+let cookie = '';
+async function request(
+  resource,
+  { method = 'GET', body, bearer, noAuth = false, origin } = {}
+) {
+  const headers = {};
+  if (!noAuth && !bearer && cookie) headers.Cookie = cookie;
+  if (bearer) headers.Authorization = 'Bearer ' + bearer;
+  if (!bearer) headers.Origin = origin ?? url;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(url + '/api/v1' + resource, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const session = response.headers.get('set-cookie');
+  if (session) cookie = session.split(';')[0];
+  const payload = response.status === 204 ? null : await response.json();
+  return { response, data: payload?.data, error: payload?.error };
+}
+try {
+  if (!external) await start();
+  const health = await fetch(url + '/api/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(health.headers.get('x-frame-options'), 'DENY');
+  assert.equal(health.headers.get('x-powered-by'), null);
+  const specification = await (await fetch(url + '/api/openapi')).json();
+  assert.ok(specification.paths['/api/v1/auth/tokens']);
+  assert.equal(
+    (await request('/assets', { noAuth: true })).response.status,
+    401
+  );
+  const email = `smoke-${randomUUID()}@example.test`;
+  const password = randomBytes(24).toString('hex');
+  assert.equal(
+    (
+      await request('/auth/register', {
+        method: 'POST',
+        body: {
+          email,
+          name: 'Release smoke fixture',
+          password,
+          registrationToken: invitation,
+        },
+      })
+    ).response.status,
+    201
+  );
+  const signedIn = await request('/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  });
+  assert.equal(signedIn.response.status, 200);
+  assert.match(
+    signedIn.response.headers.get('set-cookie'),
+    /HttpOnly; SameSite=Lax/
+  );
+  const asset = await request('/assets', {
+    method: 'POST',
+    body: { name: 'Smoke motor', equipmentType: 'Motor' },
+  });
+  assert.equal(asset.response.status, 201);
+  const id = asset.data.id;
+  assert.equal(
+    (
+      await request('/assets', {
+        method: 'POST',
+        origin: 'https://foreign.example',
+        body: { name: 'Denied', equipmentType: 'Motor' },
+      })
+    ).response.status,
+    403
+  );
+  const issued = await request('/auth/tokens', {
+    method: 'POST',
+    body: {
+      name: 'Smoke collector',
+      password,
+      expiresInDays: 1,
+      assetId: id,
+      scopes: ['assets:read', 'telemetry:read', 'telemetry:write'],
+    },
+  });
+  assert.equal(issued.response.status, 201);
+  const bearer = issued.data.secret;
+  assert.equal((await request('/assets', { bearer })).data.total, 1);
+  assert.equal(
+    (
+      await request('/assets', {
+        bearer,
+        method: 'POST',
+        body: { name: 'Denied', equipmentType: 'Motor' },
+      })
+    ).response.status,
+    403
+  );
+  const batch = {
+    batchId: randomUUID(),
+    samples: [
+      { recordedAt: new Date().toISOString(), readings: { temperature: 30 } },
+      { recordedAt: new Date().toISOString(), readings: { temperature: 50 } },
+    ],
+  };
+  assert.equal(
+    (
+      await request(`/assets/${id}/telemetry`, {
+        method: 'POST',
+        bearer,
+        body: batch,
+      })
+    ).data.replayed,
+    false
+  );
+  assert.equal(
+    (
+      await request(`/assets/${id}/telemetry`, {
+        method: 'POST',
+        bearer,
+        body: batch,
+      })
+    ).data.replayed,
+    true
+  );
+  const summary = await request(
+    `/assets/${id}/telemetry/summary?metric=temperature`,
+    { bearer }
+  );
+  assert.equal(summary.data.totals.count, 2);
+  assert.equal(summary.data.totals.average, 40);
+  const report = await request('/reports', {
+    method: 'POST',
+    body: {
+      kind: 'planning',
+      title: 'Smoke plan',
+      summary: 'Disposable fixture',
+      metrics: { goodUnits: 100 },
+    },
+  });
+  assert.equal(report.response.status, 201);
+  const order = await request('/work-orders', {
+    method: 'POST',
+    body: {
+      title: 'Inspect motor',
+      description: 'Disposable fixture',
+      assetId: id,
+    },
+  });
+  assert.equal(order.response.status, 201);
+  assert.equal(
+    (
+      await request('/work-orders/' + order.data.id, {
+        method: 'PATCH',
+        body: { version: 1, status: 'in_progress' },
+      })
+    ).response.status,
+    200
+  );
+  if (!external) {
+    await stop();
+    const backup = path.join(directory, 'backup.sqlite');
+    await exec(
+      process.execPath,
+      [
+        'node_modules/tsx/dist/cli.mjs',
+        'scripts/database.ts',
+        'backup',
+        backup,
+      ],
+      { cwd: root, env, windowsHide: true }
+    );
+    const restored = path.join(directory, 'restored.sqlite');
+    await copyFile(backup, restored);
+    env.FACTORYMIND_DB_PATH = restored;
+    const integrity = await exec(
+      process.execPath,
+      ['node_modules/tsx/dist/cli.mjs', 'scripts/database.ts', 'integrity'],
+      { cwd: root, env, windowsHide: true }
+    );
+    assert.match(integrity.stdout, /ok/);
+    await start();
+    assert.equal((await request('/reports')).data.total, 1);
+    assert.equal(
+      (await request('/work-orders')).data.items[0].status,
+      'in_progress'
+    );
+    assert.equal(
+      (
+        await request(`/assets/${id}/telemetry`, {
+          method: 'POST',
+          bearer,
+          body: batch,
+        })
+      ).data.replayed,
+      true
+    );
+  }
+  assert.equal(
+    (
+      await request('/auth/tokens/' + issued.data.token.id, {
+        method: 'DELETE',
+      })
+    ).response.status,
+    200
+  );
+  assert.equal((await request('/assets', { bearer })).response.status, 401);
+  console.log(
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, reports, work orders' +
+      (external ? '.' : ', backup, integrity and restored persistence.')
+  );
+} finally {
+  await stop();
+  if (directory) {
+    const target = path.resolve(directory);
+    const parent = path.resolve(tmpdir());
+    assert.equal(path.dirname(target), parent);
+    assert.ok(path.basename(target).startsWith('factorymind-smoke-'));
+    assert.equal((await lstat(target)).isSymbolicLink(), false);
+    await rm(target, { recursive: true });
+  }
+}

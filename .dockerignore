@@ -7,3 +7,6 @@ coverage
 data
 backups
 *.sqlite*
+
+playwright-report
+test-results

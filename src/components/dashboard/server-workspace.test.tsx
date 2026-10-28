@@ -1,0 +1,133 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ServerWorkspace } from './server-workspace';
+import { apiRequest, BackendRequestError } from '@/lib/api-client';
+import { saveAnalysis } from '@/lib/analysis-history';
+vi.mock('@/lib/api-client', async (original) => ({
+  ...(await original<typeof import('@/lib/api-client')>()),
+  apiRequest: vi.fn(),
+}));
+const report = {
+  id: 'report-one',
+  title: 'Stored plan fixture',
+  summary: 'Summary',
+  kind: 'planning',
+  status: 'new',
+  version: 3,
+  metrics: {},
+  createdAt: '2026-01-01',
+  updatedAt: '2026-01-01',
+};
+beforeEach(() => {
+  localStorage.clear();
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path.startsWith('/summary'))
+      return {
+        assets: 0,
+        openWorkOrders: 0,
+        reports: 1,
+        reportsAwaitingReview: 1,
+        samplesReceivedLast24Hours: 0,
+      } as never;
+    if (path.startsWith('/reports?'))
+      return { items: [report], total: 1 } as never;
+    return { items: [], total: 0 } as never;
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+it('renders account totals and refreshes resources on demand', async () => {
+  render(<ServerWorkspace />);
+  await screen.findByText(report.title);
+  expect(screen.getByText('Reports awaiting review')).toBeInTheDocument();
+  const before = vi.mocked(apiRequest).mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh workspace' }));
+  await waitFor(() =>
+    expect(vi.mocked(apiRequest).mock.calls.length).toBe(before + 5)
+  );
+});
+it('offers sign-in after an expired session instead of pretending records are empty', async () => {
+  vi.mocked(apiRequest).mockRejectedValue(
+    new BackendRequestError('Sign in again.', 401)
+  );
+  render(<ServerWorkspace />);
+  expect(
+    await screen.findByRole('link', {
+      name: 'Sign in to open your server workspace',
+    })
+  ).toHaveAttribute('href', '/dashboard/account');
+  expect(
+    screen.queryByRole('button', { name: 'Register asset' })
+  ).not.toBeInTheDocument();
+});
+it('refuses empty imports and explicitly copies valid browser reports without deleting originals', async () => {
+  render(<ServerWorkspace />);
+  await screen.findByText(report.title);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Copy browser reports to my account' })
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'There are no browser reports to import.'
+  );
+  saveAnalysis(localStorage, {
+    kind: 'planning',
+    title: 'Local plan',
+    summary: 'Local fixture',
+    metrics: {},
+  });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Copy browser reports to my account' })
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Browser reports copied'
+  );
+  expect(apiRequest).toHaveBeenCalledWith(
+    '/reports/import',
+    expect.objectContaining({ method: 'POST' })
+  );
+  expect(localStorage.getItem('factorymind.history.v1')).toContain(
+    'Local plan'
+  );
+});
+it('requires confirmation and submits the current report version for deletion', async () => {
+  render(<ServerWorkspace />);
+  await screen.findByText(report.title);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete server report' }));
+  expect(
+    vi
+      .mocked(apiRequest)
+      .mock.calls.some(([, options]) => options?.method === 'DELETE')
+  ).toBe(false);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Confirm permanent deletion' })
+  );
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith('/reports/report-one', {
+      method: 'DELETE',
+      body: JSON.stringify({ version: 3 }),
+    })
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Server report deleted.'
+  );
+});
+it('shows server conflicts while preserving the displayed report', async () => {
+  render(<ServerWorkspace />);
+  await screen.findByText(report.title);
+  vi.mocked(apiRequest).mockRejectedValue(
+    new BackendRequestError('Reload before editing.', 409)
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Reload before editing.'
+  );
+  expect(screen.getByText(report.title)).toBeInTheDocument();
+});

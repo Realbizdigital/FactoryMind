@@ -4,22 +4,39 @@ export default defineConfig({
   oxc: { jsx: { runtime: 'automatic' } },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   test: {
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
     maxWorkers: 4,
+    // Real scrypt and filesystem integration cases must tolerate slower CI hosts.
+    testTimeout: 15000,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     coverage: {
       provider: 'v8',
       include: [
-        'src/lib/analysis-history.ts',
-        'src/lib/capacity-plan.ts',
-        'src/server/{auth,security,rate-limit,reports,operations,http,database,config,api,integration-tokens,telemetry-summary}.ts',
+        'src/server/**/*.ts',
+        'src/lib/**/*.ts',
+        'src/components/dashboard/**/*.tsx',
+        'src/app/api/**/route.ts',
+        'src/app/error.tsx',
       ],
+      exclude: ['**/*.test.*', 'src/lib/placeholder-images.ts'],
+      reporter: ['text', 'json-summary', 'lcov'],
       thresholds: {
-        'src/server/**': {
-          lines: 80,
+        lines: 90,
+        statements: 90,
+        branches: 80,
+        functions: 90,
+        'src/components/dashboard/**': {
+          lines: 85,
+          statements: 85,
           branches: 70,
           functions: 80,
-          statements: 80,
+        },
+        'src/server/**': {
+          lines: 90,
+          branches: 80,
+          functions: 95,
+          statements: 90,
         },
         'src/lib/*.ts': {
           lines: 90,

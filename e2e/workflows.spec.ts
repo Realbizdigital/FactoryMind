@@ -1,0 +1,137 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { randomUUID } from 'node:crypto';
+test('offline planning validates input, saves locally and remains usable on a narrow screen', async ({
+  page,
+}) => {
+  const exceptions: string[] = [];
+  page.on('pageerror', (error) => exceptions.push(error.message));
+  await page.goto('/dashboard/planning');
+  await expect(page.getByRole('table')).toBeVisible();
+  await page.locator('#scenario-hours').fill('');
+  await expect(
+    page
+      .getByRole('alert')
+      .filter({ hasText: 'Correct the highlighted assumptions' })
+  ).toContainText('Correct the highlighted assumptions');
+  await expect(page.getByRole('table')).toHaveCount(0);
+  await page.locator('#scenario-hours').fill('8');
+  await page.getByLabel('Report title').fill('Browser capacity fixture');
+  await page
+    .getByRole('button', { name: 'Save to reports', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Saved to reports' })
+  ).toBeDisabled();
+  await page.goto('/dashboard/reporting');
+  await expect(
+    page.getByText('Browser capacity fixture', { exact: true })
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByText('Browser capacity fixture', { exact: true })
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard/planning');
+  await expect(page.getByLabel('Report title')).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
+  ).toBe(true);
+  expect(exceptions).toEqual([]);
+});
+test('account workspace registers assets, stores telemetry and manages work orders', async ({
+  page,
+  request,
+}) => {
+  const email = `browser-${randomUUID()}@example.test`;
+  const password = 'Browser-test-only-password-2026';
+  const result = await request.post('/api/v1/auth/register', {
+    headers: { Origin: 'http://127.0.0.1:9310' },
+    data: {
+      name: 'Browser fixture',
+      email,
+      password,
+      registrationToken: 'browser-disposable-invitation-2026',
+    },
+  });
+  expect(result.status()).toBe(201);
+  await page.goto('/dashboard/account');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Signed in as Browser fixture')).toBeVisible();
+  await page.getByRole('link', { name: 'Open server workspace' }).click();
+  await page.getByLabel('Asset name').fill('Browser motor');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Motor');
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(page.getByRole('status')).toContainText('Asset registered.');
+  await page
+    .getByLabel('Telemetry asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByRole('button', { name: 'Store sample' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Telemetry sample stored.'
+  );
+  await page.getByRole('button', { name: 'Load summary' }).click();
+  await expect(page.getByRole('table')).toContainText('75');
+  await page.getByLabel('Work order title').fill('Inspect browser motor');
+  await page
+    .getByLabel('Related asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(
+    page.getByText('Inspect browser motor', { exact: true })
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Start work' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Complete', exact: true })
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole('button', { name: 'Complete', exact: true })
+  ).toBeVisible();
+  await page.goto('/dashboard/account');
+  await page.getByLabel('Integration name').fill('Browser collector');
+  await page
+    .getByLabel('Restrict to asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Confirm current password').fill(password);
+  await page.getByRole('button', { name: 'Create API token' }).click();
+  await expect(page.getByLabel('New API token')).toHaveAttribute(
+    'type',
+    'password'
+  );
+  await expect(page.getByLabel('New API token')).toHaveValue(/^fmk_/);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    'fmk_'
+  );
+  await page.getByRole('button', { name: 'Forget displayed token' }).click();
+  await page.getByRole('button', { name: 'Revoke all API tokens' }).click();
+  await page.getByRole('button', { name: 'Confirm revocation' }).click();
+  await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
+for (const route of [
+  '/dashboard/planning',
+  '/dashboard/account',
+  '/dashboard/reporting',
+]) {
+  test(`accessibility checks ${route}`, async ({ page }) => {
+    await page.goto(route);
+    if (route.endsWith('/account'))
+      await expect(
+        page.getByRole('button', { name: 'Sign in', exact: true })
+      ).toBeVisible();
+    if (route.endsWith('/planning'))
+      await expect(page.getByRole('table')).toBeVisible();
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(result.violations).toEqual([]);
+  });
+}
