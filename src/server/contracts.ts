@@ -1,0 +1,164 @@
+import { z } from 'zod';
+import { analysisDraftSchema, recordSchema } from '@/lib/analysis-history';
+export const idSchema = z.string().uuid();
+export const emailSchema = z.string().trim().toLowerCase().email().max(254);
+export const passwordSchema = z.string().min(12).max(128);
+export const registerSchema = z
+  .object({
+    email: emailSchema,
+    name: z.string().trim().min(1).max(100),
+    password: passwordSchema,
+    registrationToken: z.string().min(1).max(256),
+  })
+  .strict();
+export const loginSchema = z
+  .object({ email: emailSchema, password: z.string().min(1).max(128) })
+  .strict();
+export const passwordChangeSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: passwordSchema,
+  })
+  .strict();
+export const reportCreateSchema = analysisDraftSchema
+  .extend({ clientId: idSchema.optional() })
+  .strict();
+export const reportPatchSchema = analysisDraftSchema
+  .pick({ title: true, summary: true })
+  .partial()
+  .extend({
+    status: z.enum(['new', 'reviewed']).optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.title !== undefined ||
+      data.summary !== undefined ||
+      data.status !== undefined,
+    'Provide at least one changed field.'
+  );
+export const versionSchema = z
+  .object({ version: z.number().int().positive() })
+  .strict();
+export const importSchema = z
+  .object({ records: z.array(recordSchema).min(1).max(200) })
+  .strict();
+export const dateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const time = Date.parse(value + 'T00:00:00.000Z');
+    return (
+      Number.isFinite(time) &&
+      new Date(time).toISOString().slice(0, 10) === value
+    );
+  }, 'Invalid calendar date.');
+export const paginationSchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    offset: z.coerce.number().int().min(0).max(10000).default(0),
+  })
+  .strict();
+export const reportFiltersSchema = paginationSchema
+  .extend({
+    kind: z
+      .enum(['fault', 'optimization', 'ergonomics', 'planning'])
+      .optional(),
+    status: z.enum(['new', 'reviewed']).optional(),
+    search: z.string().trim().max(120).optional(),
+    since: dateSchema.optional(),
+    until: dateSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (data) => !data.since || !data.until || data.since <= data.until,
+    'Invalid date range.'
+  );
+export const assetSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    equipmentType: z.string().trim().min(1).max(100),
+    location: z.string().trim().max(150).default(''),
+    status: z
+      .enum(['active', 'maintenance', 'offline', 'retired'])
+      .default('active'),
+  })
+  .strict();
+export const assetPatchSchema = assetSchema
+  .partial()
+  .extend({ version: z.number().int().positive() })
+  .strict()
+  .refine(
+    (data) => Object.keys(data).length > 1,
+    'Provide at least one changed field.'
+  );
+export const readingsSchema = z
+  .record(
+    z.string().trim().min(1).max(64),
+    z.number().finite().min(-1e12).max(1e12)
+  )
+  .refine(
+    (value) => Object.keys(value).length > 0 && Object.keys(value).length <= 64,
+    'Provide 1-64 named readings.'
+  );
+export const telemetrySchema = z
+  .object({
+    samples: z
+      .array(
+        z
+          .object({
+            recordedAt: z.string().datetime({ offset: true }),
+            readings: readingsSchema,
+          })
+          .strict()
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
+export const telemetryFiltersSchema = paginationSchema
+  .extend({
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      !data.since ||
+      !data.until ||
+      Date.parse(data.since) <= Date.parse(data.until),
+    'Invalid date range.'
+  );
+export const orderSchema = z
+  .object({
+    assetId: idSchema.nullable().optional(),
+    title: z.string().trim().min(1).max(160),
+    description: z.string().max(4000).default(''),
+    priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
+    dueAt: z.string().datetime({ offset: true }).nullable().optional(),
+  })
+  .strict();
+export const orderPatchSchema = orderSchema
+  .partial()
+  .extend({
+    status: z
+      .enum(['open', 'in_progress', 'completed', 'cancelled'])
+      .optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) => Object.keys(data).length > 1,
+    'Provide at least one changed field.'
+  );
+export const orderFiltersSchema = paginationSchema
+  .extend({
+    status: z
+      .enum(['open', 'in_progress', 'completed', 'cancelled'])
+      .optional(),
+  })
+  .strict();
+export type ReportFilters = z.infer<typeof reportFiltersSchema>;
+export type AssetInput = z.infer<typeof assetSchema>;
+export type OrderInput = z.infer<typeof orderSchema>;

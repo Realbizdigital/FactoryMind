@@ -43,3 +43,10 @@ next-env.d.ts
 firebase-debug.log
 firestore-debug.log
 !.env.example
+
+# Private backend data and backups
+/data/
+/backups/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

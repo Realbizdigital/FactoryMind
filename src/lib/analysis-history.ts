@@ -10,7 +10,7 @@ export const kindLabels = {
   planning: 'Capacity planning',
 } as const;
 const metric = z.number().finite().nonnegative().max(1e12).optional();
-const recordSchema = z
+export const recordSchema = z
   .object({
     id: z.string().uuid(),
     createdAt: z.string().datetime(),
@@ -30,6 +30,12 @@ const recordSchema = z
       .strict(),
   })
   .strict();
+export const analysisDraftSchema = recordSchema.pick({
+  kind: true,
+  title: true,
+  summary: true,
+  metrics: true,
+});
 const historySchema = z
   .object({
     version: z.literal(1),

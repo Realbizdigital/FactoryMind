@@ -1,5 +1,5 @@
 {
-  "name": "nextn",
+  "name": "factorymind",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -7,12 +7,17 @@
     "genkit:dev": "genkit start -- tsx src/ai/dev.ts",
     "genkit:watch": "genkit start -- tsx --watch src/ai/dev.ts",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/start.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
     "format:check": "prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "db:migrate": "tsx scripts/database.ts migrate",
+    "db:backup": "tsx scripts/database.ts backup",
+    "db:check": "tsx scripts/database.ts integrity",
+    "db:prune": "tsx scripts/database.ts prune",
+    "test:backend": "vitest run src/server src/app/api/ready"
   },
   "dependencies": {
     "@genkit-ai/google-genai": "^1.20.0",
@@ -70,10 +75,11 @@
     "postcss": "^8",
     "prettier": "^3.6.2",
     "tailwindcss": "^3.4.1",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.0.5"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13.0"
   }
 }

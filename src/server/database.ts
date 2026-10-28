@@ -1,0 +1,122 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { createHash } from 'node:crypto';
+import { databasePath } from './config';
+export const migrations = [
+  {
+    version: 1,
+    sql: `
+CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL) STRICT;
+CREATE INDEX sessions_user ON sessions(user_id, created_ms);
+CREATE TABLE reports (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), client_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('fault','optimization','ergonomics','planning')), title TEXT NOT NULL, summary TEXT NOT NULL, metrics_json TEXT NOT NULL CHECK(json_valid(metrics_json)), status TEXT NOT NULL CHECK(status IN ('new','reviewed')), version INTEGER NOT NULL DEFAULT 1, UNIQUE(user_id, client_id)) STRICT;
+CREATE INDEX reports_owner_date ON reports(user_id, created_at DESC, id DESC);
+CREATE TABLE assets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, equipment_type TEXT NOT NULL, location TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','maintenance','offline','retired')), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX assets_owner ON assets(user_id, created_at DESC);
+CREATE TABLE telemetry (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), recorded_at TEXT NOT NULL, received_at TEXT NOT NULL, readings_json TEXT NOT NULL CHECK(json_valid(readings_json))) STRICT;
+CREATE INDEX telemetry_asset_date ON telemetry(user_id, asset_id, recorded_at DESC, id DESC);
+CREATE TABLE work_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT REFERENCES assets(id), title TEXT NOT NULL, description TEXT NOT NULL, priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), status TEXT NOT NULL CHECK(status IN ('open','in_progress','completed','cancelled')), due_at TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX work_orders_owner ON work_orders(user_id, status, created_at DESC);
+CREATE TABLE audit_events (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), event TEXT NOT NULL, resource_id TEXT, metadata_json TEXT NOT NULL CHECK(json_valid(metadata_json)), created_at TEXT NOT NULL) STRICT;
+CREATE INDEX audit_owner_date ON audit_events(user_id, created_at DESC, id DESC);
+CREATE TABLE rate_counters (scope TEXT NOT NULL, subject TEXT NOT NULL, bucket INTEGER NOT NULL, count INTEGER NOT NULL CHECK(count >= 0), expires_ms INTEGER NOT NULL, PRIMARY KEY(scope, subject, bucket)) STRICT;
+`,
+  },
+];
+export function transaction<T>(db: DatabaseSync, run: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = run();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+export function migrateDatabase(db: DatabaseSync) {
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL) STRICT'
+  );
+  const newest = Number(
+    db.prepare('SELECT max(version) AS version FROM schema_migrations').get()
+      ?.version || 0
+  );
+  if (newest > migrations.at(-1)!.version)
+    throw new Error('Database schema is newer than this application.');
+  for (const migration of migrations)
+    transaction(db, () => {
+      const checksum = createHash('sha256').update(migration.sql).digest('hex');
+      const current = db
+        .prepare('SELECT checksum FROM schema_migrations WHERE version = ?')
+        .get(migration.version);
+      if (current) {
+        if (current.checksum !== checksum)
+          throw new Error('Database migration checksum mismatch.');
+        return;
+      }
+      db.exec(migration.sql);
+      db.prepare('INSERT INTO schema_migrations VALUES (?, ?, ?)').run(
+        migration.version,
+        checksum,
+        new Date().toISOString()
+      );
+    });
+}
+export function openDatabase(filename: string) {
+  if (filename !== ':memory:')
+    mkdirSync(dirname(filename), { recursive: true });
+  const db = new DatabaseSync(filename);
+  try {
+    db.exec(
+      'PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;'
+    );
+    migrateDatabase(db);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+const state = globalThis as typeof globalThis & {
+  __factoryMindDatabases?: Map<string, DatabaseSync>;
+};
+const connections = (state.__factoryMindDatabases ??= new Map<
+  string,
+  DatabaseSync
+>());
+export function getDatabase() {
+  const filename = databasePath();
+  let db = connections.get(filename);
+  if (!db) {
+    db = openDatabase(filename);
+    connections.set(filename, db);
+  }
+  return db;
+}
+export function pruneDatabase(
+  db: DatabaseSync,
+  now = Date.now(),
+  retentionDays = 90
+) {
+  return transaction(db, () => ({
+    sessions: Number(
+      db.prepare('DELETE FROM sessions WHERE expires_ms <= ?').run(now).changes
+    ),
+    counters: Number(
+      db.prepare('DELETE FROM rate_counters WHERE expires_ms <= ?').run(now)
+        .changes
+    ),
+    telemetry: Number(
+      db
+        .prepare('DELETE FROM telemetry WHERE received_at < ?')
+        .run(new Date(now - retentionDays * 86400000).toISOString()).changes
+    ),
+    audit: Number(
+      db
+        .prepare('DELETE FROM audit_events WHERE created_at < ?')
+        .run(new Date(now - retentionDays * 86400000).toISOString()).changes
+    ),
+  }));
+}

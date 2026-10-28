@@ -1,3 +1,4 @@
+vi.mock('@/server/analysis-access', () => ({ authorizeAnalysis: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/ai/flows/optimize-factory-config', () => ({
   optimizeFactoryConfig: vi.fn(),
@@ -11,6 +12,8 @@ vi.mock('@/ai/flows/live-ergonomics-analysis-flow', () => ({
 vi.mock('@/ai/flows/fault-detection-and-prediction', () => ({
   faultDetectionAndPrediction: vi.fn(),
 }));
+import { authorizeAnalysis } from '@/server/analysis-access';
+import { ApiError } from '@/server/errors';
 import { optimizeFactoryConfig } from '@/ai/flows/optimize-factory-config';
 import { ergonomicsAnalysis } from '@/ai/flows/ergonomics-analysis-flow';
 import { liveErgonomicsAnalysis } from '@/ai/flows/live-ergonomics-analysis-flow';
@@ -256,3 +259,56 @@ it.each([
     expect(faultDetectionAndPrediction).not.toHaveBeenCalled();
   }
 );
+
+describe('paid action authorization', () => {
+  it('blocks fault and optimization provider calls for signed-out users', async () => {
+    vi.mocked(authorizeAnalysis).mockRejectedValue(
+      new ApiError(401, 'AUTH_REQUIRED', 'Sign in to run AI analysis.')
+    );
+    expect(
+      (
+        await runFaultDetection(
+          previous,
+          form({ equipmentType: 'Motor', sensorData: '{"temperature":75}' })
+        )
+      ).message
+    ).toBe('Sign in to run AI analysis.');
+    expect(
+      (
+        await runOptimization(
+          previous,
+          form({
+            optimizationGoals: 'Maximize Throughput',
+            constraints: 'Keep quality high',
+          })
+        )
+      ).message
+    ).toBe('Sign in to run AI analysis.');
+    expect(faultDetectionAndPrediction).not.toHaveBeenCalled();
+    expect(optimizeFactoryConfig).not.toHaveBeenCalled();
+  });
+  it('blocks video work before buffering when the budget is exhausted', async () => {
+    vi.mocked(authorizeAnalysis).mockRejectedValue(
+      new ApiError(429, 'RATE_LIMITED', 'Request budget exhausted.')
+    );
+    const file = new File(['video'], 'clip.mp4', { type: 'video/mp4' });
+    expect(
+      (
+        await runErgonomicsAnalysis(
+          previous,
+          form({ workstationId: 'WS-1', videoFile: file })
+        )
+      ).message
+    ).toBe('Request budget exhausted.');
+    expect(ergonomicsAnalysis).not.toHaveBeenCalled();
+  });
+  it('rejects live analysis without consuming provider work when access fails', async () => {
+    vi.mocked(authorizeAnalysis).mockRejectedValue(
+      new ApiError(401, 'AUTH_REQUIRED', 'Sign in to run AI analysis.')
+    );
+    await expect(
+      runLiveErgonomicsAnalysis('WS-1', 'data:image/jpeg;base64,YQ==')
+    ).rejects.toThrow('Sign in to run AI analysis.');
+    expect(liveErgonomicsAnalysis).not.toHaveBeenCalled();
+  });
+});
