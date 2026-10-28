@@ -6,6 +6,17 @@ import type { BackendConfig } from './config';
 import { login, register, userByToken, logout, changePassword } from './auth';
 import { readSessionToken, sessionCookie } from './security';
 import { consumeLimits } from './rate-limit';
+import { tokenCreateSchema } from '@/lib/integration-contracts';
+import {
+  authenticateToken,
+  authorizeToken,
+  createToken,
+  listTokens,
+  recordTokenUse,
+  revokeToken,
+  revokeAllTokens,
+} from './integration-tokens';
+import { summarizeTelemetry } from './telemetry-summary';
 import { ApiError, notFound } from './errors';
 import * as contract from './contracts';
 import * as reports from './reports';
@@ -51,13 +62,31 @@ export function createApi(
     request: Request,
     requestId: string
   ): Promise<Response> {
-    requireOrigin(request, config);
     const now = clock();
     const path = new URL(request.url).pathname
       .replace(/^\/api\/v1\/?/, '')
       .replace(/\/$/, '');
     const token = readSessionToken(request);
-    const user = userByToken(db, token, now);
+    const authorization = request.headers.get('authorization');
+    if (authorization !== null && token)
+      throw new ApiError(
+        400,
+        'AMBIGUOUS_CREDENTIALS',
+        'Send a session cookie or a Bearer token, not both.'
+      );
+    const access =
+      authorization !== null ? authenticateToken(db, authorization, now) : null;
+    if (access) {
+      const origin = request.headers.get('origin');
+      if (origin !== null && origin !== config.origin)
+        throw new ApiError(
+          403,
+          'ORIGIN_REJECTED',
+          'Browser token requests must use the configured application Origin.'
+        );
+      authorizeToken(access, path, request.method);
+    } else requireOrigin(request, config);
+    const user = access?.user || userByToken(db, token, now);
     if (path === 'auth/me') {
       allow(request, ['GET']);
       return json(
@@ -91,7 +120,7 @@ export function createApi(
       );
       return result;
     }
-    if (!user || !token)
+    if (!user || (!token && !access))
       throw new ApiError(
         401,
         'AUTH_REQUIRED',
@@ -103,9 +132,40 @@ export function createApi(
       [{ scope: 'api', maximum: 120, windowMs: 60000 }],
       now
     );
+    if (access) recordTokenUse(db, access.credential.id, now);
+    if (path === 'auth/tokens') {
+      allow(request, ['GET', 'POST', 'DELETE']);
+      if (request.method === 'GET')
+        return json({ items: listTokens(db, user.id) }, requestId);
+      if (request.method === 'DELETE')
+        return json(revokeAllTokens(db, user.id, now), requestId);
+      return json(
+        await createToken(
+          db,
+          user,
+          tokenCreateSchema.parse(await readJson(request, 8000)),
+          now
+        ),
+        requestId,
+        201
+      );
+    }
+    const credentialMatch = /^auth\/tokens\/([^/]+)$/.exec(path);
+    if (credentialMatch) {
+      allow(request, ['DELETE']);
+      return json(
+        revokeToken(
+          db,
+          user.id,
+          contract.idSchema.parse(credentialMatch[1]),
+          now
+        ),
+        requestId
+      );
+    }
     if (path === 'auth/logout' || path === 'auth/logout-all') {
       allow(request, ['POST']);
-      logout(db, user, token, path === 'auth/logout-all', now);
+      logout(db, user, token!, path === 'auth/logout-all', now);
       const result = json({ signedOut: true }, requestId);
       result.headers.set(
         'Set-Cookie',
@@ -211,6 +271,22 @@ export function createApi(
       allow(request, ['GET', 'POST']);
       if (request.method === 'GET') {
         const filters = contract.paginationSchema.parse(query(request));
+        if (access?.credential.assetId) {
+          const item = operations.getAsset(
+            db,
+            user.id,
+            access.credential.assetId
+          );
+          return json(
+            {
+              items: filters.offset === 0 ? [item] : [],
+              total: 1,
+              limit: filters.limit,
+              offset: filters.offset,
+            },
+            requestId
+          );
+        }
         return json(
           operations.listAssets(db, user.id, filters.limit, filters.offset),
           requestId
@@ -225,6 +301,20 @@ export function createApi(
         ),
         requestId,
         201
+      );
+    }
+    const summaryMatch = /^assets\/([^/]+)\/telemetry\/summary$/.exec(path);
+    if (summaryMatch) {
+      allow(request, ['GET']);
+      return json(
+        summarizeTelemetry(
+          db,
+          user.id,
+          contract.idSchema.parse(summaryMatch[1]),
+          contract.telemetrySummarySchema.parse(query(request)),
+          now
+        ),
+        requestId
       );
     }
     const telemetryMatch = /^assets\/([^/]+)\/telemetry$/.exec(path);

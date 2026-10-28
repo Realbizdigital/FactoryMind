@@ -100,6 +100,16 @@ export function errorResponse(error: unknown, requestId = randomUUID()) {
       { status: 400, headers }
     );
   if (error instanceof ApiError) {
+    if (error.code === 'INVALID_TOKEN')
+      headers.set(
+        'WWW-Authenticate',
+        'Bearer realm="FactoryMind", error="invalid_token"'
+      );
+    if (error.code === 'INSUFFICIENT_SCOPE')
+      headers.set(
+        'WWW-Authenticate',
+        'Bearer realm="FactoryMind", error="insufficient_scope"'
+      );
     if (error.retryAfter) headers.set('Retry-After', String(error.retryAfter));
     if (error.allow) headers.set('Allow', error.allow);
     return Response.json(

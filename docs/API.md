@@ -4,9 +4,9 @@ This reference describes the implemented Node/SQLite backend. See [OpenAPI](open
 
 ## Transport and authentication
 
-Base path: `/api/v1`. All private resources require the `factorymind_session` cookie issued by login. There is no bearer-token or API-key authentication. Browser same-origin requests send cookies automatically; CLI clients need a cookie jar. Do not log, share or commit it.
+Base path: `/api/v1`. Private resources accept the `factorymind_session` cookie issued by login or a scoped Bearer integration token. Account and credential management require the session cookie. Browser same-origin requests send cookies automatically; CLI clients need a cookie jar. Do not log, share or commit it.
 
-Every mutation requires `Origin` equal to APP_ORIGIN, even non-browser clients. Missing/wrong Origin returns 403 before mutation. JSON writes require application/json. Duplicate query keys are rejected. There is no open CORS policy.
+Every cookie-authenticated mutation requires `Origin` equal to APP_ORIGIN. Bearer requests may omit Origin; any supplied Origin must match APP_ORIGIN. Missing/wrong Origin returns 403 before mutation. JSON writes require application/json. Duplicate query keys are rejected. There is no open CORS policy.
 
 All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?},requestId}`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
 
@@ -14,32 +14,29 @@ All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{da
 
 All paths below have the `/api/v1` prefix.
 
-| Method    | Path                   | Auth             | Body/query                                                     |
-| --------- | ---------------------- | ---------------- | -------------------------------------------------------------- |
-| POST      | /auth/register         | Invitation       | email, name, password, registrationToken                       |
-| POST      | /auth/login            | Public           | email, password                                                |
-| GET       | /auth/me               | Optional session | Returns nullable user, registrationEnabled                     |
-| POST      | /auth/logout           | Session          | No body required                                               |
-| POST      | /auth/logout-all       | Session          | No body required                                               |
-| POST      | /auth/password         | Session          | currentPassword, newPassword                                   |
-| GET       | /reports               | Session          | limit, offset, kind, status, search, since, until              |
-| POST      | /reports               | Session          | kind, title, summary, metrics, optional clientId               |
-| GET       | /reports/{id}          | Owner            | UUID                                                           |
-| PATCH     | /reports/{id}          | Owner            | version and title/summary/status changes                       |
-| DELETE    | /reports/{id}          | Owner            | version                                                        |
-| POST      | /reports/import        | Session          | records: 1-200 browser-format records                          |
-| GET       | /reports/export        | Session          | Report filters; pagination ignored for export                  |
-| GET/POST  | /assets                | Session          | Pagination / asset fields                                      |
-| GET/PATCH | /assets/{id}           | Owner            | UUID / version and changed metadata                            |
-| GET/POST  | /assets/{id}/telemetry | Owner            | Pagination/date-time filters / samples batch                   |
-| GET/POST  | /work-orders           | Session          | Pagination/status filter / work-order fields                   |
-| GET/PATCH | /work-orders/{id}      | Owner            | UUID / version and changed fields/status                       |
-| POST      | /planning/calculate    | Session          | Full capacity plan input                                       |
-| POST      | /analysis/fault        | Session + quota  | Equipment type, numeric readings, optional maintenance history |
-| POST      | /analysis/optimization | Session + quota  | Data/model context, goals, constraints                         |
-| POST      | /analysis/live         | Session + quota  | Workstation ID, bounded image data URI                         |
-| GET       | /summary               | Session          | Account totals                                                 |
-| GET       | /audit                 | Session          | limit, offset                                                  |
+| Method    | Path                   | Auth             | Body/query                                        |
+| --------- | ---------------------- | ---------------- | ------------------------------------------------- |
+| POST      | /auth/register         | Invitation       | email, name, password, registrationToken          |
+| POST      | /auth/login            | Public           | email, password                                   |
+| GET       | /auth/me               | Optional session | Returns nullable user, registrationEnabled        |
+| POST      | /auth/logout           | Session          | No body required                                  |
+| POST      | /auth/logout-all       | Session          | No body required                                  |
+| POST      | /auth/password         | Session          | currentPassword, newPassword                      |
+| GET       | /reports               | Session          | limit, offset, kind, status, search, since, until |
+| POST      | /reports               | Session          | kind, title, summary, metrics, optional clientId  |
+| GET       | /reports/{id}          | Owner            | UUID                                              |
+| PATCH     | /reports/{id}          | Owner            | version and title/summary/status changes          |
+| DELETE    | /reports/{id}          | Owner            | version                                           |
+| POST      | /reports/import        | Session          | records: 1-200 browser-format records             |
+| GET       | /reports/export        | Session          | Report filters; pagination ignored for export     |
+| GET/POST  | /assets                | Session          | Pagination / asset fields                         |
+| GET/PATCH | /assets/{id}           | Owner            | UUID / version and changed metadata               |
+| GET/POST  | /assets/{id}/telemetry | Owner            | Pagination/date-time filters / samples batch      |
+| GET/POST  | /work-orders           | Session          | Pagination/status filter / work-order fields      |
+| GET/PATCH | /work-orders/{id}      | Owner            | UUID / version and changed fields/status          |
+| POST      | /planning/calculate    | Session          | Full capacity plan input                          |
+| GET       | /summary               | Session          | Account totals                                    |
+| GET       | /audit                 | Session          | limit, offset                                     |
 
 Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
@@ -184,4 +181,41 @@ Private API traffic also uses a 120/minute account cap. Login, registration and 
 
 ## Integration cautions
 
-Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no service credentials, webhook callbacks, batch jobs, push notifications or real-time subscriptions. Do not infer these capabilities from resource names.
+Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no webhook callbacks, batch jobs, push notifications or real-time subscriptions. Do not infer these capabilities from resource names.
+
+## Integration API tokens
+
+Session-only operations:
+
+| Method | Path              | Input / result                                                                                                                      |
+| ------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | /auth/tokens      | Newest 200 metadata entries in `items`                                                                                              |
+| POST   | /auth/tokens      | `name`, `password`, `expiresInDays`, `scopes`, optional nullable `assetId`; returns 201 with `token` metadata and one-time `secret` |
+| DELETE | /auth/tokens/{id} | Idempotently revokes the owned token; returns metadata                                                                              |
+| DELETE | /auth/tokens      | Revokes all account tokens; returns `revoked` count                                                                                 |
+
+Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array. Limits: 20 active tokens; five creation attempts per 15 minutes; 60 API requests per minute per token and 120 per minute per account. Current password proof is required for creation. Password replacement revokes every token. Browser logout does not. Full secrets are returned once; listings contain only metadata, a prefix and timestamps.
+
+| Scope              | Operations                                    |
+| ------------------ | --------------------------------------------- |
+| assets:read        | List/get owned assets                         |
+| assets:write       | Create/edit owned assets                      |
+| telemetry:read     | List telemetry and compute recorded summaries |
+| telemetry:write    | Ingest telemetry                              |
+| reports:read       | List/get/export reports                       |
+| reports:write      | Create/import/edit/delete reports             |
+| work-orders:read   | List/get work orders                          |
+| work-orders:write  | Create/edit work orders                       |
+| planning:calculate | POST /planning/calculate                      |
+| summary:read       | GET /summary                                  |
+| audit:read         | GET /audit                                    |
+
+Optional asset binding accepts only assets:read, telemetry:read and telemetry:write. It filters asset listing and rejects other asset IDs with 404. All scopes retain account ownership checks. Tokens cannot call /auth routes. Send only `Authorization: Bearer <secret>`; query-string tokens are ignored. Cookie plus Authorization returns 400 AMBIGUOUS_CREDENTIALS. Invalid/expired/revoked tokens return 401 INVALID_TOKEN. Missing permissions return 403 INSUFFICIENT_SCOPE. These errors carry a Bearer WWW-Authenticate challenge. This is opaque API-token authentication, not an OAuth authorization server.
+
+## Replay-safe batches and summaries
+
+Add optional `batchId` (UUID) to a telemetry samples payload. Retain it for retries. Success data is `{accepted: number, replayed: boolean}`. The same account/asset/batch ID and normalized samples return the original count without another insert or audit event; changed content returns 409 IDEMPOTENCY_CONFLICT. Samples retain their array order; metric keys and timestamp offsets are normalized for comparison. Failed batches roll back both readings and the marker. Omitting batchId preserves append behavior. Up to 100,000 replay markers per account are retained until db:prune removes markers older than its retention window (default 90 days). Retries after pruning are treated as new batches.
+
+GET `/assets/{id}/telemetry/summary` requires `metric` (1-64 trimmed characters), optional `bucket=hour|day` (default hour), and optional ISO `since`/`until`. Defaults: until now, since 24 hours before until. Hour ranges are limited to 31 days, day ranges to 366; since must not exceed until and until cannot exceed now by more than five minutes. Invalid ranges return 400 INVALID_DATE_RANGE. Bounds are inclusive. Account ownership or telemetry:read scope is required.
+
+Success data: `assetId`, `metric`, `bucket`, normalized UTC `since`/`until`, `totals` and `buckets`. Totals contain `count`, `min`, `max`, `average`; each observed bucket adds UTC `start`. Overall mean is weighted by reading count. Missing metrics and empty buckets are omitted. Empty totals use count 0 and null min/max/average. Metric names are literal keys; units are caller-defined. Maximum results: 745 hourly or 367 daily observed buckets when inclusive boundaries span the allowed range.

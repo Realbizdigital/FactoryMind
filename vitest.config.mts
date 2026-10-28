@@ -12,7 +12,7 @@ export default defineConfig({
       include: [
         'src/lib/analysis-history.ts',
         'src/lib/capacity-plan.ts',
-        'src/server/{auth,security,rate-limit,reports,operations,http,database,config,api}.ts',
+        'src/server/{auth,security,rate-limit,reports,operations,http,database,config,api,integration-tokens,telemetry-summary}.ts',
       ],
       thresholds: {
         'src/server/**': {

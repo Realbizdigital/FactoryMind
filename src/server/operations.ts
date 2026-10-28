@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { z } from 'zod';
 import {
@@ -137,6 +137,47 @@ export function ingestTelemetry(
 ) {
   return transaction(db, () => {
     const currentAsset = getAsset(db, userId, assetId);
+    const canonical = input.samples.map((sample) => ({
+      recordedAt: new Date(sample.recordedAt).toISOString(),
+      readings: Object.fromEntries(
+        Object.entries(sample.readings).sort(([a], [b]) =>
+          a < b ? -1 : a > b ? 1 : 0
+        )
+      ),
+    }));
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify(canonical))
+      .digest('hex');
+    if (input.batchId) {
+      const existing = db
+        .prepare(
+          'SELECT request_hash, accepted FROM telemetry_batches WHERE user_id = ? AND asset_id = ? AND batch_id = ?'
+        )
+        .get(userId, assetId, input.batchId);
+      if (existing) {
+        if (existing.request_hash !== requestHash)
+          throw new ApiError(
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            'This batch ID was already used for different telemetry.'
+          );
+        return { accepted: Number(existing.accepted), replayed: true };
+      }
+      if (
+        Number(
+          db
+            .prepare(
+              'SELECT count(*) AS total FROM telemetry_batches WHERE user_id = ?'
+            )
+            .get(userId)!.total
+        ) >= 100000
+      )
+        throw new ApiError(
+          409,
+          'STORAGE_LIMIT',
+          'Telemetry batch retention limit reached. Ask the operator to prune old batches.'
+        );
+    }
     if (currentAsset.status === 'retired')
       throw new ApiError(
         409,
@@ -182,7 +223,16 @@ export function ingestTelemetry(
       { samples: input.samples.length },
       now
     );
-    return { accepted: input.samples.length };
+    if (input.batchId)
+      db.prepare('INSERT INTO telemetry_batches VALUES (?, ?, ?, ?, ?, ?)').run(
+        userId,
+        assetId,
+        input.batchId,
+        requestHash,
+        input.samples.length,
+        now
+      );
+    return { accepted: input.samples.length, replayed: false };
   });
 }
 export function listTelemetry(

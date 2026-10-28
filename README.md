@@ -123,15 +123,15 @@ Registration/password changes require 12-128 characters. Use a password manager.
 
 ## Configuration reference
 
-| Variable                         | Default / example           | Purpose and constraints                                                                                                                                      |
-| -------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `APP_ORIGIN`                     | `http://localhost:9002`     | Canonical HTTP(S) origin without path, query, fragment or credentials. Mutation requests must send this exact Origin. Public production hosts require HTTPS. |
-| `FACTORYMIND_DB_PATH`            | `./data/factorymind.sqlite` | SQLite filename. Use an absolute path on a writable persistent local volume in deployment.                                                                   |
-| `FACTORYMIND_REGISTRATION_TOKEN` | Empty                       | Empty disables signup. Otherwise at least 32 characters; generate random bytes.                                                                              |
-| `SESSION_HOURS`                  | `8`                         | Fixed login session lifetime, integer 1-168. Changes apply to new sessions.                                                                                  |
-| `PORT`                           | `3000` for production       | Production listening port; the dev script uses 9002.                                                                                                         |
-| `HOSTNAME`                       | Container: `0.0.0.0`        | Production bind address.                                                                                                                                     |
-| `NODE_ENV`                       | Managed by Next.js          | Production enforces HTTPS origins outside localhost.                                                                                                         |
+| Variable                         | Default / example           | Purpose and constraints                                                                                                                                                           |
+| -------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_ORIGIN`                     | `http://localhost:9002`     | Canonical HTTP(S) origin without path, query, fragment or credentials. Cookie-authenticated mutation requests must send this exact Origin. Public production hosts require HTTPS. |
+| `FACTORYMIND_DB_PATH`            | `./data/factorymind.sqlite` | SQLite filename. Use an absolute path on a writable persistent local volume in deployment.                                                                                        |
+| `FACTORYMIND_REGISTRATION_TOKEN` | Empty                       | Empty disables signup. Otherwise at least 32 characters; generate random bytes.                                                                                                   |
+| `SESSION_HOURS`                  | `8`                         | Fixed login session lifetime, integer 1-168. Changes apply to new sessions.                                                                                                       |
+| `PORT`                           | `3000` for production       | Production listening port; the dev script uses 9002.                                                                                                                              |
+| `HOSTNAME`                       | Container: `0.0.0.0`        | Production bind address.                                                                                                                                                          |
+| `NODE_ENV`                       | Managed by Next.js          | Production enforces HTTPS origins outside localhost.                                                                                                                              |
 
 Process environment takes precedence over dotenv files. Use a secret manager for production account provisioning.
 
@@ -179,7 +179,7 @@ Currency labels the entered tariff; there is no exchange conversion. Active powe
 - Machine-readable contract: [docs/openapi.json](docs/openapi.json), served at `/api/openapi`.
 - Detailed API examples and error/limit reference: [docs/API.md](docs/API.md).
 - Send the configured Origin on every mutation, including CLI calls.
-- Authentication is an HttpOnly session cookie; no bearer token or service-account mode is implemented.
+- Browser authentication uses an HttpOnly session cookie. Integrations use scoped, expiring, revocable Bearer API tokens created by an authenticated account.
 
 | Resource    | Routes                                                                                            | Operations                                                            |
 | ----------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -275,7 +275,7 @@ npm run db:prune
 npm run db:prune -- 180
 ```
 
-Pruning permanently removes selected old telemetry/audit rows. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
+Pruning permanently removes selected old telemetry/audit rows and old telemetry batch replay markers. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
 
 ## Request limits
 
@@ -477,3 +477,27 @@ Keep changes focused and include tests for behavior. Add forward migrations rath
 Future increments include an external identity provider, recovery workflow, explicit organizations/roles, PostgreSQL, durable background jobs, observability integrations and authenticated industrial connectors. Each needs its own design and tests; none is presented as already delivered.
 
 Deployments must be updated separately after source changes unless an automated deployment pipeline is configured.
+
+## Integration credentials and telemetry analytics
+
+The Account panel manages integration API tokens. Creation requires the current password, an explicit permission set, a name and an expiry of 1-90 days (UI default: 7). The full token is returned once, masked by default in the UI and held only in component memory. SQLite stores its SHA-256 digest and a display prefix. Keep the token in your integration secret manager; metadata responses cannot recover it.
+
+An account may have at most 20 active tokens. Revoke individual tokens or every token immediately. Password changes revoke all integration credentials and browser sessions; browser sign-out alone leaves integrations running. Credential management always requires a browser session. Tokens cannot create tokens, change passwords or administer sessions.
+
+Send `Authorization: Bearer <token>` over HTTPS. Omit browser cookies. Machine requests may omit Origin; if Origin is supplied it must match APP_ORIGIN. Sending both authentication mechanisms is rejected. Tokens in query parameters are never accepted. Each token has a 60-request/minute budget, within the existing 120-request/minute account budget. Creation is limited to five attempts per 15 minutes. Metadata includes expiry, revocation and approximate last successful use, updated at most once per minute; the newest 200 entries are listed.
+
+Permissions separately cover asset reads/writes, telemetry reads/writes, report reads/writes, work-order reads/writes, planning calculations, account summaries and audit reads. Every operation also enforces account ownership. An optional asset binding permits only asset reads and telemetry reads/writes for that one asset. It filters asset listings and denies access to other assets. The UI asset selector shows the newest 100; API callers can bind any owned asset UUID.
+
+### Reliable telemetry delivery
+
+POST `/api/v1/assets/{id}/telemetry` accepts an optional UUID `batchId` alongside `samples`. Persist that UUID with the outgoing batch and reuse it on retries. The server atomically stores the readings and replay marker. Repeating the same batch returns its original accepted count with `replayed: true`, without inserting readings or another audit event. A new batch returns `replayed: false`. Reusing the UUID with changed samples returns 409 IDEMPOTENCY_CONFLICT. Metric key order and equivalent timestamp offsets are normalized; sample order is significant. Without a batch ID each request appends samples.
+
+Replay identity is scoped to account and asset. Markers survive process restarts and remain until explicit database pruning removes them according to the selected retention period (90 days by default). Do not reuse old batch IDs after that retention window. There is a 100,000-marker account cap; monitor and prune deliberately. A matching retry remains safe even after the asset is retired, since it inserts nothing.
+
+### Recorded telemetry summaries
+
+GET `/api/v1/assets/{id}/telemetry/summary?metric=temperature_celsius&bucket=hour` computes summaries from persisted readings. The workspace displays the result as a trend chart and an accessible table. Choose a 24-hour, seven-day or 30-day UI range. API clients can request up to 31 days of hourly buckets or 366 days of daily buckets. Defaults are hourly buckets and the last 24 hours. Explicit ISO date-time bounds include their endpoints and are normalized to UTC.
+
+Results contain count, minimum, maximum and mean per observed UTC bucket and across the whole selected range. The overall mean is weighted by the number of readings. Samples missing the selected metric are excluded. Empty results return count zero and null aggregate values; empty buckets are omitted. Metric names are treated literally, including punctuation. Values retain the caller's units: name metrics consistently. This is descriptive aggregation, not anomaly detection or a prediction.
+
+Schema migration 2 adds `api_tokens` and `telemetry_batches` without changing existing accounts or operational records. Back up before upgrading. Older application versions intentionally refuse newer schema versions; rollback requires the matching database backup.
