@@ -1,0 +1,27 @@
+services:
+  factorymind:
+    build: .
+    ports:
+      - '3000:3000'
+    env_file:
+      - .env.local
+    environment:
+      APP_ORIGIN: http://localhost:3000
+      FACTORYMIND_DB_PATH: /app/data/factorymind.sqlite
+    volumes:
+      - factorymind-data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+volumes:
+  factorymind-data:

@@ -17,6 +17,8 @@ import {
   type OptimizeFactoryConfigOutput,
 } from '@/ai/flows/optimize-factory-config';
 import { z } from 'zod';
+import { authorizeAnalysis } from '@/server/analysis-access';
+import { ApiError } from '@/server/errors';
 
 // Fault Detection
 const FaultDetectionSchema = z.object({
@@ -43,7 +45,8 @@ const FaultDetectionSchema = z.object({
                 key.trim().length > 0 &&
                 key.length <= 64 &&
                 typeof value === 'number' &&
-                Number.isFinite(value)
+                Number.isFinite(value) &&
+                Math.abs(value) <= 1e12
             )
           );
         } catch (e) {
@@ -83,15 +86,17 @@ export async function runFaultDetection(
   }
 
   try {
+    await authorizeAnalysis();
     const sensorDataParsed = JSON.parse(validatedFields.data.sensorData);
     const result = await faultDetectionAndPrediction({
       equipmentType: validatedFields.data.equipmentType,
       sensorData: sensorDataParsed,
       historicalMaintenanceData:
-        'No major repairs in the last 12 months. Regular lubrication schedule followed.',
+        'No verified maintenance history was provided.',
     });
     return { message: 'success', data: result };
   } catch (error) {
+    if (error instanceof ApiError) return { message: error.message };
     console.error(
       JSON.stringify({
         event: 'factory_analysis_failed',
@@ -147,6 +152,7 @@ export async function runOptimization(
   }
 
   try {
+    await authorizeAnalysis();
     // Mock data as per the AI flow input requirements
     const result = await optimizeFactoryConfig({
       realTimeData: JSON.stringify({
@@ -161,6 +167,7 @@ export async function runOptimization(
     });
     return { message: 'success', data: result };
   } catch (error) {
+    if (error instanceof ApiError) return { message: error.message };
     console.error(
       JSON.stringify({
         event: 'factory_analysis_failed',
@@ -217,6 +224,7 @@ export async function runErgonomicsAnalysis(
   }
 
   try {
+    await authorizeAnalysis();
     const file = validatedFields.data.videoFile;
     const buffer = await file.arrayBuffer();
     const videoDataUri = `data:${file.type};base64,${Buffer.from(buffer).toString('base64')}`;
@@ -228,6 +236,7 @@ export async function runErgonomicsAnalysis(
     });
     return { message: 'success', data: result };
   } catch (error) {
+    if (error instanceof ApiError) return { message: error.message };
     console.error(
       JSON.stringify({
         event: 'factory_analysis_failed',
@@ -256,12 +265,14 @@ export async function runLiveErgonomicsAnalysis(
     .safeParse({ workstationId, imageDataUri });
   if (!input.success) throw new Error('Invalid live analysis input.');
   try {
+    await authorizeAnalysis();
     const result = await liveErgonomicsAnalysis({
       workstationId: input.data.workstationId,
       imageDataUri: input.data.imageDataUri,
     });
     return result;
   } catch (error) {
+    if (error instanceof ApiError) throw new Error(error.message);
     console.error(
       JSON.stringify({
         event: 'live_analysis_failed',
