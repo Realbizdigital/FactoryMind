@@ -1,0 +1,41 @@
+# Contributing
+
+## Reproduce the environment
+
+Use Node.js 22.13 or newer (CI covers Node 22 and 24). Install with npm ci and follow the README environment configuration. Use an isolated database for experiments. Never copy production credentials or private records into a test fixture.
+
+Before submitting a change:
+
+```sh
+npm run lint
+npm run format:check
+npm run typecheck
+npm test
+npm run audit
+npm run build
+npm run test:smoke
+npx playwright install chromium
+npm run test:e2e
+```
+
+The smoke runner creates a disposable database, starts a production server, exercises the API, verifies a backup/restore and removes its own temporary directory. Browser tests use their own isolated server and database. Do not point either runner at a production service. Container verification runs in CI; locally use the README Docker instructions.
+
+## Change scope
+
+Keep each fix or feature in a focused commit with its behavioral regression tests. Explain the user-visible problem, resulting behavior, checks performed and remaining limitations. Avoid mixing formatting changes into unrelated features. Preserve real authorship and history. Use branches and pull requests for review when working with other contributors.
+
+## Contracts and data
+
+Validate all external input and enforce account ownership in the service layer. Never trust client-side role, asset or account IDs. Update docs/API.md and docs/openapi.json together with endpoint changes. API responses use data/requestId or error/requestId envelopes. Preserve compatibility with persisted report data.
+
+Never edit an applied database migration. Add the next version, test a fresh database and upgrade from the preceding schema, and exercise recovery with a compatible backup. Transactions must include data writes, deduplication markers and related audit events.
+
+## Tests and coverage
+
+Use real isolated SQLite databases for persistence and authorization behavior. Mock network calls only in component tests. Browser tests verify production forms and WCAG checks with Chromium and axe. Automated accessibility checks complement keyboard and assistive-technology review; they do not certify full accessibility.
+
+Coverage includes server code, shared logic, dashboard components, API route handlers and the error boundary. Generated UI primitives, illustration metadata and test files are outside this product-code coverage scope. Coverage artifacts are uploaded by CI. Keep existing thresholds; increase them with additional behavioral tests, never by excluding difficult code.
+
+## Releases
+
+Update CHANGELOG.md with actual changes and migration implications. Run the release checks from a clean checkout, verify GitHub jobs, and tag the exact tested commit using semantic versioning. Do not manufacture releases, contributors or backdated history. Security reporting follows SECURITY.md.

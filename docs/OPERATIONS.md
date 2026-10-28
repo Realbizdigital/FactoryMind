@@ -1,0 +1,40 @@
+# Operating FactoryMind
+
+## Provision and deploy
+
+1. Install the supported Node runtime or build the Docker image. Run npm ci from the committed lockfile.
+2. Configure APP_ORIGIN and a persistent FACTORYMIND_DB_PATH. Keep registration disabled except during invitation-based account provisioning.
+3. Before an upgrade, create a consistent backup with npm run db:backup -- /protected/new-snapshot.sqlite. Verify its integrity using a separate FACTORYMIND_DB_PATH.
+4. Deploy the tested build and run npm run db:migrate. Readiness also applies missing migrations; keep readiness checks away from untrusted deployment binaries.
+5. Check /api/health for process liveness and /api/ready for database readiness. Exercise a test account, planning workflow and private workspace. Run automated smoke tests only against isolated data.
+6. Confirm TLS, host filesystem permissions, reverse-proxy request limits and off-host backup delivery. Keep database volumes out of ephemeral/serverless filesystems.
+
+## Signals and response
+
+| Signal                   | Investigation                                                                    | Action                                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Liveness unavailable     | Process/container state and host resources                                       | Restart through the service manager after identifying the cause                            |
+| Readiness 503            | Application logs, database path permissions, disk space, migration compatibility | Preserve data, restore access or deploy a compatible binary; do not delete the database    |
+| Repeated 401/403         | Expired/revoked credential, wrong Origin, missing scope, user session            | Rotate or reissue the intended credential; do not weaken access checks                     |
+| 409 version conflict     | Another writer updated a record                                                  | Reload and review changes before resubmitting                                              |
+| 409 storage limit        | Account record counts and retention policy                                       | Export/back up, then run approved pruning; never silently discard incoming data            |
+| 429                      | Per-token/account/authentication budget and Retry-After                          | Back off and correct polling/retry behavior                                                |
+| Dependency audit failure | Advisory, affected dependency path and available patch                           | Upgrade or isolate the affected component, run checks and document any unresolved exposure |
+
+Use X-Request-ID to correlate API errors with structured logs. Do not paste credentials or complete private payloads into incident reports.
+
+## Backup and restore drill
+
+Run backups with SQLite VACUUM INTO through the CLI; copying only an active database file may omit WAL content. Protect the snapshot and test restoration on a separate host/path. Never overwrite a live database as a first diagnostic step.
+
+Stop application writers before switching to a restored file. Keep the failed database and its WAL/SHM files together for investigation. Set FACTORYMIND_DB_PATH to the restored copy, run db:check, start the matching application version and verify expected records, versions and account isolation. The automated test:smoke runner performs a disposable version of this drill, including restored session/token access and replay markers.
+
+Migrations are forward-only. A previous binary refuses a newer schema; rollback means deploying the matching pre-upgrade backup and binary, with explicit acceptance of changes made after that snapshot. Establish backup frequency, recovery point and recovery time objectives for your deployment and prove them in a drill.
+
+## Credential incident
+
+Revoke the affected integration token or every token from the account panel. Change the password to revoke sessions and API tokens together. Rotate an exposed registration invitation in the deployment environment. Audit account activity and infrastructure logs around the exposure window. Signing out a browser alone does not stop integrations.
+
+## Retention
+
+Back up and confirm policy before npm run db:prune -- DAYS. It deletes expired sessions/counters and old telemetry, audit rows and batch replay markers. Reports, assets, accounts and work orders remain. Once a batch marker is pruned an old retry is a new upload. Run maintenance through a controlled scheduler, record outcomes and monitor disk usage; no scheduler is installed by the application.
