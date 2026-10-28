@@ -9,7 +9,7 @@ import {
   pruneDatabase,
   transaction,
 } from './database';
-import { reserveAnalysis, analysisUsage } from './rate-limit';
+import { consumeLimits } from './rate-limit';
 import { backendFixture } from '@/test/backend-fixtures';
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
 beforeEach(async () => {
@@ -44,30 +44,28 @@ it('rolls back failed transactions', () => {
     0
   );
 });
-it('enforces shared per-minute and daily AI budgets with atomic rollback', () => {
-  for (let index = 0; index < 6; index++)
-    reserveAnalysis(fixture.db, fixture.alice.id, 7, fixture.now());
+it('enforces persistent request limits with atomic rollback', () => {
+  const limits = [
+    { scope: 'test-minute', maximum: 2, windowMs: 60000 },
+    { scope: 'test-day', maximum: 3, windowMs: 86400000 },
+  ];
+  consumeLimits(fixture.db, fixture.alice.id, limits, fixture.now());
+  consumeLimits(fixture.db, fixture.alice.id, limits, fixture.now());
   expect(() =>
-    reserveAnalysis(fixture.db, fixture.alice.id, 7, fixture.now())
+    consumeLimits(fixture.db, fixture.alice.id, limits, fixture.now())
   ).toThrow('budget exhausted');
-  expect(
-    analysisUsage(fixture.db, fixture.alice.id, 7, fixture.now()).used
-  ).toBe(6);
   fixture.advance(60000);
-  reserveAnalysis(fixture.db, fixture.alice.id, 7, fixture.now());
+  consumeLimits(fixture.db, fixture.alice.id, limits, fixture.now());
   expect(() =>
-    reserveAnalysis(fixture.db, fixture.alice.id, 7, fixture.now())
+    consumeLimits(fixture.db, fixture.alice.id, limits, fixture.now())
   ).toThrow();
-  const minute = fixture.db
-    .prepare(
-      "SELECT count FROM rate_counters WHERE scope = 'ai-minute' AND subject = ? AND bucket = ?"
-    )
-    .get(fixture.alice.id, Math.floor(fixture.now() / 60000));
-  expect(minute!.count).toBe(1);
-  fixture.advance(86400000);
   expect(
-    analysisUsage(fixture.db, fixture.alice.id, 7, fixture.now()).remaining
-  ).toBe(7);
+    fixture.db
+      .prepare(
+        "SELECT count FROM rate_counters WHERE scope = 'test-minute' AND subject = ? AND bucket = ?"
+      )
+      .get(fixture.alice.id, Math.floor(fixture.now() / 60000))!.count
+  ).toBe(1);
 });
 it('persists data and quota counters across database reopen and produces a consistent backup', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'factorymind-db-test-'));
@@ -107,7 +105,12 @@ it('prunes expired sessions and counters without deleting reports or assets', as
     method: 'POST',
     body: { name: 'Motor', equipmentType: 'Motor' },
   });
-  reserveAnalysis(fixture.db, fixture.alice.id, 10, fixture.now());
+  consumeLimits(
+    fixture.db,
+    fixture.alice.id,
+    [{ scope: 'test', maximum: 10, windowMs: 60000 }],
+    fixture.now()
+  );
   const result = pruneDatabase(fixture.db, fixture.now() + 100 * 86400000, 90);
   expect(result.sessions).toBe(2);
   expect(result.counters).toBeGreaterThan(0);

@@ -92,7 +92,7 @@ export function CapacityPlanner() {
         <h1 className="text-3xl font-bold">Capacity &amp; Energy Planner</h1>
         <p className="text-muted-foreground">
           Compare a baseline with a what-if scenario using transparent
-          calculations. No AI key or factory connection required.
+          calculations. No external service or factory connection required.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">

@@ -65,9 +65,9 @@ export function AccountPanel() {
     <section className="mx-auto max-w-2xl space-y-6">
       <h1 className="text-3xl font-bold">FactoryMind account</h1>
       <p className="text-muted-foreground">
-        Sign in for paid AI analysis and private server-stored reports, assets,
-        telemetry, and maintenance work orders. Offline planning and
-        browser-local reports remain available without an account.
+        Sign in for private server-stored reports, assets, telemetry, and
+        maintenance work orders. Offline planning and browser-local reports
+        remain available without an account.
       </p>
       {error && (
         <p role="alert" className="text-destructive">

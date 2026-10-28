@@ -26,12 +26,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 type Page<T> = { items: T[]; total: number };
-type Usage = {
-  used: number;
-  maximum: number;
-  remaining: number;
-  resetsAt: string;
-};
 type Audit = { id: string; event: string; createdAt: string };
 type Summary = {
   assets: number;
@@ -45,7 +39,6 @@ export function ServerWorkspace() {
   const [orders, setOrders] = useState<WorkOrder[]>([]);
   const [reports, setReports] = useState<ServerReport[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
-  const [usage, setUsage] = useState<Usage | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -53,18 +46,16 @@ export function ServerWorkspace() {
   const [signedOut, setSignedOut] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ServerReport | null>(null);
   const refresh = useCallback(async () => {
-    const [a, w, r, u, s, events] = await Promise.all([
+    const [a, w, r, s, events] = await Promise.all([
       apiRequest<Page<Asset>>('/assets?limit=100'),
       apiRequest<Page<WorkOrder>>('/work-orders?limit=100'),
       apiRequest<Page<ServerReport>>('/reports?limit=100'),
-      apiRequest<Usage>('/usage'),
       apiRequest<Summary>('/summary'),
       apiRequest<Page<Audit>>('/audit?limit=20'),
     ]);
     setAssets(a.items);
     setOrders(w.items);
     setReports(r.items);
-    setUsage(u);
     setSummary(s);
     setAudit(events.items);
     setSignedOut(false);
@@ -161,14 +152,6 @@ export function ServerWorkspace() {
             server. It never uploads camera media or sensor input files. Only
             the signed-in account can access these records.
           </p>
-          {usage && (
-            <p className="rounded-md border p-3">
-              AI request budget: {usage.used} / {usage.maximum} today;{' '}
-              {usage.remaining} remaining. Resets{' '}
-              {new Date(usage.resetsAt).toLocaleString()}. Failed provider
-              requests also consume the reserved budget.
-            </p>
-          )}
           {summary && (
             <div className="grid gap-3 sm:grid-cols-3">
               {[

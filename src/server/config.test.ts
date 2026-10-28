@@ -6,7 +6,6 @@ beforeEach(() => {
   vi.stubEnv('APP_ORIGIN', 'http://localhost:9002');
   vi.stubEnv('FACTORYMIND_REGISTRATION_TOKEN', '');
   vi.stubEnv('SESSION_HOURS', '8');
-  vi.stubEnv('AI_DAILY_LIMIT', '100');
 });
 afterEach(() => vi.unstubAllEnvs());
 it('uses bounded defaults without enabling registration', () => {
@@ -14,7 +13,6 @@ it('uses bounded defaults without enabling registration', () => {
     origin: 'http://localhost:9002',
     secureCookies: false,
     registrationToken: '',
-    dailyAiLimit: 100,
     sessionHours: 8,
   });
 });
@@ -35,9 +33,9 @@ it('requires HTTPS for non-local production hosts and enables Secure cookies', (
   expect(backendConfig().secureCookies).toBe(true);
 });
 it.each([
-  ['AI_DAILY_LIMIT', '0'],
+  ['SESSION_HOURS', '0'],
   ['SESSION_HOURS', '169'],
-  ['AI_DAILY_LIMIT', 'not-a-number'],
+  ['SESSION_HOURS', 'not-a-number'],
   ['FACTORYMIND_REGISTRATION_TOKEN', 'short'],
 ])('rejects invalid %s', (key, value) => {
   vi.stubEnv(key, value);

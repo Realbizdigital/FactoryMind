@@ -3,7 +3,7 @@
   "info": {
     "title": "FactoryMind API",
     "version": "1.0.0",
-    "description": "Private account-owned operational records and budgeted AI. Origin is mandatory on mutations. Single-host SQLite persistence; not an industrial hardware control API."
+    "description": "Private account-owned operational records and capacity planning. Origin is mandatory on mutations. Single-host SQLite persistence; no hardware control commands."
   },
   "servers": [
     {
@@ -162,7 +162,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -331,7 +331,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -500,7 +500,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -659,7 +659,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -817,7 +817,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -975,7 +975,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1194,7 +1194,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1343,7 +1343,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1525,7 +1525,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1683,7 +1683,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1833,7 +1833,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2008,7 +2008,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2216,7 +2216,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2380,7 +2380,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2529,7 +2529,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2690,7 +2690,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2848,7 +2848,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3049,7 +3049,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3216,7 +3216,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3399,7 +3399,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3548,7 +3548,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3709,7 +3709,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3867,7 +3867,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4028,7 +4028,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4044,519 +4044,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PlanInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/analysis/fault": {
-      "post": {
-        "operationId": "post_analysis_fault",
-        "summary": "Run authenticated, validated and budgeted AI analysis",
-        "tags": ["AI"],
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Origin",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Must equal configured APP_ORIGIN exactly."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FaultResult"
-                    },
-                    "requestId": {
-                      "type": "string",
-                      "format": "uuid"
-                    }
-                  },
-                  "required": ["data", "requestId"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Session required or incorrect credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Origin or invitation rejected.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Missing or foreign resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Unsupported method; inspect Allow.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Version, state, idempotency or capacity conflict.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Body limit exceeded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Use application/json.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Request limit; inspect Retry-After.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal failure; retain requestId.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Backend or provider configuration unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "AI provider failure; reserved quota is consumed.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FaultInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/analysis/optimization": {
-      "post": {
-        "operationId": "post_analysis_optimization",
-        "summary": "Run authenticated, validated and budgeted AI analysis",
-        "tags": ["AI"],
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Origin",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Must equal configured APP_ORIGIN exactly."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OptimizationResult"
-                    },
-                    "requestId": {
-                      "type": "string",
-                      "format": "uuid"
-                    }
-                  },
-                  "required": ["data", "requestId"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Session required or incorrect credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Origin or invitation rejected.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Missing or foreign resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Unsupported method; inspect Allow.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Version, state, idempotency or capacity conflict.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Body limit exceeded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Use application/json.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Request limit; inspect Retry-After.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal failure; retain requestId.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Backend or provider configuration unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "AI provider failure; reserved quota is consumed.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OptimizationInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/analysis/live": {
-      "post": {
-        "operationId": "post_analysis_live",
-        "summary": "Run authenticated, validated and budgeted AI analysis",
-        "tags": ["AI"],
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Origin",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Must equal configured APP_ORIGIN exactly."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/LiveResult"
-                    },
-                    "requestId": {
-                      "type": "string",
-                      "format": "uuid"
-                    }
-                  },
-                  "required": ["data", "requestId"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Session required or incorrect credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Origin or invitation rejected.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Missing or foreign resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Unsupported method; inspect Allow.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Version, state, idempotency or capacity conflict.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Body limit exceeded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Use application/json.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Request limit; inspect Retry-After.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal failure; retain requestId.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Backend or provider configuration unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "AI provider failure; reserved quota is consumed.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LiveInput"
               }
             }
           }
@@ -4692,148 +4179,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/usage": {
-      "get": {
-        "operationId": "get_usage",
-        "summary": "Read account usage",
-        "tags": ["Operations"],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/Usage"
-                    },
-                    "requestId": {
-                      "type": "string",
-                      "format": "uuid"
-                    }
-                  },
-                  "required": ["data", "requestId"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Session required or incorrect credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Origin or invitation rejected.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Missing or foreign resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Unsupported method; inspect Allow.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Version, state, idempotency or capacity conflict.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Body limit exceeded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Use application/json.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Request limit; inspect Retry-After.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal failure; retain requestId.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4997,7 +4343,7 @@
             }
           },
           "503": {
-            "description": "Backend or provider configuration unavailable.",
+            "description": "Backend configuration unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5025,12 +4371,9 @@
                     "status": {
                       "type": "string",
                       "enum": ["ok"]
-                    },
-                    "aiConfigured": {
-                      "type": "boolean"
                     }
                   },
-                  "required": ["status", "aiConfigured"],
+                  "required": ["status"],
                   "additionalProperties": false
                 }
               }
@@ -5976,171 +5319,6 @@
         ],
         "additionalProperties": false
       },
-      "FaultInput": {
-        "type": "object",
-        "properties": {
-          "equipmentType": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1
-          },
-          "sensorData": {
-            "type": "object",
-            "minProperties": 1,
-            "maxProperties": 64,
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "minLength": 1
-            },
-            "additionalProperties": {
-              "type": "number",
-              "minimum": -1000000000000.0,
-              "maximum": 1000000000000.0
-            }
-          },
-          "historicalMaintenanceData": {
-            "type": "string",
-            "maxLength": 5000
-          }
-        },
-        "required": ["equipmentType", "sensorData"],
-        "additionalProperties": false
-      },
-      "OptimizationInput": {
-        "type": "object",
-        "properties": {
-          "realTimeData": {
-            "type": "string",
-            "maxLength": 10000,
-            "minLength": 2
-          },
-          "aiModels": {
-            "type": "string",
-            "maxLength": 1000,
-            "minLength": 1
-          },
-          "optimizationGoals": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "Maximize Throughput",
-                "Minimize Energy Consumption",
-                "Improve Operator Ergonomics"
-              ]
-            },
-            "minItems": 1,
-            "maxItems": 3
-          },
-          "constraints": {
-            "type": "string",
-            "maxLength": 5000,
-            "minLength": 3
-          }
-        },
-        "required": [
-          "realTimeData",
-          "aiModels",
-          "optimizationGoals",
-          "constraints"
-        ],
-        "additionalProperties": false
-      },
-      "LiveInput": {
-        "type": "object",
-        "properties": {
-          "workstationId": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1
-          },
-          "imageDataUri": {
-            "type": "string",
-            "maxLength": 500000,
-            "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$"
-          }
-        },
-        "required": ["workstationId", "imageDataUri"],
-        "additionalProperties": false
-      },
-      "FaultResult": {
-        "type": "object",
-        "properties": {
-          "faultDetected": {
-            "type": "boolean"
-          },
-          "faultDescription": {
-            "type": "string"
-          },
-          "predictedRemainingUsefulLife": {
-            "type": "string"
-          },
-          "confidenceLevel": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "suggestedActions": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "faultDetected",
-          "faultDescription",
-          "predictedRemainingUsefulLife",
-          "confidenceLevel",
-          "suggestedActions"
-        ],
-        "additionalProperties": false
-      },
-      "OptimizationResult": {
-        "type": "object",
-        "properties": {
-          "suggestedConfig": {
-            "type": "string"
-          },
-          "predictedThroughput": {
-            "type": "number"
-          },
-          "predictedEnergyConsumption": {
-            "type": "number"
-          },
-          "predictedErgonomicsScore": {
-            "type": "number"
-          },
-          "analysisReport": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "suggestedConfig",
-          "predictedThroughput",
-          "predictedEnergyConsumption",
-          "predictedErgonomicsScore",
-          "analysisReport"
-        ],
-        "additionalProperties": false
-      },
-      "LiveResult": {
-        "type": "object",
-        "properties": {
-          "postureDescription": {
-            "type": "string"
-          },
-          "immediateRisks": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "isOptimal": {
-            "type": "boolean"
-          }
-        },
-        "required": ["postureDescription", "immediateRisks", "isOptimal"],
-        "additionalProperties": false
-      },
       "Error": {
         "type": "object",
         "properties": {
@@ -6172,32 +5350,6 @@
           }
         },
         "required": ["error", "requestId"],
-        "additionalProperties": false
-      },
-      "Usage": {
-        "type": "object",
-        "properties": {
-          "used": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000000.0
-          },
-          "maximum": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000000.0
-          },
-          "remaining": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000000.0
-          },
-          "resetsAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": ["used", "maximum", "remaining", "resetsAt"],
         "additionalProperties": false
       },
       "Summary": {

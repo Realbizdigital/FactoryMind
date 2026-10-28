@@ -83,23 +83,15 @@ it('does not leak SQL errors or secrets through an internal error response', asy
   expect(body).not.toContain(fixture.alice.token);
   expect(body).not.toContain(fixture.alice.email);
 });
-it('denies unauthenticated paid AI requests before any provider work', async () => {
-  expect(
-    (
-      await fixture.request('/analysis/fault', {
-        method: 'POST',
-        cookie: '',
-        body: {},
-      })
-    ).status
-  ).toBe(401);
-  expect(
-    fixture.db
-      .prepare(
-        "SELECT count(*) AS count FROM rate_counters WHERE scope = 'ai-day'"
-      )
-      .get()!.count
-  ).toBe(0);
+it('returns not found for removed analysis endpoints', async () => {
+  for (const path of [
+    '/analysis/fault',
+    '/analysis/optimization',
+    '/analysis/live',
+  ])
+    expect(
+      (await fixture.request(path, { method: 'POST', body: {} })).status
+    ).toBe(404);
 });
 it('handles missing JSON bodies explicitly', async () => {
   await expect(
