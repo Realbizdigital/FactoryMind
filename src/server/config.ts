@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { secretValue } from './secrets';
 export type BackendConfig = {
   origin: string;
   secureCookies: boolean;
@@ -28,7 +29,7 @@ export function backendConfig(): BackendConfig {
     !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)
   )
     throw new Error('Production APP_ORIGIN requires HTTPS outside localhost.');
-  const registrationToken = process.env.FACTORYMIND_REGISTRATION_TOKEN || '';
+  const registrationToken = secretValue('FACTORYMIND_REGISTRATION_TOKEN');
   if (registrationToken && registrationToken.length < 32)
     throw new Error('Registration token must have at least 32 characters.');
   return {
@@ -40,6 +41,7 @@ export function backendConfig(): BackendConfig {
 }
 export function databasePath() {
   return path.resolve(
+    /* turbopackIgnore: true */
     process.env.FACTORYMIND_DB_PATH || './data/factorymind.sqlite'
   );
 }
