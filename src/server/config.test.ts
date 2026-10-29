@@ -5,6 +5,7 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('APP_ORIGIN', 'http://localhost:9002');
   vi.stubEnv('FACTORYMIND_REGISTRATION_TOKEN', '');
+  vi.stubEnv('FACTORYMIND_REGISTRATION_TOKEN_FILE', '');
   vi.stubEnv('SESSION_HOURS', '8');
 });
 afterEach(() => vi.unstubAllEnvs());
