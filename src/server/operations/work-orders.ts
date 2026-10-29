@@ -1,0 +1,172 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import type { z } from 'zod';
+import { orderPatchSchema, type OrderInput } from '../contracts';
+import { ApiError, notFound } from '../errors';
+import { transaction } from '../database';
+import { audit } from '../audit';
+import { getAsset } from './assets';
+export type WorkOrder = {
+  id: string;
+  assetId: string | null;
+  title: string;
+  description: string;
+  priority: string;
+  status: string;
+  dueAt: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+function order(row: Record<string, unknown>): WorkOrder {
+  return {
+    id: String(row.id),
+    assetId: row.asset_id === null ? null : String(row.asset_id),
+    title: String(row.title),
+    description: String(row.description),
+    priority: String(row.priority),
+    status: String(row.status),
+    dueAt: row.due_at === null ? null : String(row.due_at),
+    version: Number(row.version),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+export function getOrder(db: DatabaseSync, userId: string, id: string) {
+  const row = db
+    .prepare('SELECT * FROM work_orders WHERE id = ? AND user_id = ?')
+    .get(id, userId);
+  if (!row) throw notFound();
+  return order(row);
+}
+export function listOrders(
+  db: DatabaseSync,
+  userId: string,
+  limit: number,
+  offset: number,
+  status?: string
+) {
+  const where = status ? 'user_id = ? AND status = ?' : 'user_id = ?';
+  const args: SQLInputValue[] = status ? [userId, status] : [userId];
+  return {
+    items: db
+      .prepare(
+        'SELECT * FROM work_orders WHERE ' +
+          where +
+          ' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'
+      )
+      .all(...args, limit, offset)
+      .map(order),
+    total: Number(
+      db
+        .prepare('SELECT count(*) AS total FROM work_orders WHERE ' + where)
+        .get(...args)!.total
+    ),
+    limit,
+    offset,
+  };
+}
+export function createOrder(
+  db: DatabaseSync,
+  userId: string,
+  input: OrderInput,
+  now = Date.now()
+) {
+  return transaction(db, () => {
+    if (input.assetId) getAsset(db, userId, input.assetId);
+    if (
+      Number(
+        db
+          .prepare(
+            'SELECT count(*) AS total FROM work_orders WHERE user_id = ?'
+          )
+          .get(userId)!.total
+      ) >= 5000
+    )
+      throw new ApiError(
+        409,
+        'STORAGE_LIMIT',
+        'The work order account limit was reached.'
+      );
+    const id = randomUUID();
+    const stamp = new Date(now).toISOString();
+    db.prepare(
+      'INSERT INTO work_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
+    ).run(
+      id,
+      userId,
+      input.assetId || null,
+      input.title,
+      input.description,
+      input.priority,
+      'open',
+      input.dueAt ? new Date(input.dueAt).toISOString() : null,
+      stamp,
+      stamp
+    );
+    audit(db, userId, 'work_order.created', id, {}, now);
+    return getOrder(db, userId, id);
+  });
+}
+const transitions: Record<string, string[]> = {
+  open: ['in_progress', 'cancelled'],
+  in_progress: ['completed', 'cancelled'],
+  completed: ['open'],
+  cancelled: ['open'],
+};
+export function patchOrder(
+  db: DatabaseSync,
+  userId: string,
+  id: string,
+  input: z.infer<typeof orderPatchSchema>,
+  now = Date.now()
+) {
+  return transaction(db, () => {
+    const old = getOrder(db, userId, id);
+    if (old.version !== input.version)
+      throw new ApiError(
+        409,
+        'VERSION_CONFLICT',
+        'This work order changed. Reload before editing.'
+      );
+    if (input.assetId) getAsset(db, userId, input.assetId);
+    if (
+      input.status &&
+      input.status !== old.status &&
+      !transitions[old.status].includes(input.status)
+    )
+      throw new ApiError(
+        409,
+        'INVALID_TRANSITION',
+        'This work order status transition is not allowed.'
+      );
+    const dueAt =
+      input.dueAt === undefined
+        ? old.dueAt
+        : input.dueAt
+          ? new Date(input.dueAt).toISOString()
+          : null;
+    db.prepare(
+      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+    ).run(
+      input.assetId === undefined ? old.assetId : input.assetId,
+      input.title ?? old.title,
+      input.description ?? old.description,
+      input.priority ?? old.priority,
+      input.status ?? old.status,
+      dueAt,
+      new Date(now).toISOString(),
+      id,
+      userId
+    );
+    audit(
+      db,
+      userId,
+      'work_order.updated',
+      id,
+      { version: old.version + 1, status: input.status ?? old.status },
+      now
+    );
+    return getOrder(db, userId, id);
+  });
+}
