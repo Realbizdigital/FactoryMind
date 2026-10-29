@@ -58,3 +58,5 @@ firestore-debug.log
 
 # Operator-managed secret files
 /.secrets/
+
+security-reports/

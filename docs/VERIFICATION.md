@@ -48,3 +48,11 @@ Stable tags must match package.json and both lockfile versions. The release work
 An initial verified semantic release is useful evidence of a reproducible snapshot. It does not create years of production experience or additional human contributors. Preserve genuine history and pair future fixes/features with behavioral tests.
 
 The standalone artifact gate rejects copied source/test/runtime data directories, environment files and SQLite files. Runtime-provided database and mounted-secret paths explicitly opt out of build-time tracing, and sensitive source paths are also excluded by configuration. The production image contains a bundled maintenance CLI and its dependency license notice; the restore smoke runner exercises that exact CLI.
+
+## Private-repository security checks
+
+Semgrep Community Edition runs the repository-owned dynamic-code, request-to-raw-SQL and TLS rules locally with metrics/version checks disabled. Rule fixtures verify unsafe and safe cases before the source scan; these fixtures are parsed, never executed. The rules are focused policy checks, not a replacement for a complete security audit. Pinned/checksum-verified Gitleaks scans all Git history with redacted output. Reports remain private Actions artifacts when the repository is private.
+
+GitHub CodeQL is enabled for public repositories, or when the operator sets the ENABLE_CODEQL repository variable after enabling the necessary GitHub Code Security entitlement. Private repositories without that entitlement use the Community Edition/history-scanning jobs instead of failing an unavailable paid integration. Nothing changes repository visibility or purchases a security plan.
+
+Release publishing checks existing GHCR package visibility before sending private source. An existing non-private package is rejected; a new package uses GHCR's default private visibility. Do not change registry visibility without reviewing what code it exposes.

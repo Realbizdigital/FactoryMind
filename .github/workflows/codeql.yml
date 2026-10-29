@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   analyze:
+    if: github.event.repository.private == false || vars.ENABLE_CODEQL == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -22,3 +23,48 @@ jobs:
           build-mode: none
           queries: security-extended
       - uses: github/codeql-action/analyze@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check semgrep==1.183.0
+      - name: Test repository-owned security rules
+        run: semgrep scan --test --config .semgrep.yml --metrics off --disable-version-check .security/tests/javascript.js
+      - name: Scan locally without uploading code or metrics
+        run: |
+          mkdir -p security-reports
+          semgrep scan --config .semgrep.yml --metrics off --disable-version-check --strict --error --sarif --output security-reports/semgrep.sarif src scripts
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: local-security-analysis
+          path: security-reports/
+          retention-days: 7
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Download and verify pinned Gitleaks binary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download v8.30.1 --repo gitleaks/gitleaks --pattern gitleaks_8.30.1_linux_x64.tar.gz --dir "$RUNNER_TEMP"
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$RUNNER_TEMP/gitleaks_8.30.1_linux_x64.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks_8.30.1_linux_x64.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan complete Git history with redacted findings
+        run: |
+          mkdir -p security-reports
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=--all --report-format=sarif --report-path=security-reports/gitleaks.sarif .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: redacted-secret-scan
+          path: security-reports/
+          retention-days: 7

@@ -17,6 +17,7 @@ export function assertStandalone(root) {
     'e2e',
     'playwright-report',
     'test-results',
+    'security-reports',
     'data',
     'backups',
     '.secrets',

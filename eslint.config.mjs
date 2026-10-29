@@ -7,6 +7,8 @@ const config = [
       'coverage/**',
       'playwright-report/**',
       'test-results/**',
+      '.security/tests/**',
+      'security-reports/**',
     ],
   },
   ...nextVitals,

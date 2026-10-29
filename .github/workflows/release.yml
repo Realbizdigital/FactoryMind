@@ -51,6 +51,27 @@ jobs:
             sleep 1
           done
           node scripts/smoke.mjs --url http://127.0.0.1:9300
+      - name: Protect private source when choosing registry visibility
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const headers = { Authorization: `Bearer ${process.env.GH_TOKEN}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: 'application/vnd.github+json' };
+          const repository = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}`, { headers });
+          if (!repository.ok) throw new Error('Cannot verify repository visibility; refusing publication.');
+          const metadata = await repository.json();
+          if (!metadata.private) process.exit(0);
+          const owner = metadata.owner.login;
+          const scope = metadata.owner.type === 'Organization' ? 'orgs' : 'users';
+          const name = metadata.name.toLowerCase();
+          const response = await fetch(`https://api.github.com/${scope}/${owner}/packages/container/${name}`, { headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, 'X-GitHub-Api-Version': '2022-11-28', Accept: 'application/vnd.github+json' } });
+          if (response.status === 404) {
+            console.log('First package publication uses the registry default private visibility.');
+          } else {
+            if (!response.ok) throw new Error('Cannot verify target package visibility; refusing publication.');
+            if ((await response.json()).visibility !== 'private') throw new Error('Refusing to publish private repository code into a non-private package.');
+          }
+          NODE
       - name: Publish version and commit tags to GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
