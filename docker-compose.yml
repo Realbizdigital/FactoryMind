@@ -2,15 +2,26 @@ services:
   factorymind:
     build: .
     ports:
-      - '3000:3000'
+      - '${FACTORYMIND_PORT:-9002}:3000'
     env_file:
-      - .env.local
+      - path: .env.local
+        required: false
     environment:
-      APP_ORIGIN: http://localhost:3000
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:9002}
       FACTORYMIND_DB_PATH: /app/data/factorymind.sqlite
+      FACTORYMIND_REGISTRATION_TOKEN: ${FACTORYMIND_REGISTRATION_TOKEN:-}
+      SESSION_HOURS: ${SESSION_HOURS:-8}
     volumes:
       - factorymind-data:/app/data
     restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
     healthcheck:
       test:
         [
@@ -19,9 +30,9 @@ services:
           '-e',
           "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
-      interval: 30s
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 6
       start_period: 30s
 volumes:
   factorymind-data:

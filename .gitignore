@@ -55,3 +55,6 @@ firestore-debug.log
 # Browser test artifacts
 /playwright-report/
 /test-results/
+
+# Operator-managed secret files
+/.secrets/

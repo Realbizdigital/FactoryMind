@@ -19,8 +19,9 @@
     "test:smoke": "node scripts/smoke.mjs",
     "test:e2e": "node scripts/browser-tests.mjs",
     "audit": "npm audit --audit-level=low",
-    "postbuild": "node scripts/build-database-cli.mjs",
-    "test:artifact": "node scripts/check-artifact.mjs"
+    "test:coverage-gate": "node scripts/check-coverage-gate.mjs",
+    "test:artifact": "node scripts/check-artifact.mjs",
+    "postbuild": "node scripts/build-database-cli.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^6.0.2",
