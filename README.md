@@ -1,3 +1,5 @@
+> Quick start: `docker compose up --build --wait`, then open http://localhost:9002. No environment file or external database is required for the default local stack; registration is disabled until configured. See [verification](docs/VERIFICATION.md) and [environment/secrets](docs/ENVIRONMENT.md).
+
 # FactoryMind
 
 FactoryMind is a TypeScript/Next.js application for factory capacity planning and persistent operational record keeping. It combines an offline capacity planner, opt-in reports, an asset registry, numeric telemetry ingestion, maintenance work orders and private account workspaces.
@@ -354,14 +356,14 @@ Before upgrades, back up, test migrations on a copy, drain writers if needed, de
 ## Docker Compose
 
 ```sh
-# Configure .env.local before starting.
-docker compose build
-docker compose up -d
+# No environment file is needed for the default local stack.
+docker compose up --build --wait
+curl --fail http://localhost:9002/api/health
 docker compose logs -f factorymind
 docker compose ps
 ```
 
-Compose maps port 3000, sets the local Docker origin to http://localhost:3000, and mounts named volume `factorymind-data` at /app/data. Adjust origin/network exposure for your TLS deployment. The non-root image creates the data directory with user-node ownership. Runtime env_file supplies secrets; none is built into the image.
+Compose maps host port 9002 to container port 3000, defaults the browser origin to http://localhost:9002, and mounts named volume `factorymind-data` at /app/data. Adjust origin/network exposure for your TLS deployment. The non-root image creates the data directory with user-node ownership. The default stack needs no env file. For customization, pass --env-file .env.local; the optional secrets overlay uses file-mounted credentials. No secrets are built into the image.
 
 ```sh
 docker compose down
@@ -380,7 +382,7 @@ Compose down retains named volumes by default. Do not add volume-removal flags u
 
 Readiness initializes/migrates the configured database if needed; liveness does not.
 
-Structured API logs include generated request ID, method, path, status and elapsed milliseconds. Failure logs include error class rather than private exception text. Capture stdout/stderr and correlate X-Request-ID in your deployment. No external error tracker, metrics exporter, tamper-proof audit service or alert scheduler is configured.
+Pino structured API logs include generated request ID, method, recognized route template, status and elapsed milliseconds. Correlated failure events record safe error codes. Failure logs include error class rather than private exception text. Capture stdout/stderr and correlate X-Request-ID in your deployment. JSON logs can be forwarded to an operator-managed collector for error tracking. No external tracking account, metrics exporter, tamper-proof audit service or alert scheduler is configured automatically.
 
 ## Testing and CI
 
@@ -504,7 +506,7 @@ Schema migration 2 adds `api_tokens` and `telemetry_batches` without changing ex
 
 ## Verification and security operations
 
-Run `npm run audit` to check all locked dependencies; the CI job fails on any reported vulnerability. Zod is on the patched major 4 line. An npm override updates Next.js's transitive PostCSS within major 8; review and remove it when a framework release resolves that dependency and the clean audit remains green.
+Run `npm run audit` to check all locked dependencies; the CI job fails on any reported vulnerability. Zod is on the patched major 4 line. The supported framework and React versions are recorded in package.json; upgrades must pass the complete runtime and browser checks, not only installation.
 
 `npm run test:smoke` requires a production build. It creates an isolated database and ephemeral localhost server, exercises authentication, Origin checks, scoped tokens, telemetry replay/aggregation, reports and work orders, then backs up, restores and verifies persistence. It removes only its own temporary directory. Never run destructive tests against a production account.
 
@@ -513,3 +515,9 @@ For browser verification, run `npx playwright install chromium` and `npm run tes
 CI verifies Node 22 and 24 on Linux and Node 24 on Windows, uploads scoped coverage reports, builds and exercises the production application, builds/tests the Docker image, and publishes a runtime SPDX SBOM artifact. CodeQL runs on changes and weekly. GitHub Actions are pinned to immutable commits and Dependabot proposes updates. Browser failure traces contain disposable fixtures; artifacts have bounded retention.
 
 See [contributing](CONTRIBUTING.md), [security policy](SECURITY.md), [threat model](docs/THREAT-MODEL.md), [operations and recovery](docs/OPERATIONS.md), and [changelog](CHANGELOG.md).
+
+## Release and upgrade verification
+
+The [verification guide](docs/VERIFICATION.md) documents the enforced coverage thresholds, a probe proving that insufficient coverage fails CI, fresh-checkout commands, isolated Compose startup and release identity checks. The [environment guide](docs/ENVIRONMENT.md) documents every application variable and runner-managed setting, file-mounted secret integration, rotation and structured error collection.
+
+Stable semantic tags trigger the release-container workflow. It validates version consistency and main ancestry, verifies the code, builds/smoke-tests the tagged container, and publishes version/commit images to GHCR with a digest artifact. Deployment to a production host remains an explicit operator action; no remote host or cloud account is assumed.
