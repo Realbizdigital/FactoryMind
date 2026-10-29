@@ -1,0 +1,75 @@
+name: Publish release container
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Validate release identity
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { validateRelease } from './scripts/release-policy.mjs';
+          const pkg = JSON.parse(readFileSync('package.json'));
+          const lock = JSON.parse(readFileSync('package-lock.json'));
+          validateRelease({ tag: process.env.GITHUB_REF_NAME, version: pkg.version, lockVersion: lock.version, lockRootVersion: lock.packages[''].version });
+          NODE
+          git merge-base --is-ancestor HEAD origin/main
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm run audit
+      - run: npm test
+      - run: npm run test:coverage-gate
+      - name: Build the exact tagged source
+        run: docker build --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label org.opencontainers.image.revision="$GITHUB_SHA" --label org.opencontainers.image.version="$GITHUB_REF_NAME" -t factorymind-release .
+      - name: Smoke-test the release container
+        env:
+          FACTORYMIND_SMOKE_INVITATION: release-disposable-container-invitation-2026
+        run: |
+          docker run -d --name release-smoke -p 127.0.0.1:9300:3000 -e APP_ORIGIN=http://127.0.0.1:9300 -e FACTORYMIND_REGISTRATION_TOKEN="$FACTORYMIND_SMOKE_INVITATION" factorymind-release
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:9300/api/ready; then break; fi
+            sleep 1
+          done
+          node scripts/smoke.mjs --url http://127.0.0.1:9300
+      - name: Publish version and commit tags to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag factorymind-release "$image:$GITHUB_REF_NAME"
+          docker tag factorymind-release "$image:sha-$GITHUB_SHA"
+          docker push "$image:$GITHUB_REF_NAME"
+          docker push "$image:sha-$GITHUB_SHA"
+          docker inspect --format='{{index .RepoDigests 0}}' "$image:$GITHUB_REF_NAME" > image-digest.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-image-digest
+          path: image-digest.txt
+          retention-days: 90
+      - name: Show diagnostics
+        if: failure()
+        run: docker logs --tail 100 release-smoke || true
+      - name: Remove disposable release data
+        if: always()
+        run: docker rm -fv release-smoke || true

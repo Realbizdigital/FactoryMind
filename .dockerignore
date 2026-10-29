@@ -10,3 +10,5 @@ backups
 
 playwright-report
 test-results
+
+.secrets

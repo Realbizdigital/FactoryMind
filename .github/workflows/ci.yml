@@ -33,6 +33,7 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:coverage-gate
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
@@ -67,6 +68,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: npm run test:artifact
       - run: npm run test:smoke
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
@@ -86,24 +88,35 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
-      - run: docker build -t factorymind-ci .
-      - name: Start isolated container
-        run: >-
-          docker run -d --name factorymind-smoke -p 127.0.0.1:9300:3000
-          -e APP_ORIGIN=http://127.0.0.1:9300
-          -e FACTORYMIND_REGISTRATION_TOKEN=ci-disposable-container-invitation-2026
-          factorymind-ci
-      - name: Wait for readiness
-        run: |
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:9300/api/ready; then exit 0; fi
-            sleep 1
-          done
-          docker logs factorymind-smoke
-          exit 1
+      - name: Build and start the default Compose stack
+        run: docker compose -p factorymind-ci up --build --wait --wait-timeout 120
+        env:
+          FACTORYMIND_PORT: 9300
+          APP_ORIGIN: http://127.0.0.1:9300
+          FACTORYMIND_REGISTRATION_TOKEN: ci-disposable-container-invitation-2026
       - run: node scripts/smoke.mjs --url http://127.0.0.1:9300
         env:
           FACTORYMIND_SMOKE_INVITATION: ci-disposable-container-invitation-2026
-      - name: Stop test container
+      - name: Verify mounted secrets and preserved database data
+        env:
+          FACTORYMIND_PORT: 9300
+          APP_ORIGIN: http://127.0.0.1:9300
+          FACTORYMIND_SMOKE_INVITATION: ci-disposable-mounted-invitation-2026
+        run: |
+          export FACTORYMIND_REGISTRATION_SECRET_PATH="$RUNNER_TEMP/registration_token"
+          printf '%s' "$FACTORYMIND_SMOKE_INVITATION" > "$FACTORYMIND_REGISTRATION_SECRET_PATH"
+          chmod 444 "$FACTORYMIND_REGISTRATION_SECRET_PATH"
+          docker compose -p factorymind-ci -f docker-compose.yml -f docker-compose.secrets.yml up -d --wait --wait-timeout 120
+          node scripts/smoke.mjs --url http://127.0.0.1:9300
+          docker compose -p factorymind-ci exec -T factorymind node --input-type=module -e "import { DatabaseSync } from 'node:sqlite'; import assert from 'node:assert/strict'; const db = new DatabaseSync(process.env.FACTORYMIND_DB_PATH, { readOnly: true }); assert.equal(db.prepare('SELECT count(*) AS total FROM users').get().total, 2); db.close();"
+      - name: Verify maintenance works inside the production image
+        run: |
+          docker compose -p factorymind-ci exec -T factorymind node database-cli.mjs integrity
+          docker compose -p factorymind-ci exec -T factorymind node database-cli.mjs backup /app/data/recovery-check.sqlite
+          docker compose -p factorymind-ci exec -T -e FACTORYMIND_DB_PATH=/app/data/recovery-check.sqlite factorymind node database-cli.mjs integrity
+      - name: Show Compose diagnostics on failure
+        if: failure()
+        run: docker compose -p factorymind-ci logs --tail 100
+      - name: Stop the isolated Compose stack and its disposable volume
         if: always()
-        run: docker rm -f factorymind-smoke || true
+        run: docker compose -p factorymind-ci down --volumes
