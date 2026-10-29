@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { openDatabase } from '@/server/database';
 import { createApi } from '@/server/api';
+import { createServiceLogger } from '@/server/logger';
 import type { BackendConfig } from '@/server/config';
 import { digest, hashPassword, SESSION_COOKIE } from '@/server/security';
 const passwordHash = hashPassword('Test-only-password-2026');
@@ -33,7 +34,12 @@ export async function backendFixture() {
   }
   const alice = await seed('alice@example.test');
   const bob = await seed('bob@example.test');
-  const api = createApi(db, config, () => now);
+  const api = createApi(
+    db,
+    config,
+    () => now,
+    createServiceLogger({ write() {} })
+  );
   function request(
     path: string,
     options: {

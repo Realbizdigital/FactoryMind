@@ -117,13 +117,6 @@ export function errorResponse(error: unknown, requestId = randomUUID()) {
       { status: error.status, headers }
     );
   }
-  console.error(
-    JSON.stringify({
-      event: 'backend.request_failed',
-      requestId,
-      errorType: error instanceof Error ? error.name : 'UnknownError',
-    })
-  );
   return Response.json(
     {
       error: {
