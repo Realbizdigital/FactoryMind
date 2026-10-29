@@ -12,3 +12,5 @@ playwright-report
 test-results
 
 .secrets
+
+security-reports/

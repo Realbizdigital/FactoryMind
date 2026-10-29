@@ -14,6 +14,7 @@
 - Use the conventional Vitest configuration entry point and prove that insufficient coverage fails the build with a dedicated gate probe.
 - Separate asset, telemetry, work-order and summary services while preserving account ownership, transactions and existing import compatibility.
 - Use external-store subscriptions for browser reports, viewport state and carousel state; protect initial network responses after unmount.
+- Add private-repository-compatible local security rules and full-history secret scanning, with explicit CodeQL entitlement handling and protected package visibility.
 - Add stable semantic release validation and a tested GHCR container publishing workflow.
 - Document application, deployment and runner-owned environment settings, error collection and reproducible verification.
 
