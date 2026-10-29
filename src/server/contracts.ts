@@ -87,10 +87,18 @@ export const assetSchema = z
   .strict();
 export const assetPatchSchema = assetSchema
   .partial()
-  .extend({ version: z.number().int().positive() })
+  .extend({
+    // Creation defaults must not overwrite persisted fields during PATCH.
+    location: assetSchema.shape.location.unwrap().optional(),
+    status: assetSchema.shape.status.unwrap().optional(),
+    version: z.number().int().positive(),
+  })
   .strict()
   .refine(
-    (data) => Object.keys(data).length > 1,
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
     'Provide at least one changed field.'
   );
 export const readingsSchema = z
@@ -143,6 +151,8 @@ export const orderSchema = z
 export const orderPatchSchema = orderSchema
   .partial()
   .extend({
+    description: orderSchema.shape.description.unwrap().optional(),
+    priority: orderSchema.shape.priority.unwrap().optional(),
     status: z
       .enum(['open', 'in_progress', 'completed', 'cancelled'])
       .optional(),
@@ -150,7 +160,10 @@ export const orderPatchSchema = orderSchema
   })
   .strict()
   .refine(
-    (data) => Object.keys(data).length > 1,
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
     'Provide at least one changed field.'
   );
 export const orderFiltersSchema = paginationSchema
