@@ -38,3 +38,15 @@ Revoke the affected integration token or every token from the account panel. Cha
 ## Retention
 
 Back up and confirm policy before npm run db:prune -- DAYS. It deletes expired sessions/counters and old telemetry, audit rows and batch replay markers. Reports, assets, accounts and work orders remain. Once a batch marker is pruned an old retry is a new upload. Run maintenance through a controlled scheduler, record outcomes and monitor disk usage; no scheduler is installed by the application.
+
+## Maintenance from a Docker-only host
+
+The production image includes a bundled database CLI; no host Node installation or TypeScript runtime is needed:
+
+```sh
+docker compose exec -T factorymind node database-cli.mjs integrity
+docker compose exec -T factorymind node database-cli.mjs backup /app/data/backups/new-snapshot.sqlite
+docker compose exec -T factorymind node database-cli.mjs prune 90
+```
+
+Choose a new backup filename each time. Container-local backups on the same volume are an intermediate step, not disaster recovery: copy verified snapshots to protected off-host storage. The CLI uses the same FACTORYMIND_DB_PATH and forward-only migrations as the application. CI verifies that the bundled CLI can inspect the live database, create a consistent backup and validate that backup from inside the image.

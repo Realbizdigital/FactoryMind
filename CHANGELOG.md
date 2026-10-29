@@ -1,13 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-10-29
+
+### Runtime, isolation and release improvements
+
+- Fix PATCH validation so creation defaults cannot silently erase unchanged metadata, lower work-order priority or reactivate a retired asset; reject version-only updates.
+
+- Upgrade Next.js to 16.4 and React to 19.3 with compatible calendar, chart and form packages. Retain ESLint 9 because current lint-plugin peer ranges do not accept ESLint 10.
+- Replace ad hoc request logs with Pino request/failure events, correlation IDs, route templates and secret redaction.
+- Support bounded, file-mounted registration invitations with explicit source-conflict and rotation tests.
+- Bundle the database maintenance CLI into the runtime image so Docker-only hosts can check, back up and prune data without development tooling.
+- Make Docker Compose startup work without an env file, add an explicit mounted-secret overlay, and exercise both plus persistent data in CI.
+- Use the conventional Vitest configuration entry point and prove that insufficient coverage fails the build with a dedicated gate probe.
+- Separate asset, telemetry, work-order and summary services while preserving account ownership, transactions and existing import compatibility.
+- Use external-store subscriptions for browser reports, viewport state and carousel state; protect initial network responses after unmount.
+- Add stable semantic release validation and a tested GHCR container publishing workflow.
+- Document application, deployment and runner-owned environment settings, error collection and reproducible verification.
 
 ### Security and reliability
 
-- Upgrade Zod to a patched release and override the framework's transitive PostCSS dependency within major 8; dependency audit reports no known vulnerabilities at verification time.
+- Use patched validation and framework CSS dependencies; dependency audit reports no known vulnerabilities at verification time.
 - Add clickjacking, MIME, referrer, base URI, object embedding and browser permission headers. Remove external font requests and use a system font stack.
 - Prevent stale telemetry requests from displaying one asset's readings under another selected asset.
 - Add a safe page error boundary with retry navigation.
+- Exclude operator secrets, databases, source and test artifacts from standalone packaging, and verify the release artifact before runtime checks.
 - Detect orphaned references as well as SQLite corruption in the read-only integrity CLI.
 - Correct text contrast on planning, account, reporting and workspace pages.
 

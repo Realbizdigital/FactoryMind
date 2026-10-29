@@ -2,7 +2,7 @@
 
 ## Verification
 
-The test suite covers account authentication, session expiry and revocation, account ownership, optimistic edit versions, atomic imports and telemetry batches, work-order transitions, request limits, SQLite backups and migration integrity. Coverage thresholds are defined in vitest.config.mts. Run npm test for current measurements.
+The test suite covers account authentication, session expiry and revocation, account ownership, optimistic edit versions, atomic imports and telemetry batches, work-order transitions, request limits, SQLite backups and migration integrity. Coverage thresholds are defined in vitest.config.ts. Run npm test for current measurements.
 
 CI checks installation, lint, formatting, TypeScript, tests and the production build. A blocking job checks all dependency vulnerabilities. Production HTTP smoke verifies backup/restore. Chromium tests exercise user workflows and automated WCAG checks. CI also builds/tests Docker, uploads scoped coverage and a runtime SBOM, and runs CodeQL. Review current run results before deployment.
 

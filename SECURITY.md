@@ -15,6 +15,6 @@ Use the repository Security tab to report a vulnerability privately when private
 - Keep invitation-based registration disabled unless provisioning accounts. Rotate exposed invitations and replace compromised credentials immediately.
 - Assign minimal token scopes and short expiry; bind machine collectors to an asset. Password changes revoke sessions and API tokens. Signing out a browser does not revoke integration tokens.
 - Run npm run audit after a clean npm ci. CI treats every currently reported dependency vulnerability as a failure. Review dependency updates rather than merging them automatically.
-- Review dependency overrides on framework updates. The Next.js PostCSS override selects a patched version within PostCSS major 8; removing it requires a clean audit and production build.
+- Review dependency overrides on framework updates. Framework upgrades require a clean audit, compatible peer dependencies, and passing production/browser checks.
 
 See [the threat model](docs/THREAT-MODEL.md) and [operations guide](docs/OPERATIONS.md) for boundaries and incident response.
