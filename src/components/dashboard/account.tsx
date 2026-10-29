@@ -46,21 +46,38 @@ export function AccountPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const refresh = useCallback(async () => {
-    const result = await apiRequest<{
-      user: AccountUser | null;
-      registrationEnabled: boolean;
-    }>('/auth/me');
-    setUser(result.user);
-    setEnabled(result.registrationEnabled);
-    setLoaded(true);
-  }, []);
-  useEffect(() => {
-    refresh().catch(() => {
+  const load = useCallback(
+    () =>
+      apiRequest<{ user: AccountUser | null; registrationEnabled: boolean }>(
+        '/auth/me'
+      ),
+    []
+  );
+  const accept = useCallback(
+    (result: { user: AccountUser | null; registrationEnabled: boolean }) => {
+      setUser(result.user);
+      setEnabled(result.registrationEnabled);
       setLoaded(true);
-      setError('The account service is unavailable.');
-    });
-  }, [refresh]);
+    },
+    []
+  );
+  const refresh = useCallback(() => load().then(accept), [load, accept]);
+  useEffect(() => {
+    let active = true;
+    load()
+      .then((result) => {
+        if (active) accept(result);
+      })
+      .catch(() => {
+        if (active) {
+          setLoaded(true);
+          setError('The account service is unavailable.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [load, accept]);
   const notify = () => window.dispatchEvent(new Event(ACCOUNT_EVENT));
   return (
     <section className="mx-auto max-w-2xl space-y-6">

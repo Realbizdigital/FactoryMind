@@ -2,6 +2,9 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  outputFileTracingExcludes: {
+    '/*': ['./.env*', './.secrets/**', './data/**', './backups/**'],
+  },
   poweredByHeader: false,
   async headers() {
     return [

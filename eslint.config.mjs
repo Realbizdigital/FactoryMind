@@ -1,7 +1,4 @@
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const { FlatCompat } = require('@eslint/eslintrc');
-const compat = new FlatCompat({ baseDirectory: import.meta.dirname });
+import nextVitals from 'eslint-config-next/core-web-vitals';
 const config = [
   {
     ignores: [
@@ -12,7 +9,6 @@ const config = [
       'test-results/**',
     ],
   },
-  ...compat.extends('next/core-web-vitals'),
+  ...nextVitals,
 ];
-
 export default config;
