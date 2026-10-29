@@ -45,21 +45,29 @@ export function ServerWorkspace() {
   const [busy, setBusy] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ServerReport | null>(null);
-  const refresh = useCallback(async () => {
-    const [a, w, r, s, events] = await Promise.all([
-      apiRequest<Page<Asset>>('/assets?limit=100'),
-      apiRequest<Page<WorkOrder>>('/work-orders?limit=100'),
-      apiRequest<Page<ServerReport>>('/reports?limit=100'),
-      apiRequest<Summary>('/summary'),
-      apiRequest<Page<Audit>>('/audit?limit=20'),
-    ]);
-    setAssets(a.items);
-    setOrders(w.items);
-    setReports(r.items);
-    setSummary(s);
-    setAudit(events.items);
-    setSignedOut(false);
-  }, []);
+  const load = useCallback(
+    () =>
+      Promise.all([
+        apiRequest<Page<Asset>>('/assets?limit=100'),
+        apiRequest<Page<WorkOrder>>('/work-orders?limit=100'),
+        apiRequest<Page<ServerReport>>('/reports?limit=100'),
+        apiRequest<Summary>('/summary'),
+        apiRequest<Page<Audit>>('/audit?limit=20'),
+      ]),
+    []
+  );
+  const accept = useCallback(
+    ([a, w, r, s, events]: Awaited<ReturnType<typeof load>>) => {
+      setAssets(a.items);
+      setOrders(w.items);
+      setReports(r.items);
+      setSummary(s);
+      setAudit(events.items);
+      setSignedOut(false);
+    },
+    []
+  );
+  const refresh = useCallback(() => load().then(accept), [load, accept]);
   const fail = useCallback((cause: unknown) => {
     if (cause instanceof BackendRequestError && cause.status === 401)
       setSignedOut(true);
@@ -68,8 +76,18 @@ export function ServerWorkspace() {
     );
   }, []);
   useEffect(() => {
-    refresh().catch(fail);
-  }, [refresh, fail]);
+    let active = true;
+    load()
+      .then((result) => {
+        if (active) accept(result);
+      })
+      .catch((cause) => {
+        if (active) fail(cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, [load, accept, fail]);
   const perform = async (run: () => Promise<unknown>, success: string) => {
     setBusy(true);
     setError('');

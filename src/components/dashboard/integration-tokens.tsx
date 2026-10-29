@@ -44,25 +44,46 @@ export function IntegrationTokens() {
   const [secret, setSecret] = useState('');
   const [visible, setVisible] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
-  const refresh = useCallback(async () => {
-    const [credentials, registry] = await Promise.all([
-      apiRequest<{ items: TokenMetadata[] }>('/auth/tokens'),
-      apiRequest<{ items: { id: string; name: string }[] }>(
-        '/assets?limit=100'
-      ),
-    ]);
-    setTokens(credentials.items);
-    setAssets(registry.items);
-  }, []);
+  const [observedAt, setObservedAt] = useState(0);
+  const load = useCallback(
+    () =>
+      Promise.all([
+        apiRequest<{ items: TokenMetadata[] }>('/auth/tokens'),
+        apiRequest<{ items: { id: string; name: string }[] }>(
+          '/assets?limit=100'
+        ),
+      ]),
+    []
+  );
+  const accept = useCallback(
+    ([credentials, registry]: Awaited<ReturnType<typeof load>>) => {
+      setTokens(credentials.items);
+      setAssets(registry.items);
+      setObservedAt(Date.now());
+    },
+    []
+  );
+  const refresh = useCallback(() => load().then(accept), [load, accept]);
   useEffect(() => {
-    refresh().catch((cause) =>
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Credentials could not be loaded.'
-      )
-    );
-  }, [refresh]);
+    let active = true;
+    load()
+      .then((result) => {
+        if (active) accept(result);
+      })
+      .catch((cause) => {
+        if (active)
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Credentials could not be loaded.'
+          );
+      });
+    const timer = setInterval(() => setObservedAt(Date.now()), 60000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [load, accept]);
   const allowed = assetId
     ? integrationScopes.filter((scope) =>
         ['assets:read', 'telemetry:read', 'telemetry:write'].includes(scope)
@@ -283,7 +304,7 @@ export function IntegrationTokens() {
                 <span className="text-xs">
                   {token.revokedAt
                     ? 'Revoked'
-                    : Date.parse(token.expiresAt) <= Date.now()
+                    : Date.parse(token.expiresAt) <= observedAt
                       ? 'Expired'
                       : 'Active'}
                 </span>

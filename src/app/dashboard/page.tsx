@@ -48,53 +48,53 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
-const FactoryLayout = () => {
-  const RobotStation = ({
-    label,
-    status,
-    style,
-  }: {
-    label: string;
-    status: 'ok' | 'warning' | 'error';
-    style: React.CSSProperties;
-  }) => {
-    const statusConfig = {
-      ok: {
-        color: 'hsl(var(--accent))',
-        filter: 'drop-shadow(0 0 3px hsl(var(--accent)))',
-      },
-      warning: { color: '#f59e0b', filter: 'drop-shadow(0 0 3px #f59e0b)' },
-      error: {
-        color: 'hsl(var(--destructive))',
-        filter: 'drop-shadow(0 0 3px hsl(var(--destructive)))',
-      },
-    };
-
-    return (
-      <div className="absolute w-24 h-32" style={style}>
-        {/* Base */}
-        <div className="absolute bottom-0 w-full h-4 bg-muted-foreground/50 rounded-t-sm" />
-        {/* Body */}
-        <div className="absolute bottom-4 w-20 h-20 bg-muted-foreground/80 left-1/2 -translate-x-1/2 rounded-sm" />
-        {/* Arm */}
-        <div className="absolute bottom-12 left-1/2 -translate-x-1/2 w-4 h-10 bg-muted-foreground origin-bottom animate-robot-arm">
-          <div className="w-full h-2 bg-card/80" />
-        </div>
-        {/* Status Light */}
-        <div
-          className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full status-indicator"
-          style={{
-            backgroundColor: statusConfig[status].color,
-            filter: statusConfig[status].filter,
-          }}
-        />
-        <div className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs font-semibold text-foreground">
-          {label}
-        </div>
-      </div>
-    );
+const RobotStation = ({
+  label,
+  status,
+  style,
+}: {
+  label: string;
+  status: 'ok' | 'warning' | 'error';
+  style: React.CSSProperties;
+}) => {
+  const statusConfig = {
+    ok: {
+      color: 'hsl(var(--accent))',
+      filter: 'drop-shadow(0 0 3px hsl(var(--accent)))',
+    },
+    warning: { color: '#f59e0b', filter: 'drop-shadow(0 0 3px #f59e0b)' },
+    error: {
+      color: 'hsl(var(--destructive))',
+      filter: 'drop-shadow(0 0 3px hsl(var(--destructive)))',
+    },
   };
 
+  return (
+    <div className="absolute w-24 h-32" style={style}>
+      {/* Base */}
+      <div className="absolute bottom-0 w-full h-4 bg-muted-foreground/50 rounded-t-sm" />
+      {/* Body */}
+      <div className="absolute bottom-4 w-20 h-20 bg-muted-foreground/80 left-1/2 -translate-x-1/2 rounded-sm" />
+      {/* Arm */}
+      <div className="absolute bottom-12 left-1/2 -translate-x-1/2 w-4 h-10 bg-muted-foreground origin-bottom animate-robot-arm">
+        <div className="w-full h-2 bg-card/80" />
+      </div>
+      {/* Status Light */}
+      <div
+        className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full status-indicator"
+        style={{
+          backgroundColor: statusConfig[status].color,
+          filter: statusConfig[status].filter,
+        }}
+      />
+      <div className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs font-semibold text-foreground">
+        {label}
+      </div>
+    </div>
+  );
+};
+
+const FactoryLayout = () => {
   return (
     <div className="w-full h-[300px] flex items-center justify-center p-4">
       <div className="relative w-full h-full" style={{ perspective: '800px' }}>

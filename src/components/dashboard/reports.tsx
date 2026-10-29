@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,10 +56,29 @@ function samples(): AnalysisRecord[] {
     createdAt: new Date(Date.now() - index * 86400000).toISOString(),
   }));
 }
+const unavailable = Symbol('storage-unavailable');
+function historySnapshot() {
+  try {
+    return window.localStorage.getItem(HISTORY_KEY) || '';
+  } catch {
+    return unavailable;
+  }
+}
+function subscribeHistory(changed: () => void) {
+  const storage = (event: StorageEvent) => {
+    if (event.key === HISTORY_KEY || event.key === null) changed();
+  };
+  window.addEventListener('storage', storage);
+  window.addEventListener(HISTORY_EVENT, changed);
+  return () => {
+    window.removeEventListener('storage', storage);
+    window.removeEventListener(HISTORY_EVENT, changed);
+  };
+}
+const serverSnapshot = () => null;
 export function Reports() {
-  const [records, setRecords] = useState<AnalysisRecord[]>([]);
-  const [error, setError] = useState('');
-  const [loaded, setLoaded] = useState(false);
+  const [sampleRecords, setRecords] = useState<AnalysisRecord[]>([]);
+  const [mutationError, setError] = useState('');
   const [demo, setDemo] = useState(false);
   const [filters, setFilters] = useState({
     kind: '',
@@ -69,29 +88,24 @@ export function Reports() {
     until: '',
   });
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
-  const refresh = useCallback(() => {
-    try {
-      const result = readHistory(window.localStorage);
-      setRecords(result.records);
-      setError(result.error || '');
-    } catch {
-      setError('Browser storage is unavailable. Reports cannot be loaded.');
-    }
-    setLoaded(true);
-  }, []);
-  useEffect(() => {
-    if (demo) return;
-    refresh();
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === HISTORY_KEY || event.key === null) refresh();
-    };
-    window.addEventListener('storage', onStorage);
-    window.addEventListener(HISTORY_EVENT, refresh);
-    return () => {
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener(HISTORY_EVENT, refresh);
-    };
-  }, [refresh, demo]);
+  const snapshot = useSyncExternalStore(
+    subscribeHistory,
+    historySnapshot,
+    serverSnapshot
+  );
+  const stored = useMemo(
+    () =>
+      snapshot === unavailable
+        ? {
+            records: [],
+            error: 'Browser storage is unavailable. Reports cannot be loaded.',
+          }
+        : readHistory({ getItem: () => snapshot }),
+    [snapshot]
+  );
+  const records = demo ? sampleRecords : stored.records;
+  const loaded = demo || snapshot !== null;
+  const error = mutationError || (demo ? '' : stored.error) || '';
   const mutate = (
     change: (current: AnalysisRecord[]) => AnalysisRecord[],
     reset = false
@@ -101,7 +115,6 @@ export function Reports() {
       if (current.error && !reset) throw new Error(current.error);
       const next = change(current.records);
       writeHistory(window.localStorage, next);
-      setRecords(next);
       setError('');
       window.dispatchEvent(new Event(HISTORY_EVENT));
     } catch (cause) {
@@ -136,12 +149,11 @@ export function Reports() {
           onClick={() => {
             if (demo) {
               setDemo(false);
-              refresh();
+              setError('');
             } else {
               setRecords(samples());
               setError('');
               setDemo(true);
-              setLoaded(true);
             }
           }}
         >

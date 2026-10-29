@@ -28,6 +28,7 @@ export default defineConfig({
       HOSTNAME: '127.0.0.1',
       FACTORYMIND_DB_PATH: path.join(directory, 'browser.sqlite'),
       FACTORYMIND_REGISTRATION_TOKEN: 'browser-disposable-invitation-2026',
+      FACTORYMIND_REGISTRATION_TOKEN_FILE: '',
     },
   },
 });

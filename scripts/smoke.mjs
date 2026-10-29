@@ -39,6 +39,7 @@ const env = {
   PORT: new URL(url).port,
   HOSTNAME: '127.0.0.1',
   FACTORYMIND_REGISTRATION_TOKEN: invitation,
+  FACTORYMIND_REGISTRATION_TOKEN_FILE: '',
   FACTORYMIND_DB_PATH: directory ? path.join(directory, 'source.sqlite') : '',
 };
 let child;
@@ -243,12 +244,7 @@ try {
     const backup = path.join(directory, 'backup.sqlite');
     await exec(
       process.execPath,
-      [
-        'node_modules/tsx/dist/cli.mjs',
-        'scripts/database.ts',
-        'backup',
-        backup,
-      ],
+      ['.next/standalone/database-cli.mjs', 'backup', backup],
       { cwd: root, env, windowsHide: true }
     );
     const restored = path.join(directory, 'restored.sqlite');
@@ -256,7 +252,7 @@ try {
     env.FACTORYMIND_DB_PATH = restored;
     const integrity = await exec(
       process.execPath,
-      ['node_modules/tsx/dist/cli.mjs', 'scripts/database.ts', 'integrity'],
+      ['.next/standalone/database-cli.mjs', 'integrity'],
       { cwd: root, env, windowsHide: true }
     );
     assert.match(integrity.stdout, /ok/);
