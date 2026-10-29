@@ -1,4 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import {
+  logger,
+  logFailure,
+  logPath,
+  logMethod,
+  type ServiceLog,
+} from './logger';
 import type { DatabaseSync } from 'node:sqlite';
 import { historyCsv } from '@/lib/analysis-history';
 import { calculatePlan, planSchema } from '@/lib/capacity-plan';
@@ -32,7 +39,8 @@ import {
 export function createApi(
   db: DatabaseSync,
   config: BackendConfig,
-  clock: () => number = Date.now
+  clock: () => number = Date.now,
+  log: ServiceLog = logger
 ) {
   return async (request: Request) => {
     const requestId = randomUUID();
@@ -41,21 +49,20 @@ export function createApi(
     try {
       response = await dispatch(request, requestId);
     } catch (error) {
+      logFailure(log, error, request, requestId);
       response = errorResponse(error, requestId);
     }
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('X-Request-ID', requestId);
-    console.info(
-      JSON.stringify({
-        event: 'backend.request',
-        requestId,
-        method: request.method,
-        path: new URL(request.url).pathname,
-        status: response.status,
-        durationMs: Date.now() - started,
-      })
-    );
+    log.info({
+      event: 'backend.request',
+      requestId,
+      method: logMethod(request),
+      path: logPath(request),
+      status: response.status,
+      durationMs: Date.now() - started,
+    });
     return response;
   };
   async function dispatch(
