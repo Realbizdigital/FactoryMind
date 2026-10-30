@@ -6,7 +6,66 @@ export function dashboardSummary(
 ) {
   const count = (sql: string, ...values: SQLInputValue[]) =>
     Number(db.prepare(sql).get(...values)!.total);
+  const stamp = new Date(now).toISOString();
+  const nextDay = new Date(now + 86400000).toISOString();
+  const activeOrders = "user_id = ? AND status IN ('open','in_progress')";
   return {
+    maintenance: {
+      overdue: count(
+        'SELECT count(*) AS total FROM work_orders WHERE ' +
+          activeOrders +
+          ' AND due_at < ?',
+        userId,
+        stamp
+      ),
+      dueNext24Hours: count(
+        'SELECT count(*) AS total FROM work_orders WHERE ' +
+          activeOrders +
+          ' AND due_at >= ? AND due_at <= ?',
+        userId,
+        stamp,
+        nextDay
+      ),
+      critical: count(
+        'SELECT count(*) AS total FROM work_orders WHERE ' +
+          activeOrders +
+          " AND priority = 'critical'",
+        userId
+      ),
+      unscheduled: count(
+        'SELECT count(*) AS total FROM work_orders WHERE ' +
+          activeOrders +
+          ' AND due_at IS NULL',
+        userId
+      ),
+    },
+    assetStatus: {
+      active: count(
+        "SELECT count(*) AS total FROM assets WHERE user_id = ? AND status = 'active'",
+        userId
+      ),
+      maintenance: count(
+        "SELECT count(*) AS total FROM assets WHERE user_id = ? AND status = 'maintenance'",
+        userId
+      ),
+      offline: count(
+        "SELECT count(*) AS total FROM assets WHERE user_id = ? AND status = 'offline'",
+        userId
+      ),
+      retired: count(
+        "SELECT count(*) AS total FROM assets WHERE user_id = ? AND status = 'retired'",
+        userId
+      ),
+    },
+    telemetryHealth: {
+      windowHours: 24,
+      assetsWithoutRecentSamples: count(
+        `SELECT count(*) AS total FROM assets a WHERE a.user_id = ? AND a.status != 'retired' AND NOT EXISTS (SELECT 1 FROM telemetry t WHERE t.user_id = a.user_id AND t.asset_id = a.id AND t.recorded_at >= ? AND t.recorded_at <= ?)`,
+        userId,
+        new Date(now - 86400000).toISOString(),
+        stamp
+      ),
+    },
     assets: count(
       'SELECT count(*) AS total FROM assets WHERE user_id = ?',
       userId

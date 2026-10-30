@@ -62,6 +62,12 @@ The backend runs in the same Next.js Node application. Thin route handlers adapt
 
 Browser and server reports are separate destinations. Existing local history is never silently uploaded or removed. The server workspace provides an explicit import action.
 
+## Published private releases
+
+Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). The v0.3.0 container is `ghcr.io/realbizdigital/factorymind:v0.3.0`; repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
+
+Release assets include the database CLI, its license and `SHA256SUMS`. Download them into the same directory and verify with `sha256sum --check SHA256SUMS` before use. Release CI pulls the uploaded image by digest and checks its version/source labels. This publishes software artifacts; running a production host, configuring HTTPS and protecting persistent data remain operator responsibilities.
+
 ## Requirements
 
 - **Node.js 22.13.0 or newer** and npm. CI covers Node 22 and 24 on Linux and Node 24 on Windows; Docker uses Node 22.
@@ -157,6 +163,7 @@ Only summaries and metrics are retained. Clearing site storage, changing browser
 4. Enter numeric telemetry, or connect an authenticated HTTP integration.
 5. Save summaries using **My server account**, or explicitly copy browser history.
 6. Review server reports, export them and inspect audit events and budget usage.
+7. Use the attention cards to identify overdue/critical work, upcoming deadlines, unscheduled maintenance and assets without telemetry recorded in the past 24 hours. Cards cover the entire account, even when the list only shows its newest 100 records. See [maintenance filters and indicator definitions](docs/API.md#maintenance-attention-and-telemetry-freshness).
 
 UI lists show the newest 100 resources; recent telemetry shows 10 samples. The API provides further pages. Server CSV export includes all matching account reports up to the 5000-report account cap.
 

@@ -41,6 +41,9 @@ export function OrdersSection({
                   description: data.get('description'),
                   assetId: data.get('assetId') || null,
                   priority: data.get('priority'),
+                  dueAt: data.get('dueAt')
+                    ? new Date(String(data.get('dueAt'))).toISOString()
+                    : null,
                 }),
               });
               form.reset();
@@ -76,6 +79,10 @@ export function OrdersSection({
             </select>
           </div>
           <div>
+            <Label htmlFor="order-due">Due date and time (your timezone)</Label>
+            <Input id="order-due" name="dueAt" type="datetime-local" />
+          </div>
+          <div>
             <Label htmlFor="order-description">Description</Label>
             <Textarea
               id="order-description"
@@ -94,6 +101,18 @@ export function OrdersSection({
               </p>
               <p className="break-words text-sm text-muted-foreground">
                 {order.description}
+              </p>
+              <p className="text-sm">
+                {order.dueAt ? (
+                  <>
+                    Due:{' '}
+                    <time dateTime={order.dueAt}>
+                      {new Date(order.dueAt).toLocaleString()}
+                    </time>
+                  </>
+                ) : (
+                  'No deadline scheduled'
+                )}
               </p>
               <div className="flex flex-wrap gap-2">
                 {(order.status === 'open'

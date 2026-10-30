@@ -371,16 +371,7 @@ export function createApi(
       allow(request, ['GET', 'POST']);
       if (request.method === 'GET') {
         const filters = contract.orderFiltersSchema.parse(query(request));
-        return json(
-          operations.listOrders(
-            db,
-            user.id,
-            filters.limit,
-            filters.offset,
-            filters.status
-          ),
-          requestId
-        );
+        return json(operations.listOrders(db, user.id, filters), requestId);
       }
       return json(
         operations.createOrder(

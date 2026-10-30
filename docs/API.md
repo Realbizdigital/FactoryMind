@@ -219,3 +219,29 @@ Add optional `batchId` (UUID) to a telemetry samples payload. Retain it for retr
 GET `/assets/{id}/telemetry/summary` requires `metric` (1-64 trimmed characters), optional `bucket=hour|day` (default hour), and optional ISO `since`/`until`. Defaults: until now, since 24 hours before until. Hour ranges are limited to 31 days, day ranges to 366; since must not exceed until and until cannot exceed now by more than five minutes. Invalid ranges return 400 INVALID_DATE_RANGE. Bounds are inclusive. Account ownership or telemetry:read scope is required.
 
 Success data: `assetId`, `metric`, `bucket`, normalized UTC `since`/`until`, `totals` and `buckets`. Totals contain `count`, `min`, `max`, `average`; each observed bucket adds UTC `start`. Overall mean is weighted by reading count. Missing metrics and empty buckets are omitted. Empty totals use count 0 and null min/max/average. Metric names are literal keys; units are caller-defined. Maximum results: 745 hourly or 367 daily observed buckets when inclusive boundaries span the allowed range.
+
+## Maintenance attention and telemetry freshness
+
+GET `/summary` retains its existing totals and adds account-wide `maintenance`, `assetStatus` and `telemetryHealth` objects. The workspace displays these values from the backend, independent of the newest-100 list limit.
+
+- `maintenance.overdue`: open/in-progress orders with dueAt strictly before generatedAt.
+- `maintenance.dueNext24Hours`: open/in-progress orders due from generatedAt through 24 hours later, inclusive.
+- `maintenance.critical`: open/in-progress critical orders, including those without a due date.
+- `maintenance.unscheduled`: open/in-progress orders with no due date.
+- `assetStatus`: counts of active, maintenance, offline and retired records.
+- `telemetryHealth.assetsWithoutRecentSamples`: non-retired assets with no sample recorded between generatedAt minus 24 hours and generatedAt, inclusive. A recently uploaded old reading and a future-dated sample do not establish freshness. `windowHours` is 24.
+
+Counts overlap intentionally: a critical overdue order contributes to both counters. Closed orders do not contribute to maintenance attention. Empty accounts return zeros. Existing summary:read integration scope applies. Indicators describe persisted records, not a machine safety determination, notification service or proof of connectivity.
+
+GET `/work-orders` now combines optional `priority=low|medium|high|critical`, `assetId=<uuid>`, `dueBefore=<ISO timestamp>` and existing `status`, `limit`, `offset` filters. Dates normalize to UTC; dueBefore is exclusive and excludes undated records. Foreign asset IDs return empty lists without revealing whether the asset exists. `sort=due` orders dated work earliest first, undated last, then creation time and ID descending for deterministic ties. Default `sort=newest` preserves existing behavior. The total uses the same filters as the page.
+
+```sh
+curl --get "$APP_ORIGIN/api/v1/work-orders" \
+  -H "Authorization: Bearer $FACTORYMIND_API_TOKEN" \
+  --data-urlencode 'status=open' \
+  --data-urlencode 'priority=critical' \
+  --data-urlencode 'sort=due' \
+  --data-urlencode 'limit=50'
+```
+
+Use work-orders:read scope for this query; restricted asset tokens retain their existing restrictions. Offset pagination is not a stable snapshot under concurrent writes.

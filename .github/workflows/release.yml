@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -32,6 +32,7 @@ jobs:
           validateRelease({ tag: process.env.GITHUB_REF_NAME, version: pkg.version, lockVersion: lock.version, lockRootVersion: lock.packages[''].version });
           NODE
           git merge-base --is-ancestor HEAD origin/main
+          test -f "docs/releases/$GITHUB_REF_NAME.md"
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
@@ -83,6 +84,27 @@ jobs:
           docker push "$image:$GITHUB_REF_NAME"
           docker push "$image:sha-$GITHUB_SHA"
           docker inspect --format='{{index .RepoDigests 0}}' "$image:$GITHUB_REF_NAME" > image-digest.txt
+      - name: Verify registry image and source identity
+        run: |
+          image="$(cat image-digest.txt)"
+          docker pull "$image"
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$GITHUB_REF_NAME"
+      - name: Publish release notes and checksummed maintenance tools
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir release-assets
+          docker cp release-smoke:/app/database-cli.mjs release-assets/database-cli.mjs
+          docker cp release-smoke:/app/database-cli.LICENSE release-assets/database-cli.LICENSE
+          cp image-digest.txt release-assets/image-digest.txt
+          (cd release-assets && sha256sum database-cli.mjs database-cli.LICENSE image-digest.txt > SHA256SUMS)
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          test -f "$notes"
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "FactoryMind $GITHUB_REF_NAME" --notes-file "$notes" --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release upload "$GITHUB_REF_NAME" release-assets/* --repo "$GITHUB_REPOSITORY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: release-image-digest

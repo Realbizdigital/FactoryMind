@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 - 2026-10-30
+
+- Allow optional work-order deadlines from the browser and display persisted due times.
+- Add account-wide maintenance attention cards for overdue, critical, upcoming and unscheduled work.
+- Add asset status counts and telemetry freshness based on recorded sample time, excluding retired assets and future samples.
+- Support combined work-order priority, asset and exclusive deadline filters with deterministic due-date ordering and matching pagination totals.
+- Document API response contracts, time boundaries, account isolation and operational limitations.
+- Verify published container digests by pulling from the registry, and automatically attach checksummed maintenance tools to tagged releases.
+
 ## 0.2.0 - 2026-10-29
 
 ### Runtime, isolation and release improvements

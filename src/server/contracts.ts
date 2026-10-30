@@ -168,6 +168,10 @@ export const orderPatchSchema = orderSchema
   );
 export const orderFiltersSchema = paginationSchema
   .extend({
+    priority: z.enum(['low', 'medium', 'high', 'critical']).optional(),
+    assetId: idSchema.optional(),
+    dueBefore: z.string().datetime({ offset: true }).optional(),
+    sort: z.enum(['newest', 'due']).default('newest'),
     status: z
       .enum(['open', 'in_progress', 'completed', 'cancelled'])
       .optional(),

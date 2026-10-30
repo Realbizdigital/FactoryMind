@@ -29,6 +29,14 @@ beforeEach(() => {
   vi.mocked(apiRequest).mockImplementation(async (path) => {
     if (path.startsWith('/summary'))
       return {
+        maintenance: {
+          overdue: 2,
+          critical: 1,
+          dueNext24Hours: 3,
+          unscheduled: 0,
+        },
+        assetStatus: { active: 0, maintenance: 0, offline: 0, retired: 0 },
+        telemetryHealth: { windowHours: 24, assetsWithoutRecentSamples: 0 },
         assets: 0,
         openWorkOrders: 0,
         reports: 1,
@@ -48,6 +56,12 @@ it('renders account totals and refreshes resources on demand', async () => {
   render(<ServerWorkspace />);
   await screen.findByText(report.title);
   expect(screen.getByText('Reports awaiting review')).toBeInTheDocument();
+  expect(
+    screen.getByText('Overdue work orders').parentElement
+  ).toHaveTextContent('2');
+  expect(
+    screen.getByText('Critical open work orders').parentElement
+  ).toHaveTextContent('1');
   const before = vi.mocked(apiRequest).mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Refresh workspace' }));
   await waitFor(() =>
