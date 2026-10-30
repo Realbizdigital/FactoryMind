@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { z } from 'zod';
-import { orderPatchSchema, type OrderInput } from '../contracts';
+import {
+  orderPatchSchema,
+  orderFiltersSchema,
+  type OrderInput,
+} from '../contracts';
 import { ApiError, notFound } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
@@ -42,28 +46,47 @@ export function getOrder(db: DatabaseSync, userId: string, id: string) {
 export function listOrders(
   db: DatabaseSync,
   userId: string,
-  limit: number,
-  offset: number,
-  status?: string
+  filters: z.infer<typeof orderFiltersSchema>
 ) {
-  const where = status ? 'user_id = ? AND status = ?' : 'user_id = ?';
-  const args: SQLInputValue[] = status ? [userId, status] : [userId];
+  const where = ['user_id = ?'];
+  const args: SQLInputValue[] = [userId];
+  for (const [column, value] of [
+    ['status', filters.status],
+    ['priority', filters.priority],
+    ['asset_id', filters.assetId],
+  ] as const) {
+    if (value) {
+      where.push(column + ' = ?');
+      args.push(value);
+    }
+  }
+  if (filters.dueBefore) {
+    where.push('due_at < ?');
+    args.push(new Date(filters.dueBefore).toISOString());
+  }
+  const clause = where.join(' AND ');
+  const ordering =
+    filters.sort === 'due'
+      ? 'due_at IS NULL ASC, due_at ASC, created_at DESC, id DESC'
+      : 'created_at DESC, id DESC';
   return {
     items: db
       .prepare(
         'SELECT * FROM work_orders WHERE ' +
-          where +
-          ' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'
+          clause +
+          ' ORDER BY ' +
+          ordering +
+          ' LIMIT ? OFFSET ?'
       )
-      .all(...args, limit, offset)
+      .all(...args, filters.limit, filters.offset)
       .map(order),
     total: Number(
       db
-        .prepare('SELECT count(*) AS total FROM work_orders WHERE ' + where)
+        .prepare('SELECT count(*) AS total FROM work_orders WHERE ' + clause)
         .get(...args)!.total
     ),
-    limit,
-    offset,
+    limit: filters.limit,
+    offset: filters.offset,
   };
 }
 export function createOrder(

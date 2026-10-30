@@ -88,6 +88,9 @@ it('creates a work order and exposes only valid transitions', async () => {
   fireEvent.change(screen.getByLabelText('Work order title'), {
     target: { value: 'Inspect line' },
   });
+  fireEvent.change(screen.getByLabelText('Due date and time (your timezone)'), {
+    target: { value: '2026-11-10T09:30' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Create work order' }));
   await waitFor(() =>
     expect(apiRequest).toHaveBeenCalledWith(
@@ -95,6 +98,13 @@ it('creates a work order and exposes only valid transitions', async () => {
       expect.objectContaining({ method: 'POST' })
     )
   );
+  const posted = vi
+    .mocked(apiRequest)
+    .mock.calls.find(([path]) => path === '/work-orders');
+  expect(JSON.parse(String(posted?.[1]?.body)).dueAt).toBe(
+    new Date('2026-11-10T09:30').toISOString()
+  );
+  expect(screen.getByText('No deadline scheduled')).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Complete' })
   ).not.toBeInTheDocument();
@@ -106,12 +116,18 @@ it('creates a work order and exposes only valid transitions', async () => {
   view.rerender(
     <OrdersSection
       assets={[]}
-      orders={[{ ...order, status: 'completed' }]}
+      orders={[
+        { ...order, status: 'completed', dueAt: '2026-11-10T08:30:00.000Z' },
+      ]}
       busy={true}
       perform={perform}
     />
   );
   expect(screen.getByRole('button', { name: 'Reopen' })).toBeDisabled();
+  expect(view.container.querySelector('time')).toHaveAttribute(
+    'dateTime',
+    '2026-11-10T08:30:00.000Z'
+  );
 });
 it('updates report review using optimistic versions and delegates deletion confirmation', () => {
   vi.mocked(apiRequest).mockResolvedValue({});

@@ -27,13 +27,9 @@ import {
 } from '@/components/ui/alert-dialog';
 type Page<T> = { items: T[]; total: number };
 type Audit = { id: string; event: string; createdAt: string };
-type Summary = {
-  assets: number;
-  openWorkOrders: number;
-  reports: number;
-  reportsAwaitingReview: number;
-  samplesReceivedLast24Hours: number;
-};
+type Summary = ReturnType<
+  typeof import('@/server/operations').dashboardSummary
+>;
 export function ServerWorkspace() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [orders, setOrders] = useState<WorkOrder[]>([]);
@@ -174,6 +170,21 @@ export function ServerWorkspace() {
             <div className="grid gap-3 sm:grid-cols-3">
               {[
                 ['Assets', summary.assets],
+                ['Overdue work orders', summary.maintenance.overdue],
+                ['Critical open work orders', summary.maintenance.critical],
+                [
+                  'Due in the next 24 hours',
+                  summary.maintenance.dueNext24Hours,
+                ],
+                [
+                  'Unscheduled open work orders',
+                  summary.maintenance.unscheduled,
+                ],
+                [
+                  'Assets without recent telemetry',
+                  summary.telemetryHealth.assetsWithoutRecentSamples,
+                ],
+                ['Offline assets', summary.assetStatus.offline],
                 ['Open work orders', summary.openWorkOrders],
                 ['Reports awaiting review', summary.reportsAwaitingReview],
                 ['Server reports', summary.reports],
@@ -190,6 +201,15 @@ export function ServerWorkspace() {
                 </Card>
               ))}
             </div>
+          )}
+          {summary && (
+            <p className="text-sm text-muted-foreground">
+              Maintenance counts include open and in-progress work across your
+              entire account. Recent telemetry means a sample recorded in the
+              past 24 hours; retired assets and future-dated samples are
+              excluded from freshness checks. These indicators describe saved
+              records and do not establish machine safety or connectivity.
+            </p>
           )}
           <AssetsSection assets={assets} busy={busy} perform={perform} />
           <OrdersSection

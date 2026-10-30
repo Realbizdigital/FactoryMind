@@ -3381,6 +3381,47 @@
               "enum": ["open", "in_progress", "completed", "cancelled"]
             },
             "required": false
+          },
+          {
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["low", "medium", "high", "critical"]
+            },
+            "description": "Exact priority filter."
+          },
+          {
+            "in": "query",
+            "name": "assetId",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Owned asset ID; foreign IDs return an empty list."
+          },
+          {
+            "in": "query",
+            "name": "dueBefore",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Exclusive due-time cutoff. Undated orders are excluded."
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["newest", "due"],
+              "default": "newest"
+            },
+            "description": "Due ordering uses earliest first, undated last, then creation date and ID descending."
           }
         ],
         "responses": {
@@ -6393,6 +6434,72 @@
           "generatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "maintenance": {
+            "type": "object",
+            "properties": {
+              "overdue": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "dueNext24Hours": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "critical": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unscheduled": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "overdue",
+              "dueNext24Hours",
+              "critical",
+              "unscheduled"
+            ],
+            "additionalProperties": false
+          },
+          "assetStatus": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maintenance": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "offline": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "retired": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["active", "maintenance", "offline", "retired"],
+            "additionalProperties": false
+          },
+          "telemetryHealth": {
+            "type": "object",
+            "properties": {
+              "windowHours": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "assetsWithoutRecentSamples": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["windowHours", "assetsWithoutRecentSamples"],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -6401,7 +6508,10 @@
           "reports",
           "reportsAwaitingReview",
           "samplesReceivedLast24Hours",
-          "generatedAt"
+          "generatedAt",
+          "maintenance",
+          "assetStatus",
+          "telemetryHealth"
         ],
         "additionalProperties": false
       },
