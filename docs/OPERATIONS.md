@@ -50,3 +50,9 @@ docker compose exec -T factorymind node database-cli.mjs prune 90
 ```
 
 Choose a new backup filename each time. Container-local backups on the same volume are an intermediate step, not disaster recovery: copy verified snapshots to protected off-host storage. The CLI uses the same FACTORYMIND_DB_PATH and forward-only migrations as the application. CI verifies that the bundled CLI can inspect the live database, create a consistent backup and validate that backup from inside the image.
+
+## Retrying a release publication
+
+The Publish release container workflow accepts an existing stable tag through workflow_dispatch. Use the workflow from main and provide the original tag. It validates the version against the checked-out tagged package/lockfile, confirms main ancestry, and builds that exact commit. Source identity labels and commit tags use the checked-out source SHA, not the workflow branch SHA. Never move an existing release tag to repair publication tooling.
+
+Registry digest discovery pulls the GHCR version tag first and selects only the matching fully qualified registry repository digest; a local build alias is not a valid distribution reference. Release publication then pulls this immutable reference and checks source/version labels before attaching release assets. A failed read-back prevents release completion.
