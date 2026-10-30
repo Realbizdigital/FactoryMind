@@ -2,10 +2,16 @@ name: Publish release container
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable release tag to publish
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 jobs:
   publish:
@@ -14,9 +20,15 @@ jobs:
     permissions:
       contents: write
       packages: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Validate requested tag format
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -29,10 +41,11 @@ jobs:
           import { validateRelease } from './scripts/release-policy.mjs';
           const pkg = JSON.parse(readFileSync('package.json'));
           const lock = JSON.parse(readFileSync('package-lock.json'));
-          validateRelease({ tag: process.env.GITHUB_REF_NAME, version: pkg.version, lockVersion: lock.version, lockRootVersion: lock.packages[''].version });
+          validateRelease({ tag: process.env.RELEASE_TAG, version: pkg.version, lockVersion: lock.version, lockRootVersion: lock.packages[''].version });
           NODE
           git merge-base --is-ancestor HEAD origin/main
-          test -f "docs/releases/$GITHUB_REF_NAME.md"
+          echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          test -f "docs/releases/$RELEASE_TAG.md"
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
@@ -41,7 +54,7 @@ jobs:
       - run: npm test
       - run: npm run test:coverage-gate
       - name: Build the exact tagged source
-        run: docker build --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label org.opencontainers.image.revision="$GITHUB_SHA" --label org.opencontainers.image.version="$GITHUB_REF_NAME" -t factorymind-release .
+        run: docker build --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label org.opencontainers.image.revision="$RELEASE_SHA" --label org.opencontainers.image.version="$RELEASE_TAG" -t factorymind-release .
       - name: Smoke-test the release container
         env:
           FACTORYMIND_SMOKE_INVITATION: release-disposable-container-invitation-2026
@@ -79,17 +92,19 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag factorymind-release "$image:$GITHUB_REF_NAME"
-          docker tag factorymind-release "$image:sha-$GITHUB_SHA"
-          docker push "$image:$GITHUB_REF_NAME"
-          docker push "$image:sha-$GITHUB_SHA"
-          docker inspect --format='{{index .RepoDigests 0}}' "$image:$GITHUB_REF_NAME" > image-digest.txt
+          docker tag factorymind-release "$image:$RELEASE_TAG"
+          docker tag factorymind-release "$image:sha-$RELEASE_SHA"
+          docker push "$image:$RELEASE_TAG"
+          docker push "$image:sha-$RELEASE_SHA"
+          docker pull "$image:$RELEASE_TAG"
+          docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image:$RELEASE_TAG" | grep -F "$image@sha256:" > image-digest.txt
+          test "$(wc -l < image-digest.txt)" -eq 1
       - name: Verify registry image and source identity
         run: |
           image="$(cat image-digest.txt)"
           docker pull "$image"
-          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
-          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$GITHUB_REF_NAME"
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$RELEASE_SHA"
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$RELEASE_TAG"
       - name: Publish release notes and checksummed maintenance tools
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -99,12 +114,12 @@ jobs:
           docker cp release-smoke:/app/database-cli.LICENSE release-assets/database-cli.LICENSE
           cp image-digest.txt release-assets/image-digest.txt
           (cd release-assets && sha256sum database-cli.mjs database-cli.LICENSE image-digest.txt > SHA256SUMS)
-          notes="docs/releases/$GITHUB_REF_NAME.md"
+          notes="docs/releases/$RELEASE_TAG.md"
           test -f "$notes"
-          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --title "FactoryMind $GITHUB_REF_NAME" --notes-file "$notes" --repo "$GITHUB_REPOSITORY"
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --title "FactoryMind $RELEASE_TAG" --notes-file "$notes" --repo "$GITHUB_REPOSITORY"
           fi
-          gh release upload "$GITHUB_REF_NAME" release-assets/* --repo "$GITHUB_REPOSITORY"
+          gh release upload "$RELEASE_TAG" release-assets/* --repo "$GITHUB_REPOSITORY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: release-image-digest
