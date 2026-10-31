@@ -6885,6 +6885,219 @@
           }
         }
       }
+    },
+    "/api/v1/assets/{id}/telemetry/anomalies": {
+      "get": {
+        "operationId": "get_assets__id__telemetry_anomalies",
+        "summary": "Screen recorded readings for outliers and drift",
+        "tags": ["Telemetry"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "metric",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: until minus 7 days. Range up to 31 days."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "cutoff",
+            "schema": {
+              "type": "number",
+              "minimum": 2,
+              "maximum": 10,
+              "default": 3.5
+            },
+            "required": false,
+            "description": "Absolute robust score above which a reading is reported."
+          },
+          {
+            "in": "query",
+            "name": "projectTo",
+            "schema": {
+              "type": "number",
+              "minimum": -1000000000000.0,
+              "maximum": 1000000000000.0
+            },
+            "required": false,
+            "description": "Optional level; estimates when the fitted line reaches it within a year."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TelemetryAnomalies"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "telemetry:read"
+      }
     }
   },
   "components": {
@@ -8704,6 +8917,150 @@
           }
         },
         "required": ["items", "total", "limit", "offset"],
+        "additionalProperties": false
+      },
+      "TelemetryAnomalies": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metric": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cutoff": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 10
+          },
+          "sampleCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5000
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the window held more than the newest 5000 analyzed samples."
+          },
+          "baseline": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "median": {
+                "type": ["number", "null"]
+              },
+              "spread": {
+                "type": ["number", "null"],
+                "description": "Robust standard-deviation estimate used to score readings."
+              },
+              "method": {
+                "type": "string",
+                "enum": [
+                  "mad",
+                  "mean-absolute-deviation",
+                  "constant",
+                  "insufficient"
+                ]
+              }
+            },
+            "required": ["count", "median", "spread", "method"],
+            "additionalProperties": false
+          },
+          "anomalyCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "anomalies": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "value": {
+                  "type": "number",
+                  "minimum": -1000000000000.0,
+                  "maximum": 1000000000000.0
+                },
+                "score": {
+                  "type": "number",
+                  "description": "(value - median) / spread; signed."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": ["high", "low"]
+                }
+              },
+              "required": ["at", "value", "score", "direction"],
+              "additionalProperties": false
+            }
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "slopePerHour": {
+                    "type": "number"
+                  },
+                  "intercept": {
+                    "type": "number",
+                    "description": "Fitted value at the first analyzed sample."
+                  },
+                  "rSquared": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "projectedCrossingAt": {
+                    "type": ["string", "null"],
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "slopePerHour",
+                  "intercept",
+                  "rSquared",
+                  "projectedCrossingAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "assetId",
+          "metric",
+          "since",
+          "until",
+          "cutoff",
+          "sampleCount",
+          "truncated",
+          "baseline",
+          "anomalyCount",
+          "anomalies",
+          "trend"
+        ],
         "additionalProperties": false
       }
     }

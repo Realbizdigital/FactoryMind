@@ -1,5 +1,6 @@
 'use client';
 import { TelemetryAnalytics } from './telemetry-analytics';
+import { TelemetryAnomalyPanel } from './telemetry-anomalies';
 import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
 import type { Asset, WorkOrder } from '@/server/operations';
@@ -118,6 +119,10 @@ export function TelemetrySection({
               Load 10 recent samples
             </Button>
             <TelemetryAnalytics key={selectedAsset} assetId={selectedAsset} />
+            <TelemetryAnomalyPanel
+              key={'anomalies-' + selectedAsset}
+              assetId={selectedAsset}
+            />
             <ul className="space-y-2">
               {telemetry.map((sample) => (
                 <li

@@ -239,3 +239,12 @@ export const alertPatchSchema = z
   })
   .strict();
 export type AlertRuleInput = z.infer<typeof alertRuleSchema>;
+export const telemetryAnomalySchema = z
+  .object({
+    metric: metricName,
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    cutoff: z.coerce.number().min(2).max(10).default(3.5),
+    projectTo: z.coerce.number().finite().min(-1e12).max(1e12).optional(),
+  })
+  .strict();
