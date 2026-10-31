@@ -83,6 +83,8 @@ Node's `node:sqlite` is experimental in Node 22 and may print an `ExperimentalWa
 
 ## Quick start
 
+A ready-made development container is described in [.devcontainer](.devcontainer/README.md); it installs Node.js 22 and dependencies and migrates a local database. Otherwise:
+
 ```sh
 git clone https://github.com/Realbizdigital/FactoryMind.git
 cd FactoryMind
@@ -401,6 +403,15 @@ To scrape metrics, set `FACTORYMIND_METRICS_TOKEN` (32-256 characters, or `FACTO
 ## Testing and CI
 
 ```sh
+npm ci
+npm run test:all
+```
+
+`npm run test:all` runs lint, formatting, typecheck, the unit/integration suite with coverage, the coverage-gate probe, a production build, the standalone artifact check and the production smoke run. It works from a fresh clone with no existing FactoryMind state, external database, account or network access beyond localhost: the smoke runner creates a disposable database and its own random invitation. Browser tests additionally need Chromium (`npx playwright install --with-deps chromium`, then `npm run test:e2e`).
+
+Individual steps remain available:
+
+```sh
 npm test
 npm run test:backend
 npm run typecheck
@@ -424,6 +435,7 @@ GitHub Actions runs install, lint, formatting, typecheck, tests and build on pus
 | npm run build             | Production compilation, lint and type checks            |
 | npm start                 | Prepare/start standalone output                         |
 | npm test                  | Full suite with selected coverage thresholds            |
+| npm run test:all          | Every offline check, build and production smoke run     |
 | npm run test:backend      | Backend/readiness integration cases                     |
 | npm run typecheck         | Strict TypeScript check                                 |
 | npm run lint              | ESLint check                                            |

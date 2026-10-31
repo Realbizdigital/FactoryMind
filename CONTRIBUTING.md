@@ -4,7 +4,7 @@
 
 Use Node.js 22.13 or newer (CI covers Node 22 and 24). Install with npm ci and follow the README environment configuration. Use an isolated database for experiments. Never copy production credentials or private records into a test fixture.
 
-Before submitting a change:
+Before submitting a change, run `npm run test:all` (all offline checks, build and production smoke), or the individual steps:
 
 ```sh
 npm run lint

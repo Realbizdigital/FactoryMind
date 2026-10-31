@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `npm run test:all` for every offline check, build and production smoke run from a fresh clone, and a Node.js 22 development container that installs dependencies and migrates a local database.
 - Add opt-in Prometheus metrics at GET /api/metrics (hidden until FACTORYMIND_METRICS_TOKEN or its _FILE variant is set, then Bearer-protected): request counts and duration histograms by method, route template and status, plus uptime and memory. Add GET /account/export, a session-only JSON download of every owned record with bounded telemetry and audit history, linked from the account page.
 - Add a serial production line bottleneck planner: station capacity after availability and downstream scrap, bottleneck and next constraint, utilization, line balance efficiency, takt time, demand gap and the bottleneck machine count needed for demand. It runs offline at /dashboard/line, can be saved as a planning report, and is available as POST /planning/line for planning:calculate integrations.
 - Add preventive maintenance schedules: recurring plans with interval, lead time, type and priority, and an idempotent POST /maintenance-schedules/run that opens due work orders, skips missed occurrences instead of flooding the backlog and links orders through scheduleId. Migration 5 adds maintenance_schedules and work_orders.schedule_id. The workspace adds a schedules panel; workspace actions can report results returned by the server.
