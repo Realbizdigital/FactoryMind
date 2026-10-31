@@ -454,12 +454,17 @@ src/app/api/v1/             REST route adapter
 src/app/api/health/         Process liveness
 src/app/api/ready/          Database readiness
 src/app/api/openapi/        Public API specification
-src/components/dashboard/  Planner, reports, account and operational workspace UI
+src/app/api/metrics/        Opt-in, token-protected Prometheus metrics
+src/app/dashboard/line/     Offline production line bottleneck planner
+src/components/dashboard/  Planners, reports, account and operational workspace UI
 src/components/ui/         UI primitives and split sidebar
 src/hooks/                 UI hooks
-src/lib/                   Shared planner, browser-report schemas, HTTP client
-src/server/                SQL, migrations, auth, limits, services, API router
-src/test/                  Setup and isolated backend fixtures
+src/lib/                   Shared planners, robust statistics, browser-report schemas, HTTP client
+src/server/                SQL, migrations, auth, limits, services, metrics
+src/server/routes/         Declarative /api/v1 route table (methods, access, scopes)
+src/server/operations/     Assets, telemetry, work orders, alerts, schedules, reliability
+src/test/                  Setup, isolated backend fixtures and shared test helpers
+.devcontainer/             Node 22 development container
 scripts/                   DB operations and standalone start helper
 docs/                      API reference, OpenAPI and quality notes
 data/                      Ignored SQLite files created at runtime
@@ -502,7 +507,7 @@ See [quality and operational limits](docs/quality.md) for test coverage, depende
 
 Keep changes focused and include tests for behavior. Add forward migrations rather than rewriting applied history. Exercise ownership/concurrency failure paths for each resource. Keep API documentation and machine-readable contracts aligned with routes and validation.
 
-Future increments include an external identity provider, recovery workflow, explicit organizations/roles, PostgreSQL, durable background jobs, observability integrations and authenticated industrial connectors. Each needs its own design and tests; none is presented as already delivered.
+Future increments include an external identity provider, recovery workflow, explicit organizations/roles, PostgreSQL, durable background jobs (for example running maintenance schedules automatically), alert notifications, spare-parts and labor tracking, and authenticated industrial connectors such as MQTT or OPC UA. Each needs its own design and tests; none is presented as already delivered.
 
 Deployments must be updated separately after source changes unless an automated deployment pipeline is configured.
 
@@ -514,7 +519,7 @@ An account may have at most 20 active tokens. Revoke individual tokens or every 
 
 Send `Authorization: Bearer <token>` over HTTPS. Omit browser cookies. Machine requests may omit Origin; if Origin is supplied it must match APP_ORIGIN. Sending both authentication mechanisms is rejected. Tokens in query parameters are never accepted. Each token has a 60-request/minute budget, within the existing 120-request/minute account budget. Creation is limited to five attempts per 15 minutes. Metadata includes expiry, revocation and approximate last successful use, updated at most once per minute; the newest 200 entries are listed.
 
-Permissions separately cover asset reads/writes, telemetry reads/writes, report reads/writes, work-order reads/writes, planning calculations, account summaries and audit reads. Every operation also enforces account ownership. An optional asset binding permits only asset reads and telemetry reads/writes for that one asset. It filters asset listings and denies access to other assets. The UI asset selector shows the newest 100; API callers can bind any owned asset UUID.
+Permissions separately cover asset reads/writes, telemetry reads/writes, report reads/writes, work-order reads/writes (including schedules and reliability), alert reads/writes, planning calculations, account summaries and audit reads. Every operation also enforces account ownership. An optional asset binding permits only asset reads and telemetry reads/writes for that one asset. It filters asset listings and denies access to other assets. The UI asset selector shows the newest 100; API callers can bind any owned asset UUID.
 
 ### Reliable telemetry delivery
 
