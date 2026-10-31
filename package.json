@@ -88,5 +88,8 @@
   "engines": {
     "node": ">=22.13.0"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "minimatch": "^11.0.3"
+  }
 }
