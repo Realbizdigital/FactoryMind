@@ -41,6 +41,7 @@ All paths below have the `/api/v1` prefix.
 | POST             | /maintenance-schedules/run       | Session          | No body; opens due work orders                    |
 | GET/PATCH/DELETE | /maintenance-schedules/{id}      | Owner            | UUID / version and changed fields / version       |
 | POST             | /planning/calculate              | Session          | Full capacity plan input                          |
+| POST             | /planning/line                   | Session          | hours, stations, optional demand                  |
 | GET              | /summary                         | Session          | Account totals                                    |
 | GET              | /audit                           | Session          | limit, offset                                     |
 | GET/POST         | /alert-rules                     | Session          | limit, offset, assetId / rule fields              |
@@ -216,7 +217,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | reports:write      | Create/import/edit/delete reports             |
 | work-orders:read   | Work orders, schedules, reliability           |
 | work-orders:write  | Create/edit work orders and schedules; run    |
-| planning:calculate | POST /planning/calculate                      |
+| planning:calculate | POST /planning/calculate and /planning/line   |
 | summary:read       | GET /summary                                  |
 | audit:read         | GET /audit                                    |
 | alerts:read        | List/get alert rules and alerts               |
@@ -315,3 +316,15 @@ POST `/maintenance-schedules/run` opens work orders and returns `generated` (`sc
 - Schedules for retired assets do not run and keep their dates. Generation stops with `limited: true` at the account work-order limit.
 
 A unique (schedule, due date) index makes runs idempotent, including retries and concurrent calls. Nothing runs in the background; call the endpoint from your scheduler with a work-orders:write token to automate it. Generated orders feed preventive compliance in `/reliability`.
+
+## Line bottleneck analysis
+
+POST `/planning/line` (planning:calculate) models a serial line from `hours` (0.1-24), 1-30 `stations` and an optional daily `demand`. Each station has `name`, `cycleSeconds` (ideal seconds per unit on one machine), whole `machines`, `availability` percent and optional `yield` percent (default 100). Nothing is saved; the browser page at /dashboard/line runs the same calculation locally without an account.
+
+- Station capacity per hour = machines x 3600 / cycleSeconds x availability.
+- Scrap leaves the line after the station that produces it, so a station's good-output ceiling is its capacity times the yield of itself and every later station. The lowest ceiling is the `bottleneck` and sets `throughputPerHour`; `dailyGoodUnits` is its floor over the day.
+- `requiredInputPerHour` and `utilizationPercent` describe each station's load at that throughput (null for a stopped station). `nextConstraint` is the ceiling reached if the bottleneck were relieved.
+- `balanceEfficiencyPercent` is the sum of seconds per good unit across stations divided by the station count times the slowest station, or null when a station produces no good output.
+- With `demand`: `taktSeconds` = hours x 3600 / demand, `gapUnits` and `meetsDemand` compare daily output, `shortStations` lists every station whose ceiling is below the required rate, and `bottleneckMachinesNeeded` is the bottleneck machine count that would meet demand at current performance (null when it produces nothing).
+
+The model is steady state. Buffers, blocking, starving, changeovers, shared operators and variability are not modeled, so real throughput is usually lower.
