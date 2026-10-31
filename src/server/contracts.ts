@@ -139,6 +139,11 @@ export const telemetryFiltersSchema = paginationSchema
       Date.parse(data.since) <= Date.parse(data.until),
     'Invalid date range.'
   );
+export const maintenanceTypeSchema = z.enum([
+  'corrective',
+  'preventive',
+  'inspection',
+]);
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -146,6 +151,7 @@ export const orderSchema = z
     description: z.string().max(4000).default(''),
     priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
     dueAt: z.string().datetime({ offset: true }).nullable().optional(),
+    maintenanceType: maintenanceTypeSchema.nullable().optional(),
   })
   .strict();
 export const orderPatchSchema = orderSchema
@@ -172,6 +178,7 @@ export const orderFiltersSchema = paginationSchema
     assetId: idSchema.optional(),
     dueBefore: z.string().datetime({ offset: true }).optional(),
     sort: z.enum(['newest', 'due']).default('newest'),
+    maintenanceType: maintenanceTypeSchema.optional(),
     status: z
       .enum(['open', 'in_progress', 'completed', 'cancelled'])
       .optional(),
@@ -246,5 +253,12 @@ export const telemetryAnomalySchema = z
     until: z.string().datetime({ offset: true }).optional(),
     cutoff: z.coerce.number().min(2).max(10).default(3.5),
     projectTo: z.coerce.number().finite().min(-1e12).max(1e12).optional(),
+  })
+  .strict();
+export const reliabilityFiltersSchema = z
+  .object({
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    assetId: idSchema.optional(),
   })
   .strict();

@@ -462,6 +462,7 @@ export function evaluateAlertRules(
             title: `Alert: ${current.name}`.slice(0, 160),
             description: `Opened automatically when ${describeCondition(current)} was breached with ${value} at ${recordedAt}.`,
             priority: current.severity === 'critical' ? 'critical' : 'high',
+            maintenanceType: 'corrective',
           },
           now
         );

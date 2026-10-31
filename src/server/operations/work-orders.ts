@@ -18,6 +18,9 @@ export type WorkOrder = {
   priority: string;
   status: string;
   dueAt: string | null;
+  maintenanceType: 'corrective' | 'preventive' | 'inspection' | null;
+  startedAt: string | null;
+  completedAt: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -31,6 +34,12 @@ function order(row: Record<string, unknown>): WorkOrder {
     priority: String(row.priority),
     status: String(row.status),
     dueAt: row.due_at === null ? null : String(row.due_at),
+    maintenanceType:
+      row.maintenance_type === null
+        ? null
+        : (String(row.maintenance_type) as WorkOrder['maintenanceType']),
+    startedAt: row.started_at === null ? null : String(row.started_at),
+    completedAt: row.completed_at === null ? null : String(row.completed_at),
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -54,6 +63,7 @@ export function listOrders(
     ['status', filters.status],
     ['priority', filters.priority],
     ['asset_id', filters.assetId],
+    ['maintenance_type', filters.maintenanceType],
   ] as const) {
     if (value) {
       where.push(column + ' = ?');
@@ -104,13 +114,14 @@ export function insertOrder(
   input: Pick<OrderInput, 'title' | 'description' | 'priority'> & {
     assetId?: string | null;
     dueAt?: string | null;
+    maintenanceType?: OrderInput['maintenanceType'];
   },
   now: number
 ) {
   const id = randomUUID();
   const stamp = new Date(now).toISOString();
   db.prepare(
-    'INSERT INTO work_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
+    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, 1, ?, ?)"
   ).run(
     id,
     userId,
@@ -118,8 +129,8 @@ export function insertOrder(
     input.title,
     input.description,
     input.priority,
-    'open',
     input.dueAt ? new Date(input.dueAt).toISOString() : null,
+    input.maintenanceType ?? null,
     stamp,
     stamp
   );
@@ -182,16 +193,38 @@ export function patchOrder(
         : input.dueAt
           ? new Date(input.dueAt).toISOString()
           : null;
+    const status = input.status ?? old.status;
+    const stamp = new Date(now).toISOString();
+    // Lifecycle times: starting records startedAt, completing records completedAt,
+    // reopening clears both so repair-time metrics only count finished work.
+    const changed = status !== old.status;
+    const startedAt =
+      changed && status === 'in_progress'
+        ? stamp
+        : changed && status === 'open'
+          ? null
+          : old.startedAt;
+    const completedAt =
+      changed && status === 'completed'
+        ? stamp
+        : changed
+          ? null
+          : old.completedAt;
     db.prepare(
-      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.assetId === undefined ? old.assetId : input.assetId,
       input.title ?? old.title,
       input.description ?? old.description,
       input.priority ?? old.priority,
-      input.status ?? old.status,
+      status,
       dueAt,
-      new Date(now).toISOString(),
+      input.maintenanceType === undefined
+        ? old.maintenanceType
+        : input.maintenanceType,
+      startedAt,
+      completedAt,
+      stamp,
       id,
       userId
     );
