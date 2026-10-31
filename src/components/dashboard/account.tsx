@@ -103,9 +103,18 @@ export function AccountPanel() {
             </CardHeader>
             <CardContent className="space-y-4">
               <p>{user.email}</p>
-              <Link className="underline" href="/dashboard/workspace">
-                Open server workspace
-              </Link>
+              <div className="flex flex-wrap gap-4">
+                <Link className="underline" href="/dashboard/workspace">
+                  Open server workspace
+                </Link>
+                <a
+                  className="underline"
+                  href="/api/v1/account/export"
+                  download="factorymind-account-export.json"
+                >
+                  Download all my account data (JSON)
+                </a>
+              </div>
               <div className="flex flex-wrap gap-3">
                 {[false, true].map((all) => (
                   <Button

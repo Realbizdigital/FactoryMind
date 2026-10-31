@@ -47,7 +47,8 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Schedules        | Recurring preventive/inspection plans that open due work orders idempotently         | Runs on request or from your scheduler; no background job  |
 | Alerts           | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders     | Evaluated on ingestion; no notifications or safety system  |
 | Accounts         | Invited registration, hashed passwords, expiring/revocable sessions, password change | No verification email, recovery email, SSO or MFA          |
-| Operations       | Migrations, readiness, backup/integrity/prune CLI, audit records                     | Single-host persistent SQLite, not horizontal scaling      |
+| Operations       | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics  | Single-host persistent SQLite, not horizontal scaling      |
+| Data portability | Account JSON export of every owned record (bounded telemetry and audit history)      | Export only; no import of the export format                |
 
 ## Architecture
 
@@ -389,10 +390,13 @@ Compose down retains named volumes by default. Do not add volume-removal flags u
 | GET /api/ready      | Open/migrate DB and execute a query | 200 status=ready and schema version; generic 503 on failure                         |
 | GET /api/v1/summary | Account-owned persisted counts      | Assets, reports, awaiting review, open work orders and samples received in 24 hours |
 | GET /api/v1/audit   | Account action metadata             | Paginated audit records                                                             |
+| GET /api/metrics    | Prometheus scrape (opt-in)          | 404 until FACTORYMIND_METRICS_TOKEN is set; then Bearer-protected text exposition   |
 
 Readiness initializes/migrates the configured database if needed; liveness does not.
 
-Pino structured API logs include generated request ID, method, recognized route template, status and elapsed milliseconds. Correlated failure events record safe error codes. Failure logs include error class rather than private exception text. Capture stdout/stderr and correlate X-Request-ID in your deployment. JSON logs can be forwarded to an operator-managed collector for error tracking. No external tracking account, metrics exporter, tamper-proof audit service or alert scheduler is configured automatically.
+Pino structured API logs include generated request ID, method, recognized route template, status and elapsed milliseconds. Correlated failure events record safe error codes. Failure logs include error class rather than private exception text. Capture stdout/stderr and correlate X-Request-ID in your deployment. JSON logs can be forwarded to an operator-managed collector for error tracking. No external tracking account, tamper-proof audit service or alert scheduler is configured automatically.
+
+To scrape metrics, set `FACTORYMIND_METRICS_TOKEN` (32-256 characters, or `FACTORYMIND_METRICS_TOKEN_FILE`) and configure Prometheus with that value as a bearer token for `GET /api/metrics`. The endpoint exposes `factorymind_http_requests_total` and `factorymind_http_request_duration_seconds` by method, route template and status, plus uptime, resident memory and heap use. Labels use route templates, never raw paths, identifiers or queries. Counters are per process and reset on restart.
 
 ## Testing and CI
 

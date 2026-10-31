@@ -8476,6 +8476,270 @@
           }
         }
       }
+    },
+    "/api/v1/account/export": {
+      "get": {
+        "operationId": "get_account_export",
+        "summary": "Download every record the account owns as JSON",
+        "tags": ["Accounts"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "JSON attachment factorymind-account-export.json (format factorymind.account-export, formatVersion 1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "format": {
+                      "const": "factorymind.account-export"
+                    },
+                    "formatVersion": {
+                      "const": 1
+                    },
+                    "schemaVersion": {
+                      "type": "integer"
+                    },
+                    "exportedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "account": {
+                      "$ref": "#/components/schemas/User"
+                    },
+                    "assets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Asset"
+                      }
+                    },
+                    "workOrders": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WorkOrder"
+                      }
+                    },
+                    "maintenanceSchedules": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MaintenanceSchedule"
+                      }
+                    },
+                    "alertRules": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AlertRule"
+                      }
+                    },
+                    "alerts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Alert"
+                      }
+                    },
+                    "reports": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Report"
+                      }
+                    },
+                    "apiTokens": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TokenMetadata"
+                      }
+                    },
+                    "telemetry": {
+                      "type": "object",
+                      "properties": {
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "maxItems": 20000,
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      "required": ["truncated", "items"],
+                      "additionalProperties": false
+                    },
+                    "audit": {
+                      "type": "object",
+                      "properties": {
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "maxItems": 5000,
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      "required": ["truncated", "items"],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Session only; five exports per hour. Telemetry is bounded to the newest 20,000 samples and audit to the newest 5,000 events."
+      }
+    },
+    "/api/metrics": {
+      "get": {
+        "operationId": "get_metrics",
+        "summary": "Prometheus metrics for an authorized scraper",
+        "tags": ["Operations"],
+        "description": "Answers 404 unless FACTORYMIND_METRICS_TOKEN (or _FILE) is configured; then requires that value as a Bearer token. Text exposition format 0.0.4 with request counts and durations by route template, uptime and memory.",
+        "security": [
+          {
+            "metricsToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prometheus text exposition.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong scrape token."
+          },
+          "404": {
+            "description": "Metrics are not configured."
+          },
+          "503": {
+            "description": "Invalid metrics token configuration."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8491,6 +8755,11 @@
         "scheme": "bearer",
         "bearerFormat": "Opaque API token",
         "description": "Scoped, expiring account token. Send without a session cookie. Credential management requires sessionCookie."
+      },
+      "metricsToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Operator scrape secret from FACTORYMIND_METRICS_TOKEN; unrelated to account API tokens."
       }
     },
     "schemas": {

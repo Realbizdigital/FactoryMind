@@ -22,6 +22,8 @@ const invitation = external
   ? process.env.FACTORYMIND_SMOKE_INVITATION
   : randomBytes(32).toString('hex');
 if (!invitation) throw new Error('An isolated server invitation is required.');
+// The container job runs without a metrics secret, so its endpoint must stay hidden.
+const metricsToken = external ? '' : randomBytes(32).toString('hex');
 const portServer = createServer();
 let url = external;
 if (!url) {
@@ -41,6 +43,8 @@ const env = {
   FACTORYMIND_REGISTRATION_TOKEN: invitation,
   FACTORYMIND_REGISTRATION_TOKEN_FILE: '',
   FACTORYMIND_DB_PATH: directory ? path.join(directory, 'source.sqlite') : '',
+  FACTORYMIND_METRICS_TOKEN: metricsToken,
+  FACTORYMIND_METRICS_TOKEN_FILE: '',
 };
 let child;
 let tail = '';
@@ -228,6 +232,24 @@ try {
   );
   assert.equal(screening.data.sampleCount, 2);
   assert.equal(screening.data.baseline.method, 'insufficient');
+  const exported = await fetch(url + '/api/v1/account/export', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(exported.status, 200);
+  const portable = await exported.json();
+  assert.equal(portable.format, 'factorymind.account-export');
+  assert.equal(portable.assets.length, 1);
+  const scrape = await fetch(url + '/api/metrics', {
+    headers: metricsToken ? { Authorization: 'Bearer ' + metricsToken } : {},
+  });
+  if (metricsToken) {
+    assert.equal(scrape.status, 200);
+    assert.match(
+      await scrape.text(),
+      /factorymind_http_requests_total\{method="POST",route="\/api\/v1\/alert-rules",status="201"\} 1/
+    );
+    assert.equal((await fetch(url + '/api/metrics')).status, 401);
+  } else assert.equal(scrape.status, 404);
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -305,7 +327,7 @@ try {
   );
   assert.equal((await request('/assets', { bearer })).response.status, 401);
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

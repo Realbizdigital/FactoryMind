@@ -25,12 +25,14 @@ import {
   type RouteMethod,
 } from './routing';
 import { apiRoutes } from './routes';
+import { recordRequest, registry, type MetricsRegistry } from './metrics';
 
 export function createApi(
   db: DatabaseSync,
   config: BackendConfig,
   clock: () => number = Date.now,
-  log: ServiceLog = logger
+  log: ServiceLog = logger,
+  metrics: MetricsRegistry = registry
 ) {
   return async (request: Request) => {
     const requestId = randomUUID();
@@ -45,14 +47,22 @@ export function createApi(
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('X-Request-ID', requestId);
+    const durationMs = Date.now() - started;
     log.info({
       event: 'backend.request',
       requestId,
       method: logMethod(request),
       path: logPath(request),
       status: response.status,
-      durationMs: Date.now() - started,
+      durationMs,
     });
+    recordRequest(
+      metrics,
+      logMethod(request),
+      logPath(request),
+      response.status,
+      durationMs
+    );
     return response;
   };
 

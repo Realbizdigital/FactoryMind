@@ -1,0 +1,135 @@
+// @vitest-environment node
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { backendFixture, reportDraft } from '@/test/backend-fixtures';
+import { transaction } from './database';
+import { EXPORT_AUDIT_LIMIT, EXPORT_TELEMETRY_LIMIT } from './account-export';
+
+let fixture: Awaited<ReturnType<typeof backendFixture>>;
+beforeEach(async () => {
+  fixture = await backendFixture();
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+});
+afterEach(() => {
+  fixture.db.close();
+  vi.restoreAllMocks();
+});
+const post = async (path: string, body: unknown, cookie?: string) =>
+  (await (await fixture.request(path, { method: 'POST', body, cookie })).json())
+    .data;
+
+it('downloads every owned record and nothing from other accounts', async () => {
+  const asset = await post('/assets', { name: 'Kiln', equipmentType: 'Kiln' });
+  await post(
+    '/assets',
+    { name: 'Foreign', equipmentType: 'Kiln' },
+    fixture.bob.cookie
+  );
+  await post('/work-orders', { title: 'Reline kiln', assetId: asset.id });
+  await post('/reports', reportDraft);
+  await post('/alert-rules', {
+    assetId: asset.id,
+    name: 'Hot kiln',
+    metric: 'temperature',
+    operator: 'gt',
+    threshold: 1000,
+  });
+  await post('/maintenance-schedules', {
+    title: 'Inspect burners',
+    intervalDays: 30,
+    firstDueAt: new Date(fixture.now() + 86400000).toISOString(),
+  });
+  await post('/assets/' + asset.id + '/telemetry', {
+    samples: [
+      {
+        recordedAt: new Date(fixture.now()).toISOString(),
+        readings: { temperature: 1200 },
+      },
+    ],
+  });
+  const minted = await post('/auth/tokens', {
+    name: 'Collector',
+    password: 'Test-only-password-2026',
+    scopes: ['telemetry:write'],
+    expiresInDays: 1,
+  });
+  const response = await fixture.request('/account/export');
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Content-Disposition')).toContain(
+    'factorymind-account-export.json'
+  );
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  const text = await response.text();
+  const document = JSON.parse(text);
+  expect(document).toMatchObject({
+    format: 'factorymind.account-export',
+    formatVersion: 1,
+    account: { id: fixture.alice.id, email: fixture.alice.email },
+    telemetry: { truncated: false },
+    audit: { truncated: false },
+  });
+  expect(document.assets.map((item: { name: string }) => item.name)).toEqual([
+    'Kiln',
+  ]);
+  expect(document.workOrders[0].title).toBe('Reline kiln');
+  expect(document.reports[0].title).toBe(reportDraft.title);
+  expect(document.alertRules[0].name).toBe('Hot kiln');
+  expect(document.alerts[0]).toMatchObject({ status: 'open', lastValue: 1200 });
+  expect(document.maintenanceSchedules[0].title).toBe('Inspect burners');
+  expect(document.telemetry.items[0].readings).toEqual({ temperature: 1200 });
+  expect(document.apiTokens[0].name).toBe('Collector');
+  expect(text).not.toContain(minted.secret);
+  expect(text).not.toContain('password_hash');
+  expect(text).not.toContain('token_hash');
+  expect(text).not.toContain(fixture.alice.token);
+  expect(text).not.toContain('Foreign');
+  expect(
+    (await (await fixture.request('/audit')).json()).data.items.some(
+      (item: { event: string }) => item.event === 'account.exported'
+    )
+  ).toBe(true);
+});
+
+it('bounds large histories and limits repeated exports', async () => {
+  const asset = await post('/assets', { name: 'Fan', equipmentType: 'Fan' });
+  const stamp = new Date(fixture.now()).toISOString();
+  transaction(fixture.db, () => {
+    for (let index = 0; index <= EXPORT_TELEMETRY_LIMIT; index += 1)
+      fixture.db
+        .prepare('INSERT INTO telemetry VALUES (?, ?, ?, ?, ?, ?)')
+        .run(randomUUID(), fixture.alice.id, asset.id, stamp, stamp, '{"v":1}');
+    for (let index = 0; index <= EXPORT_AUDIT_LIMIT; index += 1)
+      fixture.db
+        .prepare(
+          "INSERT INTO audit_events VALUES (?, ?, 'fixture', NULL, '{}', ?)"
+        )
+        .run(randomUUID(), fixture.alice.id, stamp);
+  });
+  const document = await (await fixture.request('/account/export')).json();
+  expect(document.telemetry).toMatchObject({ truncated: true });
+  expect(document.telemetry.items).toHaveLength(EXPORT_TELEMETRY_LIMIT);
+  expect(document.audit.items).toHaveLength(EXPORT_AUDIT_LIMIT);
+  expect(document.audit.truncated).toBe(true);
+  for (let attempt = 0; attempt < 4; attempt += 1)
+    expect((await fixture.request('/account/export')).status).toBe(200);
+  expect((await fixture.request('/account/export')).status).toBe(429);
+});
+
+it('requires a browser session', async () => {
+  expect(
+    (await fixture.request('/account/export', { cookie: '' })).status
+  ).toBe(401);
+  const minted = await post('/auth/tokens', {
+    name: 'Reader',
+    password: 'Test-only-password-2026',
+    scopes: ['assets:read'],
+    expiresInDays: 1,
+  });
+  const response = await fixture.request('/account/export', {
+    cookie: '',
+    origin: '',
+    headers: { Authorization: 'Bearer ' + minted.secret },
+  });
+  expect(response.status).toBe(403);
+  expect((await response.json()).error.code).toBe('SESSION_REQUIRED');
+});

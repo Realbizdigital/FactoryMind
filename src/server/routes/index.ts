@@ -1,4 +1,5 @@
 import { compileRoutes, matchRoute } from '../routing';
+import { accountRoutes } from './account';
 import { alertRoutes } from './alerts';
 import { authRoutes } from './auth';
 import { operationRoutes } from './operations';
@@ -8,6 +9,7 @@ import { scheduleRoutes } from './schedules';
 /** Every /api/v1 operation. Token scopes, method checks and log templates derive from this table. */
 export const apiRoutes = compileRoutes([
   ...authRoutes,
+  ...accountRoutes,
   ...reportRoutes,
   ...operationRoutes,
   ...alertRoutes,
