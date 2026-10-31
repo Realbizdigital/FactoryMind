@@ -37,6 +37,7 @@ beforeEach(() => {
         },
         assetStatus: { active: 0, maintenance: 0, offline: 0, retired: 0 },
         telemetryHealth: { windowHours: 24, assetsWithoutRecentSamples: 0 },
+        alerts: { open: 4, acknowledged: 1, critical: 2 },
         assets: 0,
         openWorkOrders: 0,
         reports: 1,
@@ -62,10 +63,16 @@ it('renders account totals and refreshes resources on demand', async () => {
   expect(
     screen.getByText('Critical open work orders').parentElement
   ).toHaveTextContent('1');
+  expect(
+    screen.getByText('Active critical alerts').parentElement
+  ).toHaveTextContent('2');
+  expect(
+    screen.getByText('Unacknowledged alerts').parentElement
+  ).toHaveTextContent('4');
   const before = vi.mocked(apiRequest).mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Refresh workspace' }));
   await waitFor(() =>
-    expect(vi.mocked(apiRequest).mock.calls.length).toBe(before + 5)
+    expect(vi.mocked(apiRequest).mock.calls.length).toBe(before + 7)
   );
 });
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {

@@ -9,9 +9,11 @@ import { OrdersSection } from './workspace/work-orders';
 
 import { AssetsSection } from './workspace/assets';
 
+import { AlertsSection } from './workspace/alerts';
+
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
 import { readHistory } from '@/lib/analysis-history';
-import type { Asset, WorkOrder } from '@/server/operations';
+import type { Alert, AlertRule, Asset, WorkOrder } from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -35,6 +37,8 @@ export function ServerWorkspace() {
   const [orders, setOrders] = useState<WorkOrder[]>([]);
   const [reports, setReports] = useState<ServerReport[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
+  const [rules, setRules] = useState<AlertRule[]>([]);
+  const [alerts, setAlerts] = useState<Alert[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -49,16 +53,22 @@ export function ServerWorkspace() {
         apiRequest<Page<ServerReport>>('/reports?limit=100'),
         apiRequest<Summary>('/summary'),
         apiRequest<Page<Audit>>('/audit?limit=20'),
+        apiRequest<Page<AlertRule>>('/alert-rules?limit=100'),
+        apiRequest<Page<Alert>>('/alerts?status=active&limit=100'),
       ]),
     []
   );
   const accept = useCallback(
-    ([a, w, r, s, events]: Awaited<ReturnType<typeof load>>) => {
+    ([a, w, r, s, events, ruleItems, alertItems]: Awaited<
+      ReturnType<typeof load>
+    >) => {
       setAssets(a.items);
       setOrders(w.items);
       setReports(r.items);
       setSummary(s);
       setAudit(events.items);
+      setRules(ruleItems.items);
+      setAlerts(alertItems.items);
       setSignedOut(false);
     },
     []
@@ -169,6 +179,8 @@ export function ServerWorkspace() {
           {summary && (
             <div className="grid gap-3 sm:grid-cols-3">
               {[
+                ['Active critical alerts', summary.alerts.critical],
+                ['Unacknowledged alerts', summary.alerts.open],
                 ['Assets', summary.assets],
                 ['Overdue work orders', summary.maintenance.overdue],
                 ['Critical open work orders', summary.maintenance.critical],
@@ -215,6 +227,13 @@ export function ServerWorkspace() {
           <OrdersSection
             assets={assets}
             orders={orders}
+            busy={busy}
+            perform={perform}
+          />
+          <AlertsSection
+            assets={assets}
+            rules={rules}
+            alerts={alerts}
             busy={busy}
             perform={perform}
           />

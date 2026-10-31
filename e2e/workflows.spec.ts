@@ -68,12 +68,33 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await page.getByRole('button', { name: 'Register asset' }).click();
   await expect(page.getByRole('status')).toContainText('Asset registered.');
   await page
+    .getByLabel('Monitored asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Rule name').fill('Hot motor');
+  await page.getByLabel('Reading key').fill('temperature_celsius');
+  await page.getByLabel('Threshold').fill('70');
+  await page.getByLabel('Severity').selectOption('critical');
+  await page.getByRole('button', { name: 'Create alert rule' }).click();
+  await expect(page.getByRole('status')).toContainText('Alert rule created.');
+  await page
     .getByLabel('Telemetry asset')
     .selectOption({ label: 'Browser motor' });
   await page.getByRole('button', { name: 'Store sample' }).click();
   await expect(page.getByRole('status')).toContainText(
     'Telemetry sample stored.'
   );
+  await expect(
+    page.getByText('Active critical alerts').locator('..')
+  ).toContainText('1');
+  await expect(
+    page.getByText(/Hot motor on Browser motor \(open\)/)
+  ).toBeVisible();
+  const workspaceAudit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(workspaceAudit.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Acknowledge' }).click();
+  await expect(page.getByRole('status')).toContainText('Alert updated.');
   await page.getByRole('button', { name: 'Load summary' }).click();
   await expect(page.getByRole('table')).toContainText('75');
   await page.getByLabel('Work order title').fill('Inspect browser motor');

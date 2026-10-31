@@ -32,6 +32,8 @@ const labels: Record<IntegrationScope, string> = {
   'planning:calculate': 'Calculate capacity plans',
   'summary:read': 'Read account totals',
   'audit:read': 'Read audit events',
+  'alerts:read': 'Read alert rules and alerts',
+  'alerts:write': 'Manage alert rules and alert status',
 };
 export function IntegrationTokens() {
   const [tokens, setTokens] = useState<TokenMetadata[]>([]);

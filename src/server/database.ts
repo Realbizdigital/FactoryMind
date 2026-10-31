@@ -32,6 +32,17 @@ CREATE TABLE telemetry_batches (user_id TEXT NOT NULL REFERENCES users(id), asse
 CREATE INDEX telemetry_batches_expiry ON telemetry_batches(created_ms);
 `,
   },
+  {
+    version: 3,
+    sql: `
+CREATE TABLE alert_rules (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), name TEXT NOT NULL, metric TEXT NOT NULL, operator TEXT NOT NULL CHECK(operator IN ('gt','gte','lt','lte')), threshold REAL NOT NULL, severity TEXT NOT NULL CHECK(severity IN ('warning','critical')), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), create_work_order INTEGER NOT NULL CHECK(create_work_order IN (0,1)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX alert_rules_owner ON alert_rules(user_id, created_at DESC, id DESC);
+CREATE INDEX alert_rules_asset ON alert_rules(user_id, asset_id, enabled);
+CREATE TABLE alerts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), rule_id TEXT REFERENCES alert_rules(id) ON DELETE SET NULL, asset_id TEXT NOT NULL REFERENCES assets(id), work_order_id TEXT REFERENCES work_orders(id), rule_name TEXT NOT NULL, metric TEXT NOT NULL, operator TEXT NOT NULL CHECK(operator IN ('gt','gte','lt','lte')), threshold REAL NOT NULL, severity TEXT NOT NULL CHECK(severity IN ('warning','critical')), status TEXT NOT NULL CHECK(status IN ('open','acknowledged','resolved')), first_value REAL NOT NULL, last_value REAL NOT NULL, peak_value REAL NOT NULL, occurrences INTEGER NOT NULL CHECK(occurrences > 0), first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, cleared_at TEXT, acknowledged_at TEXT, resolved_at TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX alerts_owner_seen ON alerts(user_id, status, last_seen_at DESC, id DESC);
+CREATE UNIQUE INDEX alerts_active_rule ON alerts(rule_id) WHERE status != 'resolved';
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -130,6 +141,13 @@ export function pruneDatabase(
     audit: Number(
       db
         .prepare('DELETE FROM audit_events WHERE created_at < ?')
+        .run(new Date(now - retentionDays * 86400000).toISOString()).changes
+    ),
+    resolvedAlerts: Number(
+      db
+        .prepare(
+          "DELETE FROM alerts WHERE status = 'resolved' AND resolved_at < ?"
+        )
         .run(new Date(now - retentionDays * 86400000).toISOString()).changes
     ),
   }));

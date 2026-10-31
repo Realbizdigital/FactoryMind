@@ -89,6 +89,42 @@ export function listOrders(
     offset: filters.offset,
   };
 }
+export const WORK_ORDER_LIMIT = 5000;
+export function countOrders(db: DatabaseSync, userId: string) {
+  return Number(
+    db
+      .prepare('SELECT count(*) AS total FROM work_orders WHERE user_id = ?')
+      .get(userId)!.total
+  );
+}
+/** Insert an open work order inside the caller's transaction. Ownership and limits are the caller's responsibility. */
+export function insertOrder(
+  db: DatabaseSync,
+  userId: string,
+  input: Pick<OrderInput, 'title' | 'description' | 'priority'> & {
+    assetId?: string | null;
+    dueAt?: string | null;
+  },
+  now: number
+) {
+  const id = randomUUID();
+  const stamp = new Date(now).toISOString();
+  db.prepare(
+    'INSERT INTO work_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
+  ).run(
+    id,
+    userId,
+    input.assetId || null,
+    input.title,
+    input.description,
+    input.priority,
+    'open',
+    input.dueAt ? new Date(input.dueAt).toISOString() : null,
+    stamp,
+    stamp
+  );
+  return id;
+}
 export function createOrder(
   db: DatabaseSync,
   userId: string,
@@ -97,36 +133,13 @@ export function createOrder(
 ) {
   return transaction(db, () => {
     if (input.assetId) getAsset(db, userId, input.assetId);
-    if (
-      Number(
-        db
-          .prepare(
-            'SELECT count(*) AS total FROM work_orders WHERE user_id = ?'
-          )
-          .get(userId)!.total
-      ) >= 5000
-    )
+    if (countOrders(db, userId) >= WORK_ORDER_LIMIT)
       throw new ApiError(
         409,
         'STORAGE_LIMIT',
         'The work order account limit was reached.'
       );
-    const id = randomUUID();
-    const stamp = new Date(now).toISOString();
-    db.prepare(
-      'INSERT INTO work_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
-    ).run(
-      id,
-      userId,
-      input.assetId || null,
-      input.title,
-      input.description,
-      input.priority,
-      'open',
-      input.dueAt ? new Date(input.dueAt).toISOString() : null,
-      stamp,
-      stamp
-    );
+    const id = insertOrder(db, userId, input, now);
     audit(db, userId, 'work_order.created', id, {}, now);
     return getOrder(db, userId, id);
   });

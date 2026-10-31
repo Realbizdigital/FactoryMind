@@ -110,6 +110,30 @@ describe('API route table', () => {
     expect([...documented].sort()).toEqual([...implemented].sort());
   });
 
+  it('publishes each operation scope and the full token scope list in OpenAPI', () => {
+    const document = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
+    for (const value of apiRoutes)
+      for (const method of allowedMethods(value)) {
+        const access = value.operations[method]!.access;
+        const operation =
+          document.paths[
+            '/api/v1/' + value.pattern.replace(/:([A-Za-z]+)/g, '{$1}')
+          ][method.toLowerCase()];
+        const tokenAllowed = access !== 'public' && access !== 'session';
+        expect(operation['x-required-scope'], value.pattern).toBe(
+          tokenAllowed ? access : undefined
+        );
+        expect(
+          JSON.stringify(operation.security ?? []).includes('integrationToken'),
+          `${method} ${value.pattern} token security`
+        ).toBe(tokenAllowed);
+      }
+    for (const schema of ['TokenCreate', 'TokenMetadata'])
+      expect(
+        document.components.schemas[schema].properties.scopes.items.enum
+      ).toEqual([...integrationScopes]);
+  });
+
   it('documents every route in the API reference endpoint matrix', () => {
     const reference = readFileSync('docs/API.md', 'utf8');
     for (const value of apiRoutes)

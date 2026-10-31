@@ -189,3 +189,53 @@ export const telemetrySummarySchema = z
     until: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
+
+const alertOperator = z.enum(['gt', 'gte', 'lt', 'lte']);
+const alertSeverity = z.enum(['warning', 'critical']);
+const metricName = z.string().trim().min(1).max(64);
+export const alertRuleSchema = z
+  .object({
+    assetId: idSchema,
+    name: z.string().trim().min(1).max(120),
+    metric: metricName,
+    operator: alertOperator,
+    threshold: z.number().finite().min(-1e12).max(1e12),
+    severity: alertSeverity.default('warning'),
+    enabled: z.boolean().default(true),
+    createWorkOrder: z.boolean().default(false),
+  })
+  .strict();
+export const alertRulePatchSchema = alertRuleSchema
+  .omit({ assetId: true })
+  .partial()
+  .extend({
+    severity: alertSeverity.optional(),
+    enabled: z.boolean().optional(),
+    createWorkOrder: z.boolean().optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const alertRuleFiltersSchema = paginationSchema
+  .extend({ assetId: idSchema.optional() })
+  .strict();
+export const alertFiltersSchema = paginationSchema
+  .extend({
+    status: z.enum(['open', 'acknowledged', 'resolved', 'active']).optional(),
+    severity: alertSeverity.optional(),
+    assetId: idSchema.optional(),
+  })
+  .strict();
+export const alertPatchSchema = z
+  .object({
+    status: z.enum(['open', 'acknowledged', 'resolved']),
+    version: z.number().int().positive(),
+  })
+  .strict();
+export type AlertRuleInput = z.infer<typeof alertRuleSchema>;

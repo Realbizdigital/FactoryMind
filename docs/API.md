@@ -14,29 +14,33 @@ All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{da
 
 All paths below have the `/api/v1` prefix.
 
-| Method    | Path                   | Auth             | Body/query                                        |
-| --------- | ---------------------- | ---------------- | ------------------------------------------------- |
-| POST      | /auth/register         | Invitation       | email, name, password, registrationToken          |
-| POST      | /auth/login            | Public           | email, password                                   |
-| GET       | /auth/me               | Optional session | Returns nullable user, registrationEnabled        |
-| POST      | /auth/logout           | Session          | No body required                                  |
-| POST      | /auth/logout-all       | Session          | No body required                                  |
-| POST      | /auth/password         | Session          | currentPassword, newPassword                      |
-| GET       | /reports               | Session          | limit, offset, kind, status, search, since, until |
-| POST      | /reports               | Session          | kind, title, summary, metrics, optional clientId  |
-| GET       | /reports/{id}          | Owner            | UUID                                              |
-| PATCH     | /reports/{id}          | Owner            | version and title/summary/status changes          |
-| DELETE    | /reports/{id}          | Owner            | version                                           |
-| POST      | /reports/import        | Session          | records: 1-200 browser-format records             |
-| GET       | /reports/export        | Session          | Report filters; pagination ignored for export     |
-| GET/POST  | /assets                | Session          | Pagination / asset fields                         |
-| GET/PATCH | /assets/{id}           | Owner            | UUID / version and changed metadata               |
-| GET/POST  | /assets/{id}/telemetry | Owner            | Pagination/date-time filters / samples batch      |
-| GET/POST  | /work-orders           | Session          | Pagination/status filter / work-order fields      |
-| GET/PATCH | /work-orders/{id}      | Owner            | UUID / version and changed fields/status          |
-| POST      | /planning/calculate    | Session          | Full capacity plan input                          |
-| GET       | /summary               | Session          | Account totals                                    |
-| GET       | /audit                 | Session          | limit, offset                                     |
+| Method           | Path                   | Auth             | Body/query                                        |
+| ---------------- | ---------------------- | ---------------- | ------------------------------------------------- |
+| POST             | /auth/register         | Invitation       | email, name, password, registrationToken          |
+| POST             | /auth/login            | Public           | email, password                                   |
+| GET              | /auth/me               | Optional session | Returns nullable user, registrationEnabled        |
+| POST             | /auth/logout           | Session          | No body required                                  |
+| POST             | /auth/logout-all       | Session          | No body required                                  |
+| POST             | /auth/password         | Session          | currentPassword, newPassword                      |
+| GET              | /reports               | Session          | limit, offset, kind, status, search, since, until |
+| POST             | /reports               | Session          | kind, title, summary, metrics, optional clientId  |
+| GET              | /reports/{id}          | Owner            | UUID                                              |
+| PATCH            | /reports/{id}          | Owner            | version and title/summary/status changes          |
+| DELETE           | /reports/{id}          | Owner            | version                                           |
+| POST             | /reports/import        | Session          | records: 1-200 browser-format records             |
+| GET              | /reports/export        | Session          | Report filters; pagination ignored for export     |
+| GET/POST         | /assets                | Session          | Pagination / asset fields                         |
+| GET/PATCH        | /assets/{id}           | Owner            | UUID / version and changed metadata               |
+| GET/POST         | /assets/{id}/telemetry | Owner            | Pagination/date-time filters / samples batch      |
+| GET/POST         | /work-orders           | Session          | Pagination/status filter / work-order fields      |
+| GET/PATCH        | /work-orders/{id}      | Owner            | UUID / version and changed fields/status          |
+| POST             | /planning/calculate    | Session          | Full capacity plan input                          |
+| GET              | /summary               | Session          | Account totals                                    |
+| GET              | /audit                 | Session          | limit, offset                                     |
+| GET/POST         | /alert-rules           | Session          | limit, offset, assetId / rule fields              |
+| GET/PATCH/DELETE | /alert-rules/{id}      | Owner            | UUID / version and changed fields / version       |
+| GET              | /alerts                | Session          | limit, offset, status, severity, assetId          |
+| GET/PATCH        | /alerts/{id}           | Owner            | UUID / status and version                         |
 
 Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
@@ -181,7 +185,7 @@ Private API traffic also uses a 120/minute account cap. Login, registration and 
 
 ## Integration cautions
 
-Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no webhook callbacks, batch jobs, push notifications or real-time subscriptions. Do not infer these capabilities from resource names.
+Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no webhook callbacks, push notifications or real-time subscriptions; poll `/alerts?status=active` to observe condition alerts. Do not infer these capabilities from resource names.
 
 ## Integration API tokens
 
@@ -209,6 +213,10 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | planning:calculate | POST /planning/calculate                      |
 | summary:read       | GET /summary                                  |
 | audit:read         | GET /audit                                    |
+| alerts:read        | List/get alert rules and alerts               |
+| alerts:write       | Create/edit/delete rules; change alert status |
+
+Each operation's required scope is also published as `x-required-scope` in OpenAPI.
 
 Optional asset binding accepts only assets:read, telemetry:read and telemetry:write. It filters asset listing and rejects other asset IDs with 404. All scopes retain account ownership checks. Tokens cannot call /auth routes. Send only `Authorization: Bearer <secret>`; query-string tokens are ignored. Cookie plus Authorization returns 400 AMBIGUOUS_CREDENTIALS. Invalid/expired/revoked tokens return 401 INVALID_TOKEN. Missing permissions return 403 INSUFFICIENT_SCOPE. These errors carry a Bearer WWW-Authenticate challenge. This is opaque API-token authentication, not an OAuth authorization server.
 
@@ -245,3 +253,18 @@ curl --get "$APP_ORIGIN/api/v1/work-orders" \
 ```
 
 Use work-orders:read scope for this query; restricted asset tokens retain their existing restrictions. Offset pagination is not a stable snapshot under concurrent writes.
+
+## Condition monitoring alerts
+
+Alert rules watch one numeric telemetry metric on one owned asset. POST `/alert-rules` accepts `assetId`, `name` (1-120), `metric` (1-64, the literal reading key), `operator` (`gt`, `gte`, `lt`, `lte`), finite `threshold`, optional `severity=warning|critical` (default warning), `enabled` (default true) and `createWorkOrder` (default false). Accounts may keep 200 rules. PATCH requires `version` plus at least one changed field; omitted fields keep their stored values. DELETE requires `version`, resolves the rule's active alert and keeps alert history with `ruleId: null`.
+
+Enabled rules are evaluated inside the telemetry ingestion transaction, in recorded-time order, for every newly stored sample that contains the metric. Replayed batches are not evaluated again, and alerting never rejects telemetry.
+
+- At most one active (open or acknowledged) alert exists per rule. The first breach opens it; later breaches increase `occurrences`, update `lastValue`/`lastSeenAt` when newer, and track `peakValue` (maximum for gt/gte, minimum for lt/lte).
+- A newer non-breaching sample sets `clearedAt`. The alert stays active until an operator resolves it; a following breach clears `clearedAt` again.
+- With `createWorkOrder`, opening an alert also opens a linked asset work order (`critical` for critical rules, `high` for warnings). The order is skipped, not failed, when the account work-order limit is reached.
+- PATCH `/alerts/{id}` with `status` and `version` moves open to acknowledged or resolved, and acknowledged back to open or to resolved. Resolved alerts are final; a later breach opens a new alert. Status changes increment `version`; breach updates do not.
+- GET `/alerts` filters by `status` (`active` means open or acknowledged), `severity` and `assetId`, ordered by latest breach. GET `/summary` adds `alerts.open`, `alerts.acknowledged` and `alerts.critical` (active critical alerts).
+- Up to 10,000 resolved alerts per account are kept; opening a new alert beyond that recycles the oldest resolved one. `db:prune` removes resolved alerts older than its retention window.
+
+Alerts describe stored readings against user-entered thresholds. They are not a safety system, do not notify anyone and do not act on equipment.

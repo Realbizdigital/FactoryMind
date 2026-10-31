@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add condition monitoring: per-asset threshold alert rules (gt/gte/lt/lte, warning/critical) evaluated inside the telemetry ingestion transaction, one deduplicated active alert per rule with occurrence, peak and recovery tracking, an acknowledge/resolve lifecycle, optional linked work orders and new alerts:read/alerts:write token scopes. Migration 3 adds the alert_rules and alerts tables; db:prune also removes resolved alerts older than the retention window and reports them as resolvedAlerts.
 - Route every /api/v1 operation through one declarative table. Token scopes, method checks and log path templates now derive from it, and tests keep it in step with docs/openapi.json and the API reference. A scoped token using an unsupported method on a known route now receives 405 with Allow instead of 403.
 
 ## 0.3.0 - 2026-10-30
