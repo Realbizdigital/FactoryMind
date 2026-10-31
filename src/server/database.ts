@@ -53,6 +53,16 @@ CREATE INDEX work_orders_completed ON work_orders(user_id, completed_at);
 CREATE INDEX work_orders_asset_created ON work_orders(user_id, asset_id, created_at);
 `,
   },
+  {
+    version: 5,
+    sql: `
+CREATE TABLE maintenance_schedules (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT REFERENCES assets(id), title TEXT NOT NULL, description TEXT NOT NULL, priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), maintenance_type TEXT NOT NULL CHECK(maintenance_type IN ('preventive','inspection')), interval_days INTEGER NOT NULL CHECK(interval_days BETWEEN 1 AND 3650), lead_days INTEGER NOT NULL CHECK(lead_days >= 0 AND lead_days < interval_days), next_due_at TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), last_generated_at TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX maintenance_schedules_owner ON maintenance_schedules(user_id, created_at DESC, id DESC);
+CREATE INDEX maintenance_schedules_due ON maintenance_schedules(user_id, active, next_due_at);
+ALTER TABLE work_orders ADD COLUMN schedule_id TEXT REFERENCES maintenance_schedules(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX work_orders_schedule_due ON work_orders(schedule_id, due_at) WHERE schedule_id IS NOT NULL;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

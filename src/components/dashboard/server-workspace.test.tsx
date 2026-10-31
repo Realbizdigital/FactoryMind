@@ -46,6 +46,35 @@ beforeEach(() => {
       } as never;
     if (path.startsWith('/reports?'))
       return { items: [report], total: 1 } as never;
+    if (path === '/maintenance-schedules/run')
+      return {
+        generated: [],
+        skippedOccurrences: 2,
+        skippedRetiredAssets: 0,
+        limited: false,
+      } as never;
+    if (path.startsWith('/maintenance-schedules?'))
+      return {
+        items: [
+          {
+            id: 'schedule-one',
+            assetId: null,
+            title: 'Weekly check',
+            description: '',
+            priority: 'low',
+            maintenanceType: 'inspection',
+            intervalDays: 7,
+            leadDays: 0,
+            nextDueAt: '2026-11-01T00:00:00.000Z',
+            active: true,
+            lastGeneratedAt: null,
+            version: 1,
+            createdAt: '2026-10-01T00:00:00.000Z',
+            updatedAt: '2026-10-01T00:00:00.000Z',
+          },
+        ],
+        total: 1,
+      } as never;
     return { items: [], total: 0 } as never;
   });
 });
@@ -72,7 +101,7 @@ it('renders account totals and refreshes resources on demand', async () => {
   const before = vi.mocked(apiRequest).mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Refresh workspace' }));
   await waitFor(() =>
-    expect(vi.mocked(apiRequest).mock.calls.length).toBe(before + 7)
+    expect(vi.mocked(apiRequest).mock.calls.length).toBe(before + 8)
   );
 });
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {
@@ -151,4 +180,14 @@ it('shows server conflicts while preserving the displayed report', async () => {
     'Reload before editing.'
   );
   expect(screen.getByText(report.title)).toBeInTheDocument();
+});
+it('reports schedule generation results after refreshing', async () => {
+  render(<ServerWorkspace />);
+  await screen.findByText('Weekly check');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Generate due work orders' })
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    '0 work orders generated. 2 missed occurrences were skipped.'
+  );
 });

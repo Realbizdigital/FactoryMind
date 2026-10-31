@@ -32,9 +32,14 @@ All paths below have the `/api/v1` prefix.
 | GET/POST         | /assets                          | Session          | Pagination / asset fields                         |
 | GET/PATCH        | /assets/{id}                     | Owner            | UUID / version and changed metadata               |
 | GET/POST         | /assets/{id}/telemetry           | Owner            | Pagination/date-time filters / samples batch      |
+| GET              | /assets/{id}/telemetry/summary   | Owner            | metric, bucket, since, until                      |
 | GET              | /assets/{id}/telemetry/anomalies | Owner            | metric, since, until, cutoff, projectTo           |
 | GET/POST         | /work-orders                     | Session          | Pagination/status filter / work-order fields      |
 | GET/PATCH        | /work-orders/{id}                | Owner            | UUID / version and changed fields/status          |
+| GET              | /reliability                     | Session          | since, until, assetId                             |
+| GET/POST         | /maintenance-schedules           | Session          | limit, offset, assetId, active / schedule fields  |
+| POST             | /maintenance-schedules/run       | Session          | No body; opens due work orders                    |
+| GET/PATCH/DELETE | /maintenance-schedules/{id}      | Owner            | UUID / version and changed fields / version       |
 | POST             | /planning/calculate              | Session          | Full capacity plan input                          |
 | GET              | /summary                         | Session          | Account totals                                    |
 | GET              | /audit                           | Session          | limit, offset                                     |
@@ -209,8 +214,8 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | telemetry:write    | Ingest telemetry                              |
 | reports:read       | List/get/export reports                       |
 | reports:write      | Create/import/edit/delete reports             |
-| work-orders:read   | List/get work orders; reliability indicators  |
-| work-orders:write  | Create/edit work orders                       |
+| work-orders:read   | Work orders, schedules, reliability           |
+| work-orders:write  | Create/edit work orders and schedules; run    |
 | planning:calculate | POST /planning/calculate                      |
 | summary:read       | GET /summary                                  |
 | audit:read         | GET /audit                                    |
@@ -297,3 +302,16 @@ GET `/reliability` (work-orders:read) accepts ISO `since`/`until` (default the 9
 - `assets`: up to 50 assets with failures, most failures first, with per-asset observed hours, MTBF, MTTR and availability.
 
 Values are rounded to two decimals; empty inputs yield null rather than zero. These indicators assume continuous operation and the accuracy of recorded statuses. They are not measured machine runtime, OEE or a statutory availability figure.
+
+## Preventive maintenance schedules
+
+POST `/maintenance-schedules` creates a recurring plan: `title` (1-160), optional `assetId` (owned, nullable), `description` (default empty), `priority` (default medium), `maintenanceType` (`preventive` default, or `inspection`), `intervalDays` (1-3650), `leadDays` (0-365, shorter than the interval; default 0), `firstDueAt` and `active` (default true). Accounts keep up to 500 schedules. PATCH requires `version` and also accepts `nextDueAt` to move the next occurrence; DELETE requires `version` and leaves generated orders in place with `scheduleId: null`. Listing puts active schedules first, soonest due first.
+
+POST `/maintenance-schedules/run` opens work orders and returns `generated` (`scheduleId`, `workOrderId`, `dueAt`), `skippedOccurrences`, `skippedRetiredAssets` and `limited`. For each active schedule whose `nextDueAt` minus `leadDays` has arrived:
+
+- The pending occurrence becomes an open work order with the schedule's title, description, priority, type and asset, `dueAt` equal to the occurrence and `scheduleId` set.
+- Later occurrences that are already in the past are skipped and counted rather than flooding the backlog, so a long-idle schedule yields one overdue order. If the next future occurrence is within the lead time it is opened too.
+- `nextDueAt` advances past everything generated or skipped, and `lastGeneratedAt` records the run.
+- Schedules for retired assets do not run and keep their dates. Generation stops with `limited: true` at the account work-order limit.
+
+A unique (schedule, due date) index makes runs idempotent, including retries and concurrent calls. Nothing runs in the background; call the endpoint from your scheduler with a work-orders:write token to automate it. Generated orders feed preventive compliance in `/reliability`.

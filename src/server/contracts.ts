@@ -262,3 +262,57 @@ export const reliabilityFiltersSchema = z
     assetId: idSchema.optional(),
   })
   .strict();
+const priorityLevel = z.enum(['low', 'medium', 'high', 'critical']);
+const plannedType = z.enum(['preventive', 'inspection']);
+const leadBeforeInterval = (data: {
+  leadDays?: number;
+  intervalDays?: number;
+}) =>
+  data.leadDays === undefined ||
+  data.intervalDays === undefined ||
+  data.leadDays < data.intervalDays;
+export const scheduleSchema = z
+  .object({
+    assetId: idSchema.nullable().optional(),
+    title: z.string().trim().min(1).max(160),
+    description: z.string().max(4000).default(''),
+    priority: priorityLevel.default('medium'),
+    maintenanceType: plannedType.default('preventive'),
+    intervalDays: z.number().int().min(1).max(3650),
+    leadDays: z.number().int().min(0).max(365).default(0),
+    firstDueAt: z.string().datetime({ offset: true }),
+    active: z.boolean().default(true),
+  })
+  .strict()
+  .refine(leadBeforeInterval, {
+    message: 'leadDays must be shorter than intervalDays.',
+    path: ['leadDays'],
+  });
+export const schedulePatchSchema = z
+  .object({
+    assetId: idSchema.nullable().optional(),
+    title: z.string().trim().min(1).max(160).optional(),
+    description: z.string().max(4000).optional(),
+    priority: priorityLevel.optional(),
+    maintenanceType: plannedType.optional(),
+    intervalDays: z.number().int().min(1).max(3650).optional(),
+    leadDays: z.number().int().min(0).max(365).optional(),
+    nextDueAt: z.string().datetime({ offset: true }).optional(),
+    active: z.boolean().optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const scheduleFiltersSchema = paginationSchema
+  .extend({
+    assetId: idSchema.optional(),
+    active: z.enum(['true', 'false']).optional(),
+  })
+  .strict();
+export type ScheduleInput = z.infer<typeof scheduleSchema>;
