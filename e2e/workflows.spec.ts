@@ -138,6 +138,7 @@ test('account workspace registers assets, stores telemetry and manages work orde
   expect(results.violations).toEqual([]);
 });
 for (const route of [
+  '/dashboard/line',
   '/dashboard/planning',
   '/dashboard/account',
   '/dashboard/reporting',
@@ -148,7 +149,7 @@ for (const route of [
       await expect(
         page.getByRole('button', { name: 'Sign in', exact: true })
       ).toBeVisible();
-    if (route.endsWith('/planning'))
+    if (route.endsWith('/planning') || route.endsWith('/line'))
       await expect(page.getByRole('table')).toBeVisible();
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])

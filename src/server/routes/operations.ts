@@ -1,4 +1,5 @@
 import { calculatePlan, planSchema } from '@/lib/capacity-plan';
+import { analyzeLine, lineSchema } from '@/lib/line-balance';
 import * as contract from '../contracts';
 import { json } from '../http';
 import * as operations from '../operations';
@@ -287,6 +288,19 @@ export const operationRoutes: Route[] = [
         handle: async (context) =>
           json(
             calculatePlan(await body(context, planSchema, 8000)),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'planning/line',
+    operations: {
+      POST: {
+        access: 'planning:calculate',
+        handle: async (context) =>
+          json(
+            analyzeLine(await body(context, lineSchema, 16000)),
             context.requestId
           ),
       },

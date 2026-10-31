@@ -37,7 +37,8 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Capability       | What works                                                                           | Boundary                                                   |
 | ---------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
 | Dashboard        | Factory animation, sample KPI cards and production chart                             | Illustrative, not live measurements                        |
-| Capacity planner | Baseline/scenario comparison of good output, OEE, energy and energy cost             | Assumptions, not a measured forecast or bottleneck model   |
+| Capacity planner | Baseline/scenario comparison of good output, OEE, energy and energy cost             | Assumptions, not a measured forecast                       |
+| Line planner     | Serial-line bottleneck, utilization, balance efficiency, takt time and demand gap    | Steady state; no buffers, changeovers or variability       |
 | Browser reports  | Named summaries, filters, review/reopen, confirmed deletion, CSV export              | Newest 200 records per browser profile/origin              |
 | Server reports   | Private persistence, pagination, versioned edits, imports, CSV                       | Account-owned; no organization/team sharing                |
 | Assets           | Create, list, read, edit and retire equipment records                                | Does not connect to machinery                              |

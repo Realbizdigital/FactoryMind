@@ -8305,6 +8305,177 @@
           }
         }
       }
+    },
+    "/api/v1/planning/line": {
+      "post": {
+        "operationId": "post_planning_line",
+        "summary": "Find the bottleneck of a serial production line",
+        "tags": ["Planning"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/LinePlanResult"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Steady-state estimate from user assumptions; buffers, changeovers and variability are not modeled. Nothing is saved.",
+        "x-required-scope": "planning:calculate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinePlanInput"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10728,6 +10899,210 @@
           "skippedOccurrences",
           "skippedRetiredAssets",
           "limited"
+        ],
+        "additionalProperties": false
+      },
+      "LinePlanInput": {
+        "type": "object",
+        "properties": {
+          "hours": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 24
+          },
+          "stations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "cycleSeconds": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 86400,
+                  "description": "Ideal seconds per unit on one machine."
+                },
+                "machines": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "availability": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "yield": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "default": 100,
+                  "description": "First-pass yield; scrap leaves the line after this station."
+                }
+              },
+              "required": ["name", "cycleSeconds", "machines", "availability"],
+              "additionalProperties": false
+            }
+          },
+          "demand": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000,
+            "description": "Optional good units required per day."
+          }
+        },
+        "required": ["hours", "stations"],
+        "additionalProperties": false
+      },
+      "LinePlanResult": {
+        "type": "object",
+        "properties": {
+          "throughputPerHour": {
+            "type": "number"
+          },
+          "dailyGoodUnits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lineYieldPercent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "bottleneck": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["index", "name"],
+            "additionalProperties": false
+          },
+          "nextConstraint": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "throughputPerHour": {
+                    "type": "number"
+                  }
+                },
+                "required": ["index", "name", "throughputPerHour"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "balanceEfficiencyPercent": {
+            "type": ["number", "null"]
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "capacityPerHour": {
+                  "type": "number"
+                },
+                "goodOutputCeilingPerHour": {
+                  "type": "number"
+                },
+                "requiredInputPerHour": {
+                  "type": "number"
+                },
+                "utilizationPercent": {
+                  "type": ["number", "null"]
+                },
+                "isBottleneck": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "capacityPerHour",
+                "goodOutputCeilingPerHour",
+                "requiredInputPerHour",
+                "utilizationPercent",
+                "isBottleneck"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "demand": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "dailyDemand": {
+                    "type": "integer"
+                  },
+                  "taktSeconds": {
+                    "type": "number"
+                  },
+                  "gapUnits": {
+                    "type": "integer"
+                  },
+                  "meetsDemand": {
+                    "type": "boolean"
+                  },
+                  "shortStations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "bottleneckMachinesNeeded": {
+                    "type": ["integer", "null"]
+                  }
+                },
+                "required": [
+                  "dailyDemand",
+                  "taktSeconds",
+                  "gapUnits",
+                  "meetsDemand",
+                  "shortStations",
+                  "bottleneckMachinesNeeded"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "throughputPerHour",
+          "dailyGoodUnits",
+          "lineYieldPercent",
+          "bottleneck",
+          "nextConstraint",
+          "balanceEfficiencyPercent",
+          "stations",
+          "demand"
         ],
         "additionalProperties": false
       }
