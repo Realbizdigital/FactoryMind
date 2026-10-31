@@ -22,6 +22,7 @@ All paths below have the `/api/v1` prefix.
 | POST             | /auth/logout                     | Session          | No body required                                  |
 | POST             | /auth/logout-all                 | Session          | No body required                                  |
 | POST             | /auth/password                   | Session          | currentPassword, newPassword                      |
+| GET              | /account/export                  | Session          | JSON download of all owned records                |
 | GET              | /reports                         | Session          | limit, offset, kind, status, search, since, until |
 | POST             | /reports                         | Session          | kind, title, summary, metrics, optional clientId  |
 | GET              | /reports/{id}                    | Owner            | UUID                                              |
@@ -49,7 +50,7 @@ All paths below have the `/api/v1` prefix.
 | GET              | /alerts                          | Session          | limit, offset, status, severity, assetId          |
 | GET/PATCH        | /alerts/{id}                     | Owner            | UUID / status and version                         |
 
-Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
+Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). GET /api/metrics serves Prometheus metrics only to a scraper presenting the operator's FACTORYMIND_METRICS_TOKEN and answers 404 when none is configured. Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
 ## Accounts
 
@@ -328,3 +329,7 @@ POST `/planning/line` (planning:calculate) models a serial line from `hours` (0.
 - With `demand`: `taktSeconds` = hours x 3600 / demand, `gapUnits` and `meetsDemand` compare daily output, `shortStations` lists every station whose ceiling is below the required rate, and `bottleneckMachinesNeeded` is the bottleneck machine count that would meet demand at current performance (null when it produces nothing).
 
 The model is steady state. Buffers, blocking, starving, changeovers, shared operators and variability are not modeled, so real throughput is usually lower.
+
+## Account data export
+
+GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report and API-token metadata entry in the same shapes as the API. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events, each with a `truncated` flag. Password hashes, session tokens and token secrets or hashes are never included. Exports are limited to five per hour per account and are audited as `account.exported`. Treat the file as confidential: it contains the account's operational records.
