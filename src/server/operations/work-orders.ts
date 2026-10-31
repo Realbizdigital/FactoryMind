@@ -21,6 +21,7 @@ export type WorkOrder = {
   maintenanceType: 'corrective' | 'preventive' | 'inspection' | null;
   startedAt: string | null;
   completedAt: string | null;
+  scheduleId: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -40,6 +41,7 @@ function order(row: Record<string, unknown>): WorkOrder {
         : (String(row.maintenance_type) as WorkOrder['maintenanceType']),
     startedAt: row.started_at === null ? null : String(row.started_at),
     completedAt: row.completed_at === null ? null : String(row.completed_at),
+    scheduleId: row.schedule_id === null ? null : String(row.schedule_id),
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -115,13 +117,14 @@ export function insertOrder(
     assetId?: string | null;
     dueAt?: string | null;
     maintenanceType?: OrderInput['maintenanceType'];
+    scheduleId?: string | null;
   },
   now: number
 ) {
   const id = randomUUID();
   const stamp = new Date(now).toISOString();
   db.prepare(
-    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, 1, ?, ?)"
+    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 1, ?, ?)"
   ).run(
     id,
     userId,
@@ -131,6 +134,7 @@ export function insertOrder(
     input.priority,
     input.dueAt ? new Date(input.dueAt).toISOString() : null,
     input.maintenanceType ?? null,
+    input.scheduleId ?? null,
     stamp,
     stamp
   );

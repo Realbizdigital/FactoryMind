@@ -134,12 +134,17 @@ describe('API route table', () => {
       ).toEqual([...integrationScopes]);
   });
 
-  it('documents every route in the API reference endpoint matrix', () => {
-    const reference = readFileSync('docs/API.md', 'utf8');
-    for (const value of apiRoutes)
-      expect(reference, value.pattern).toContain(
-        '/' + value.pattern.replace(/:([A-Za-z]+)/g, '{$1}')
-      );
+  it('lists every route in an API reference table', () => {
+    const rows = readFileSync('docs/API.md', 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('|'));
+    for (const value of apiRoutes) {
+      const path = '/' + value.pattern.replace(/:([A-Za-z]+)/g, '{$1}');
+      expect(
+        rows.some((row) => row.split('|').some((cell) => cell.trim() === path)),
+        path
+      ).toBe(true);
+    }
   });
 });
 

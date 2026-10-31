@@ -201,3 +201,46 @@ it('upgrades version-three work orders without inventing lifecycle data', async 
   });
   expect(fixture.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
+
+it('upgrades a populated database from every earlier schema version', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createHash } = await import('node:crypto');
+  const { getOrder } = await import('./operations');
+  for (let applied = 1; applied < migrations.length; applied += 1) {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON');
+    db.exec(
+      'CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL) STRICT'
+    );
+    for (const migration of migrations.slice(0, applied)) {
+      db.exec(migration.sql);
+      db.prepare('INSERT INTO schema_migrations VALUES (?, ?, ?)').run(
+        migration.version,
+        createHash('sha256').update(migration.sql).digest('hex'),
+        '2026-01-01T00:00:00.000Z'
+      );
+    }
+    const stamp = '2026-01-01T00:00:00.000Z';
+    db.exec(
+      `INSERT INTO users VALUES ('u1', 'legacy@example.test', 'Legacy', 'hash', '${stamp}');
+       INSERT INTO assets VALUES ('a1', 'u1', 'Mixer', 'Mixer', '', 'active', 1, '${stamp}', '${stamp}');
+       INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, version, created_at, updated_at) VALUES ('w1', 'u1', 'a1', 'Legacy', '', 'high', 'open', NULL, 1, '${stamp}', '${stamp}');`
+    );
+    migrateDatabase(db);
+    expect(
+      db.prepare('SELECT max(version) AS version FROM schema_migrations').get()!
+        .version,
+      `from version ${applied}`
+    ).toBe(migrations.at(-1)!.version);
+    expect(getOrder(db, 'u1', 'w1')).toMatchObject({
+      title: 'Legacy',
+      assetId: 'a1',
+      priority: 'high',
+    });
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect(db.prepare('PRAGMA integrity_check').get()).toEqual({
+      integrity_check: 'ok',
+    });
+    db.close();
+  }
+});

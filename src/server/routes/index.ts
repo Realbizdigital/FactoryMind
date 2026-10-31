@@ -3,6 +3,7 @@ import { alertRoutes } from './alerts';
 import { authRoutes } from './auth';
 import { operationRoutes } from './operations';
 import { reportRoutes } from './reports';
+import { scheduleRoutes } from './schedules';
 
 /** Every /api/v1 operation. Token scopes, method checks and log templates derive from this table. */
 export const apiRoutes = compileRoutes([
@@ -10,6 +11,7 @@ export const apiRoutes = compileRoutes([
   ...reportRoutes,
   ...operationRoutes,
   ...alertRoutes,
+  ...scheduleRoutes,
 ]);
 
 /** Normalize a v1 path to its route template, without leaking identifiers or unknown segments. */
