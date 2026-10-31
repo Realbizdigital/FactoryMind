@@ -178,6 +178,17 @@ try {
     ).response.status,
     403
   );
+  const rule = await request('/alert-rules', {
+    method: 'POST',
+    body: {
+      assetId: id,
+      name: 'Smoke temperature',
+      metric: 'temperature',
+      operator: 'gt',
+      threshold: 40,
+    },
+  });
+  assert.equal(rule.response.status, 201);
   const batch = {
     batchId: randomUUID(),
     samples: [
@@ -211,6 +222,10 @@ try {
   );
   assert.equal(summary.data.totals.count, 2);
   assert.equal(summary.data.totals.average, 40);
+  const alerts = await request('/alerts?status=active');
+  assert.equal(alerts.data.total, 1);
+  assert.equal(alerts.data.items[0].lastValue, 50);
+  assert.equal(alerts.data.items[0].occurrences, 1);
   const report = await request('/reports', {
     method: 'POST',
     body: {
@@ -258,6 +273,7 @@ try {
     assert.match(integrity.stdout, /ok/);
     await start();
     assert.equal((await request('/reports')).data.total, 1);
+    assert.equal((await request('/alerts')).data.total, 1);
     assert.equal(
       (await request('/work-orders')).data.items[0].status,
       'in_progress'

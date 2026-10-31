@@ -1,4 +1,5 @@
 import { compileRoutes, matchRoute } from '../routing';
+import { alertRoutes } from './alerts';
 import { authRoutes } from './auth';
 import { operationRoutes } from './operations';
 import { reportRoutes } from './reports';
@@ -8,6 +9,7 @@ export const apiRoutes = compileRoutes([
   ...authRoutes,
   ...reportRoutes,
   ...operationRoutes,
+  ...alertRoutes,
 ]);
 
 /** Normalize a v1 path to its route template, without leaking identifiers or unknown segments. */

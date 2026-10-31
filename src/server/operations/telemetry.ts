@@ -6,6 +6,7 @@ import { ApiError } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset } from './assets';
+import { evaluateAlertRules } from './alerts';
 export function ingestTelemetry(
   db: DatabaseSync,
   userId: string,
@@ -93,6 +94,7 @@ export function ingestTelemetry(
         JSON.stringify(sample.readings)
       );
     }
+    evaluateAlertRules(db, userId, assetId, canonical, now);
     audit(
       db,
       userId,

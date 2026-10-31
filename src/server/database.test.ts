@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   openDatabase,
   migrateDatabase,
+  migrations,
   pruneDatabase,
   transaction,
 } from './database';
@@ -25,7 +26,7 @@ it('applies migrations idempotently and rejects checksum drift', () => {
   expect(
     fixture.db.prepare('SELECT count(*) AS count FROM schema_migrations').get()!
       .count
-  ).toBe(2);
+  ).toBe(migrations.length);
   fixture.db
     .prepare('UPDATE schema_migrations SET checksum = ? WHERE version = 1')
     .run('tampered');
@@ -142,5 +143,38 @@ it('upgrades a version-one database while preserving accounts and sessions', () 
   expect(
     fixture.db.prepare('SELECT count(*) AS total FROM api_tokens').get()!.total
   ).toBe(0);
+  expect(fixture.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
+
+it('upgrades a version-two database with records to the alert schema', async () => {
+  const asset = (
+    await (
+      await fixture.request('/assets', {
+        method: 'POST',
+        body: { name: 'Motor', equipmentType: 'Motor' },
+      })
+    ).json()
+  ).data;
+  fixture.db.exec(
+    'DROP TABLE alerts; DROP TABLE alert_rules; DELETE FROM schema_migrations WHERE version = 3;'
+  );
+  migrateDatabase(fixture.db);
+  expect(
+    fixture.db
+      .prepare('SELECT max(version) AS version FROM schema_migrations')
+      .get()!.version
+  ).toBe(migrations.at(-1)!.version);
+  const rule = await fixture.request('/alert-rules', {
+    method: 'POST',
+    body: {
+      assetId: asset.id,
+      name: 'Upgraded',
+      metric: 'temperature',
+      operator: 'gt',
+      threshold: 1,
+    },
+  });
+  expect(rule.status).toBe(201);
+  expect((await (await fixture.request('/assets')).json()).data.total).toBe(1);
   expect(fixture.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });

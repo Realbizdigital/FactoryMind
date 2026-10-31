@@ -66,6 +66,20 @@ export function dashboardSummary(
         stamp
       ),
     },
+    alerts: {
+      open: count(
+        "SELECT count(*) AS total FROM alerts WHERE user_id = ? AND status = 'open'",
+        userId
+      ),
+      acknowledged: count(
+        "SELECT count(*) AS total FROM alerts WHERE user_id = ? AND status = 'acknowledged'",
+        userId
+      ),
+      critical: count(
+        "SELECT count(*) AS total FROM alerts WHERE user_id = ? AND status != 'resolved' AND severity = 'critical'",
+        userId
+      ),
+    },
     assets: count(
       'SELECT count(*) AS total FROM assets WHERE user_id = ?',
       userId

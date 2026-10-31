@@ -37,7 +37,7 @@ Revoke the affected integration token or every token from the account panel. Cha
 
 ## Retention
 
-Back up and confirm policy before npm run db:prune -- DAYS. It deletes expired sessions/counters and old telemetry, audit rows and batch replay markers. Reports, assets, accounts and work orders remain. Once a batch marker is pruned an old retry is a new upload. Run maintenance through a controlled scheduler, record outcomes and monitor disk usage; no scheduler is installed by the application.
+Back up and confirm policy before npm run db:prune -- DAYS. It deletes expired sessions/counters and old telemetry, audit rows, batch replay markers and resolved alerts. Reports, assets, accounts, work orders, alert rules and active alerts remain. Once a batch marker is pruned an old retry is a new upload. Run maintenance through a controlled scheduler, record outcomes and monitor disk usage; no scheduler is installed by the application.
 
 ## Maintenance from a Docker-only host
 

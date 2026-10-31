@@ -43,6 +43,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Assets           | Create, list, read, edit and retire equipment records                                | Does not connect to machinery                              |
 | Telemetry        | Authenticated HTTP ingestion of timestamped numeric batches                          | No MQTT, OPC UA, socket stream or automatic collector      |
 | Work orders      | Asset-linked or general maintenance records with lifecycle controls                  | No physical execution, notifications or spare-parts system |
+| Alerts           | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders     | Evaluated on ingestion; no notifications or safety system  |
 | Accounts         | Invited registration, hashed passwords, expiring/revocable sessions, password change | No verification email, recovery email, SSO or MFA          |
 | Operations       | Migrations, readiness, backup/integrity/prune CLI, audit records                     | Single-host persistent SQLite, not horizontal scaling      |
 
@@ -284,7 +285,7 @@ npm run db:prune
 npm run db:prune -- 180
 ```
 
-Pruning permanently removes selected old telemetry/audit rows and old telemetry batch replay markers. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
+Pruning permanently removes selected old telemetry/audit rows, old telemetry batch replay markers and resolved alerts older than the window. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
 
 ## Request limits
 

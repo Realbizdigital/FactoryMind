@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { mkdtempSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { openDatabase } from './database';
+import { migrations, openDatabase } from './database';
 const exec = promisify(execFile);
 let directory: string;
 beforeEach(() => {
@@ -36,7 +36,7 @@ function command(...args: string[]) {
 }
 it('migrates a fresh file and verifies database and referential integrity', async () => {
   expect(JSON.parse((await command('migrate')).stdout)).toMatchObject({
-    schemaVersion: 2,
+    schemaVersion: migrations.at(-1)!.version,
     status: 'ready',
   });
   const checks = JSON.parse((await command('integrity')).stdout);
