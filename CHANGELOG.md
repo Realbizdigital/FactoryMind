@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Route every /api/v1 operation through one declarative table. Token scopes, method checks and log path templates now derive from it, and tests keep it in step with docs/openapi.json and the API reference. A scoped token using an unsupported method on a known route now receives 405 with Allow instead of 403.
+
 ## 0.3.0 - 2026-10-30
 
 - Allow optional work-order deadlines from the browser and display persisted due times.

@@ -1,0 +1,19 @@
+import { compileRoutes, matchRoute } from '../routing';
+import { authRoutes } from './auth';
+import { operationRoutes } from './operations';
+import { reportRoutes } from './reports';
+
+/** Every /api/v1 operation. Token scopes, method checks and log templates derive from this table. */
+export const apiRoutes = compileRoutes([
+  ...authRoutes,
+  ...reportRoutes,
+  ...operationRoutes,
+]);
+
+/** Normalize a v1 path to its route template, without leaking identifiers or unknown segments. */
+export function routeTemplate(pathname: string) {
+  const path = pathname.replace(/\/$/, '');
+  if (!path.startsWith('/api/v1/')) return null;
+  const match = matchRoute(apiRoutes, path.slice('/api/v1/'.length));
+  return match ? '/api/v1/' + match.route.pattern : null;
+}
