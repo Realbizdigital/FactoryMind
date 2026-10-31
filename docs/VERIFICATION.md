@@ -4,7 +4,7 @@ The repository's release evidence comes from executed checks, not source-file he
 
 ## Fresh checkout
 
-Use Node 22.13+ (CI covers Node 22 and 24), then run:
+Use Node 22.13+ (CI covers Node 22 and 24). `npm run test:all` runs every offline step below except the audit and browser tests in one command. The full sequence is:
 
 ```sh
 npm ci
