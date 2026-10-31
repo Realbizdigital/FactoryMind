@@ -14,33 +14,34 @@ All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{da
 
 All paths below have the `/api/v1` prefix.
 
-| Method           | Path                   | Auth             | Body/query                                        |
-| ---------------- | ---------------------- | ---------------- | ------------------------------------------------- |
-| POST             | /auth/register         | Invitation       | email, name, password, registrationToken          |
-| POST             | /auth/login            | Public           | email, password                                   |
-| GET              | /auth/me               | Optional session | Returns nullable user, registrationEnabled        |
-| POST             | /auth/logout           | Session          | No body required                                  |
-| POST             | /auth/logout-all       | Session          | No body required                                  |
-| POST             | /auth/password         | Session          | currentPassword, newPassword                      |
-| GET              | /reports               | Session          | limit, offset, kind, status, search, since, until |
-| POST             | /reports               | Session          | kind, title, summary, metrics, optional clientId  |
-| GET              | /reports/{id}          | Owner            | UUID                                              |
-| PATCH            | /reports/{id}          | Owner            | version and title/summary/status changes          |
-| DELETE           | /reports/{id}          | Owner            | version                                           |
-| POST             | /reports/import        | Session          | records: 1-200 browser-format records             |
-| GET              | /reports/export        | Session          | Report filters; pagination ignored for export     |
-| GET/POST         | /assets                | Session          | Pagination / asset fields                         |
-| GET/PATCH        | /assets/{id}           | Owner            | UUID / version and changed metadata               |
-| GET/POST         | /assets/{id}/telemetry | Owner            | Pagination/date-time filters / samples batch      |
-| GET/POST         | /work-orders           | Session          | Pagination/status filter / work-order fields      |
-| GET/PATCH        | /work-orders/{id}      | Owner            | UUID / version and changed fields/status          |
-| POST             | /planning/calculate    | Session          | Full capacity plan input                          |
-| GET              | /summary               | Session          | Account totals                                    |
-| GET              | /audit                 | Session          | limit, offset                                     |
-| GET/POST         | /alert-rules           | Session          | limit, offset, assetId / rule fields              |
-| GET/PATCH/DELETE | /alert-rules/{id}      | Owner            | UUID / version and changed fields / version       |
-| GET              | /alerts                | Session          | limit, offset, status, severity, assetId          |
-| GET/PATCH        | /alerts/{id}           | Owner            | UUID / status and version                         |
+| Method           | Path                             | Auth             | Body/query                                        |
+| ---------------- | -------------------------------- | ---------------- | ------------------------------------------------- |
+| POST             | /auth/register                   | Invitation       | email, name, password, registrationToken          |
+| POST             | /auth/login                      | Public           | email, password                                   |
+| GET              | /auth/me                         | Optional session | Returns nullable user, registrationEnabled        |
+| POST             | /auth/logout                     | Session          | No body required                                  |
+| POST             | /auth/logout-all                 | Session          | No body required                                  |
+| POST             | /auth/password                   | Session          | currentPassword, newPassword                      |
+| GET              | /reports                         | Session          | limit, offset, kind, status, search, since, until |
+| POST             | /reports                         | Session          | kind, title, summary, metrics, optional clientId  |
+| GET              | /reports/{id}                    | Owner            | UUID                                              |
+| PATCH            | /reports/{id}                    | Owner            | version and title/summary/status changes          |
+| DELETE           | /reports/{id}                    | Owner            | version                                           |
+| POST             | /reports/import                  | Session          | records: 1-200 browser-format records             |
+| GET              | /reports/export                  | Session          | Report filters; pagination ignored for export     |
+| GET/POST         | /assets                          | Session          | Pagination / asset fields                         |
+| GET/PATCH        | /assets/{id}                     | Owner            | UUID / version and changed metadata               |
+| GET/POST         | /assets/{id}/telemetry           | Owner            | Pagination/date-time filters / samples batch      |
+| GET              | /assets/{id}/telemetry/anomalies | Owner            | metric, since, until, cutoff, projectTo           |
+| GET/POST         | /work-orders                     | Session          | Pagination/status filter / work-order fields      |
+| GET/PATCH        | /work-orders/{id}                | Owner            | UUID / version and changed fields/status          |
+| POST             | /planning/calculate              | Session          | Full capacity plan input                          |
+| GET              | /summary                         | Session          | Account totals                                    |
+| GET              | /audit                           | Session          | limit, offset                                     |
+| GET/POST         | /alert-rules                     | Session          | limit, offset, assetId / rule fields              |
+| GET/PATCH/DELETE | /alert-rules/{id}                | Owner            | UUID / version and changed fields / version       |
+| GET              | /alerts                          | Session          | limit, offset, status, severity, assetId          |
+| GET/PATCH        | /alerts/{id}                     | Owner            | UUID / status and version                         |
 
 Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
@@ -204,7 +205,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | ------------------ | --------------------------------------------- |
 | assets:read        | List/get owned assets                         |
 | assets:write       | Create/edit owned assets                      |
-| telemetry:read     | List telemetry and compute recorded summaries |
+| telemetry:read     | List telemetry, summaries and anomaly scans   |
 | telemetry:write    | Ingest telemetry                              |
 | reports:read       | List/get/export reports                       |
 | reports:write      | Create/import/edit/delete reports             |
@@ -268,3 +269,14 @@ Enabled rules are evaluated inside the telemetry ingestion transaction, in recor
 - Up to 10,000 resolved alerts per account are kept; opening a new alert beyond that recycles the oldest resolved one. `db:prune` removes resolved alerts older than its retention window.
 
 Alerts describe stored readings against user-entered thresholds. They are not a safety system, do not notify anyone and do not act on equipment.
+
+## Telemetry anomalies and drift
+
+GET `/assets/{id}/telemetry/anomalies` screens one metric's stored readings. It requires `metric` and accepts ISO `since`/`until` (default the 7 days before now; at most 31 days, ending no more than five minutes ahead; otherwise 400 INVALID_DATE_RANGE), `cutoff` (2-10, default 3.5) and an optional numeric `projectTo`. Account ownership or telemetry:read scope is required; asset-bound tokens may analyze their asset.
+
+- The newest 5000 readings in the window are analyzed in recorded order; `truncated` is true when older readings were left out.
+- `baseline` uses the median and a robust spread: the median absolute deviation divided by 0.6745 (`mad`), or, when more than half of the readings are identical, the mean absolute deviation times 1.2533 (`mean-absolute-deviation`). Fewer than 8 readings (`insufficient`) or identical readings (`constant`) produce no scores.
+- Each reading's `score` is (value - median) / spread, the Iglewicz-Hoaglin modified z-score. Readings with an absolute score above `cutoff` are reported with `direction` high or low. `anomalyCount` counts all of them; `anomalies` lists up to 500 of the strongest in recorded order.
+- `trend` is an ordinary least-squares line of value against time with `slopePerHour`, `intercept` (at the first analyzed reading) and `rSquared`, or null with fewer than two distinct times. With `projectTo`, `projectedCrossingAt` estimates when the fitted line reaches that level if it is moving towards it within a year, otherwise null.
+
+Scores and projections describe stored numbers for screening and inspection planning. A straight-line extrapolation is not a remaining-useful-life model or a failure prediction.

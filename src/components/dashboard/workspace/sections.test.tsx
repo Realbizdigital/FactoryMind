@@ -16,6 +16,9 @@ import type { Asset, WorkOrder } from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
 vi.mock('@/lib/api-client', () => ({ apiRequest: vi.fn() }));
 vi.mock('./telemetry-analytics', () => ({ TelemetryAnalytics: () => null }));
+vi.mock('./telemetry-anomalies', () => ({
+  TelemetryAnomalyPanel: () => null,
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();

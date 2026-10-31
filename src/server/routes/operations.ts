@@ -3,6 +3,7 @@ import * as contract from '../contracts';
 import { json } from '../http';
 import * as operations from '../operations';
 import { summarizeTelemetry } from '../telemetry-summary';
+import { analyzeTelemetry } from '../telemetry-anomalies';
 import { body, search, type Route } from '../routing';
 
 export const operationRoutes: Route[] = [
@@ -102,6 +103,25 @@ export const operationRoutes: Route[] = [
               context.user.id,
               contract.idSchema.parse(context.params.id),
               search(context, contract.telemetrySummarySchema),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'assets/:id/telemetry/anomalies',
+    operations: {
+      GET: {
+        access: 'telemetry:read',
+        handle: (context) =>
+          json(
+            analyzeTelemetry(
+              context.db,
+              context.user.id,
+              contract.idSchema.parse(context.params.id),
+              search(context, contract.telemetryAnomalySchema),
               context.now
             ),
             context.requestId

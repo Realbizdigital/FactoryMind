@@ -222,6 +222,12 @@ try {
   );
   assert.equal(summary.data.totals.count, 2);
   assert.equal(summary.data.totals.average, 40);
+  const screening = await request(
+    `/assets/${id}/telemetry/anomalies?metric=temperature`,
+    { bearer }
+  );
+  assert.equal(screening.data.sampleCount, 2);
+  assert.equal(screening.data.baseline.method, 'insufficient');
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
