@@ -3435,6 +3435,15 @@
               "default": "newest"
             },
             "description": "Due ordering uses earliest first, undated last, then creation date and ID descending."
+          },
+          {
+            "in": "query",
+            "name": "maintenanceType",
+            "schema": {
+              "type": "string",
+              "enum": ["corrective", "preventive", "inspection"]
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -7098,6 +7107,187 @@
         ],
         "x-required-scope": "telemetry:read"
       }
+    },
+    "/api/v1/reliability": {
+      "get": {
+        "operationId": "get_reliability",
+        "summary": "Maintenance reliability indicators from work orders",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: until minus 90 days; range up to 366 days."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Limit to one owned asset."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReliabilityReport"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "work-orders:read"
+      }
     }
   },
   "components": {
@@ -7746,6 +7936,11 @@
                 "type": "null"
               }
             ]
+          },
+          "maintenanceType": {
+            "type": ["string", "null"],
+            "enum": ["corrective", "preventive", "inspection", null],
+            "description": "corrective orders linked to an asset count as failures; null is unclassified."
           }
         },
         "required": ["title"],
@@ -7797,6 +7992,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "maintenanceType": {
+            "type": ["string", "null"],
+            "enum": ["corrective", "preventive", "inspection", null],
+            "description": "corrective orders linked to an asset count as failures; null is unclassified."
           }
         },
         "required": ["version"],
@@ -7861,6 +8061,21 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "maintenanceType": {
+            "type": ["string", "null"],
+            "enum": ["corrective", "preventive", "inspection", null],
+            "description": "corrective orders linked to an asset count as failures; null is unclassified."
+          },
+          "startedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Set when the order moves to in_progress; cleared on reopen."
+          },
+          "completedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Set when the order is completed; cleared on reopen or cancellation."
           }
         },
         "required": [
@@ -7873,7 +8088,10 @@
           "version",
           "id",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "maintenanceType",
+          "startedAt",
+          "completedAt"
         ],
         "additionalProperties": false
       },
@@ -9060,6 +9278,173 @@
           "anomalyCount",
           "anomalies",
           "trend"
+        ],
+        "additionalProperties": false
+      },
+      "ReliabilityReport": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "corrective": {
+            "type": "object",
+            "properties": {
+              "failures": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Corrective asset work orders created in the window."
+              },
+              "repairsCompleted": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mttrHours": {
+                "type": ["number", "null"],
+                "description": "Mean startedAt-to-completedAt hours of corrective orders completed in the window."
+              },
+              "medianRepairHours": {
+                "type": ["number", "null"]
+              },
+              "mtbfHours": {
+                "type": ["number", "null"],
+                "description": "Observed asset hours divided by failures."
+              },
+              "availabilityPercent": {
+                "type": ["number", "null"],
+                "description": "MTBF / (MTBF + MTTR) x 100."
+              }
+            },
+            "required": [
+              "failures",
+              "repairsCompleted",
+              "mttrHours",
+              "medianRepairHours",
+              "mtbfHours",
+              "availabilityPercent"
+            ],
+            "additionalProperties": false
+          },
+          "preventive": {
+            "type": "object",
+            "properties": {
+              "completed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completedWithDeadline": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "onTime": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "compliancePercent": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": [
+              "completed",
+              "completedWithDeadline",
+              "onTime",
+              "compliancePercent"
+            ],
+            "additionalProperties": false
+          },
+          "plannedWorkPercent": {
+            "type": ["number", "null"],
+            "description": "Preventive share of completed preventive plus corrective orders."
+          },
+          "meanResponseHours": {
+            "type": ["number", "null"],
+            "description": "Mean createdAt-to-startedAt hours of orders started in the window."
+          },
+          "backlog": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "averageAgeHours": {
+                "type": ["number", "null"]
+              },
+              "oldestAgeHours": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": ["active", "averageAgeHours", "oldestAgeHours"],
+            "additionalProperties": false
+          },
+          "unclassifiedCompleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "assets": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "assetId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "observedHours": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "failures": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "mtbfHours": {
+                  "type": ["number", "null"]
+                },
+                "mttrHours": {
+                  "type": ["number", "null"]
+                },
+                "availabilityPercent": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": [
+                "assetId",
+                "name",
+                "observedHours",
+                "failures",
+                "mtbfHours",
+                "mttrHours",
+                "availabilityPercent"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "assetId",
+          "corrective",
+          "preventive",
+          "plannedWorkPercent",
+          "meanResponseHours",
+          "backlog",
+          "unclassifiedCompleted",
+          "assets"
         ],
         "additionalProperties": false
       }

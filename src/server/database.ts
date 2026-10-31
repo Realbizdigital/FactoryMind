@@ -43,6 +43,16 @@ CREATE INDEX alerts_owner_seen ON alerts(user_id, status, last_seen_at DESC, id 
 CREATE UNIQUE INDEX alerts_active_rule ON alerts(rule_id) WHERE status != 'resolved';
 `,
   },
+  {
+    version: 4,
+    sql: `
+ALTER TABLE work_orders ADD COLUMN maintenance_type TEXT CHECK(maintenance_type IS NULL OR maintenance_type IN ('corrective','preventive','inspection'));
+ALTER TABLE work_orders ADD COLUMN started_at TEXT;
+ALTER TABLE work_orders ADD COLUMN completed_at TEXT;
+CREATE INDEX work_orders_completed ON work_orders(user_id, completed_at);
+CREATE INDEX work_orders_asset_created ON work_orders(user_id, asset_id, created_at);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

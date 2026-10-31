@@ -11,6 +11,8 @@ import { AssetsSection } from './workspace/assets';
 
 import { AlertsSection } from './workspace/alerts';
 
+import { ReliabilitySection } from './workspace/reliability';
+
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
 import { readHistory } from '@/lib/analysis-history';
 import type { Alert, AlertRule, Asset, WorkOrder } from '@/server/operations';
@@ -230,6 +232,7 @@ export function ServerWorkspace() {
             busy={busy}
             perform={perform}
           />
+          <ReliabilitySection assets={assets} />
           <AlertsSection
             assets={assets}
             rules={rules}

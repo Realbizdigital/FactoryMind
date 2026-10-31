@@ -178,3 +178,26 @@ it('upgrades a version-two database with records to the alert schema', async () 
   expect((await (await fixture.request('/assets')).json()).data.total).toBe(1);
   expect(fixture.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
+
+it('upgrades version-three work orders without inventing lifecycle data', async () => {
+  const created = await fixture.request('/work-orders', {
+    method: 'POST',
+    body: { title: 'Legacy order' },
+  });
+  const order = (await created.json()).data;
+  fixture.db.exec(
+    'DROP INDEX work_orders_completed; DROP INDEX work_orders_asset_created; ALTER TABLE work_orders DROP COLUMN completed_at; ALTER TABLE work_orders DROP COLUMN started_at; ALTER TABLE work_orders DROP COLUMN maintenance_type; DELETE FROM schema_migrations WHERE version = 4;'
+  );
+  migrateDatabase(fixture.db);
+  const upgraded = (
+    await (await fixture.request('/work-orders/' + order.id)).json()
+  ).data;
+  expect(upgraded).toMatchObject({
+    title: 'Legacy order',
+    maintenanceType: null,
+    startedAt: null,
+    completedAt: null,
+    version: 1,
+  });
+  expect(fixture.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});

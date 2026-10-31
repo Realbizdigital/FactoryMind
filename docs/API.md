@@ -209,7 +209,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | telemetry:write    | Ingest telemetry                              |
 | reports:read       | List/get/export reports                       |
 | reports:write      | Create/import/edit/delete reports             |
-| work-orders:read   | List/get work orders                          |
+| work-orders:read   | List/get work orders; reliability indicators  |
 | work-orders:write  | Create/edit work orders                       |
 | planning:calculate | POST /planning/calculate                      |
 | summary:read       | GET /summary                                  |
@@ -280,3 +280,20 @@ GET `/assets/{id}/telemetry/anomalies` screens one metric's stored readings. It 
 - `trend` is an ordinary least-squares line of value against time with `slopePerHour`, `intercept` (at the first analyzed reading) and `rSquared`, or null with fewer than two distinct times. With `projectTo`, `projectedCrossingAt` estimates when the fitted line reaches that level if it is moving towards it within a year, otherwise null.
 
 Scores and projections describe stored numbers for screening and inspection planning. A straight-line extrapolation is not a remaining-useful-life model or a failure prediction.
+
+## Work-order lifecycle and reliability
+
+Work orders accept an optional `maintenanceType` of `corrective`, `preventive` or `inspection` (null means unclassified) on create and PATCH, and GET `/work-orders` filters by it. Alert-opened orders are corrective. Responses add `maintenanceType`, `startedAt` and `completedAt`. Moving to in_progress sets `startedAt`; completing sets `completedAt`; reopening clears both and cancelling clears `completedAt`. Orders completed before this version have no recorded times and do not affect repair-time figures.
+
+GET `/reliability` (work-orders:read) accepts ISO `since`/`until` (default the 90 days before now; up to 366 days, ending no more than five minutes ahead) and an optional owned `assetId`. It returns:
+
+- `corrective.failures`: corrective work orders linked to an asset and created in the window.
+- `corrective.mttrHours` and `medianRepairHours`: start-to-completion hours of corrective orders completed in the window (`repairsCompleted`).
+- `corrective.mtbfHours`: observed asset hours divided by failures. Observed hours run from the later of the window start and asset registration to the window end; retired assets without failures in the window are left out. `availabilityPercent` is MTBF / (MTBF + MTTR) x 100.
+- `preventive`: completed preventive orders, how many had a deadline and how many finished by it (`compliancePercent`).
+- `plannedWorkPercent`: preventive share of completed preventive and corrective orders. `unclassifiedCompleted` counts completed orders without a type, which are excluded.
+- `meanResponseHours`: creation-to-start hours of orders started in the window.
+- `backlog`: current open and in-progress orders and their age now, independent of the window.
+- `assets`: up to 50 assets with failures, most failures first, with per-asset observed hours, MTBF, MTTR and availability.
+
+Values are rounded to two decimals; empty inputs yield null rather than zero. These indicators assume continuous operation and the accuracy of recorded statuses. They are not measured machine runtime, OEE or a statutory availability figure.

@@ -345,7 +345,7 @@ describe('alert evaluation during ingestion', () => {
       for (let index = 0; index < 5000; index += 1)
         fixture.db
           .prepare(
-            "INSERT INTO work_orders VALUES (?, ?, NULL, 'Filler', '', 'low', 'open', NULL, 1, ?, ?)"
+            "INSERT INTO work_orders (id, user_id, title, description, priority, status, version, created_at, updated_at) VALUES (?, ?, 'Filler', '', 'low', 'open', 1, ?, ?)"
           )
           .run(randomUUID(), fixture.alice.id, stamp, stamp);
     });

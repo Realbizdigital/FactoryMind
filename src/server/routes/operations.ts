@@ -262,6 +262,24 @@ export const operationRoutes: Route[] = [
     },
   },
   {
+    pattern: 'reliability',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.reliabilityReport(
+              context.db,
+              context.user.id,
+              search(context, contract.reliabilityFiltersSchema),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
     pattern: 'planning/calculate',
     operations: {
       POST: {
