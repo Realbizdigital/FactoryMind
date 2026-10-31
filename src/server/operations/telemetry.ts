@@ -6,7 +6,7 @@ import { ApiError } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset } from './assets';
-import { evaluateAlertRules } from './alerts';
+import { evaluateAlertRules } from './alert-evaluation';
 export function ingestTelemetry(
   db: DatabaseSync,
   userId: string,
