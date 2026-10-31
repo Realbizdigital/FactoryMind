@@ -113,6 +113,35 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await expect(
     page.getByRole('button', { name: 'Complete', exact: true })
   ).toBeVisible();
+  await page.getByLabel('Planned task').fill('Grease browser motor');
+  await page
+    .getByLabel('Scheduled asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Repeat every (days)').fill('7');
+  await page.getByLabel('Open this many days early').fill('2');
+  const firstDue = new Date(
+    Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000
+  )
+    .toISOString()
+    .slice(0, 16);
+  await page.getByLabel('First due (your timezone)').fill(firstDue);
+  await page.getByRole('button', { name: 'Create schedule' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Maintenance schedule created.'
+  );
+  await page.getByRole('button', { name: 'Generate due work orders' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    '1 work order generated.'
+  );
+  // The schedule entry plus the work order it generated.
+  await expect(
+    page.getByText('Grease browser motor', { exact: true })
+  ).toHaveCount(2);
+  await page.getByRole('button', { name: 'Calculate reliability' }).click();
+  // The started inspection order and the generated preventive order.
+  await expect(page.getByText('Active backlog').locator('..')).toHaveText(
+    'Active backlog2'
+  );
   await page.goto('/dashboard/account');
   await page.getByLabel('Integration name').fill('Browser collector');
   await page
