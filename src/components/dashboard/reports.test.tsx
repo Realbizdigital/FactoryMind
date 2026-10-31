@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   cleanup,
   fireEvent,
@@ -77,4 +77,17 @@ it('rejects reversed date ranges', async () => {
   expect(
     screen.getByRole('button', { name: 'Export filtered CSV' })
   ).toBeDisabled();
+});
+it('explains when the browser blocks the CSV download', async () => {
+  seed();
+  const create = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  render(<Reports />);
+  await screen.findByText('Packing bench');
+  fireEvent.click(screen.getByRole('button', { name: 'Export filtered CSV' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'The report could not be downloaded in this browser.'
+  );
+  create.mockRestore();
 });
