@@ -537,6 +537,35 @@ test('usage-based plans open work from telemetry and coded failures reach the Pa
   await expect(page.getByRole('status')).toContainText(
     'Work started on Compressor short cycling.'
   );
+  // High-priority repairs must start within 2 hours and finish within a day.
+  await page.getByLabel('High response target (hours)').fill('2');
+  await page.getByLabel('High resolution target (hours)').fill('24');
+  await page.getByRole('button', { name: 'Save high targets' }).click();
+  await expect(page.getByRole('status')).toContainText('High targets saved.');
+  await page
+    .getByLabel('Work order title', { exact: true })
+    .fill('Hydraulic hose burst');
+  await page.getByLabel('Priority', { exact: true }).selectOption('high');
+  await page
+    .getByLabel('Maintenance type', { exact: true })
+    .selectOption('corrective');
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(page.getByRole('status')).toContainText('Work order created.');
+  await expect(page.getByText(/^Response on track - due/)).toBeVisible();
+  await expect(page.getByText(/^Resolution on track - due/)).toBeVisible();
+  await page.getByRole('button', { name: 'Calculate compliance' }).click();
+  await expect(
+    page.getByText(
+      'Response: nothing decided yet, 1 running. Resolution: nothing decided yet, 1 running.'
+    )
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('table', { name: 'Compliance by priority' })
+      .getByRole('row', { name: /^High/ })
+      .getByRole('cell')
+      .first()
+  ).toHaveText('1');
   const audit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

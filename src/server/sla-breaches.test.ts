@@ -299,7 +299,10 @@ describe('breach webhooks', () => {
     await data(alice()('/work-orders'));
     await data(alice()('/work-orders'));
     expect(await dispatchWebhooks(fixture.db, fixture.now())).toBe(2);
-    const bodies = sent.map((item) => JSON.parse(item.body));
+    // Both deliveries fall due together, so they may go out in either order.
+    const bodies = sent
+      .map((item) => JSON.parse(item.body))
+      .sort((a, b) => a.data.breach.dueAt.localeCompare(b.data.breach.dueAt));
     expect(bodies.map((body) => [body.event, body.data.breach])).toEqual([
       [
         'work_order.sla_breached',
