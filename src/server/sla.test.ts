@@ -399,6 +399,102 @@ describe('clocks on work orders', () => {
       response: { dueAt: order.sla.response!.dueAt, state: 'on_track' },
       resolution: { dueAt: order.sla.resolution!.dueAt },
     });
+    // Each change of type names both types and the clocks it stopped.
+    expect(events('work_order.reclassified')).toEqual([
+      {
+        maintenanceType: 'preventive',
+        previousMaintenanceType: null,
+        responseClockStopped: true,
+        resolutionClockStopped: true,
+      },
+      {
+        maintenanceType: 'corrective',
+        previousMaintenanceType: 'preventive',
+        responseClockStopped: false,
+        resolutionClockStopped: false,
+      },
+    ]);
+  });
+
+  it('records which clocks reclassifying stopped, keeping those already met', () => {
+    setTargets('high', 2, 24);
+    const order = open({ priority: 'high', maintenanceType: 'corrective' });
+    fixture.advance(HOUR);
+    patch(order, { status: 'in_progress' });
+    const planned = patch(order, { maintenanceType: 'inspection' });
+    expect(planned.sla).toMatchObject({
+      response: { state: 'met' },
+      resolution: null,
+    });
+    // Between reactive types, and between planned ones, no clock stops.
+    patch(order, { maintenanceType: 'preventive' });
+    const plain = open({ priority: 'high', title: 'Unclassified' });
+    patch(plain, { maintenanceType: 'corrective' });
+    expect(read(plain).sla.response!.dueAt).toBe(plain.sla.response!.dueAt);
+    expect(events('work_order.reclassified')).toEqual([
+      {
+        maintenanceType: 'inspection',
+        previousMaintenanceType: 'corrective',
+        responseClockStopped: false,
+        resolutionClockStopped: true,
+      },
+      {
+        maintenanceType: 'preventive',
+        previousMaintenanceType: 'inspection',
+        responseClockStopped: false,
+        resolutionClockStopped: false,
+      },
+      {
+        maintenanceType: 'corrective',
+        previousMaintenanceType: null,
+        responseClockStopped: false,
+        resolutionClockStopped: false,
+      },
+    ]);
+    // An edit that keeps the type records no reclassification.
+    patch(plain, { title: 'Renamed', maintenanceType: 'corrective' });
+    expect(events('work_order.reclassified')).toHaveLength(3);
+  });
+
+  it('refuses to make work planned once it has missed a target, cancelled or not', () => {
+    setTargets('high', 2, 24);
+    const late = open({ priority: 'high', title: 'Late' });
+    fixture.advance(3 * HOUR);
+    for (const maintenanceType of ['preventive', 'inspection'])
+      expect(code(() => patch(late, { maintenanceType }))).toBe('SLA_BREACHED');
+    // Started late: the response clock stopped, but as a breach.
+    const started = open({ priority: 'high', title: 'Started late' });
+    fixture.advance(3 * HOUR);
+    patch(started, { status: 'in_progress' });
+    expect(code(() => patch(started, { maintenanceType: 'preventive' }))).toBe(
+      'SLA_BREACHED'
+    );
+    // Cancelling after the breach does not open a way round it.
+    patch(late, { status: 'cancelled' });
+    expect(code(() => patch(late, { maintenanceType: 'preventive' }))).toBe(
+      'SLA_BREACHED'
+    );
+    expect(read(late)).toMatchObject({
+      maintenanceType: null,
+      sla: {
+        response: { state: 'breached' },
+        resolution: { dueAt: late.sla.resolution!.dueAt },
+      },
+    });
+    // It stays reactive work and can still be classified as such.
+    expect(
+      patch(late, { maintenanceType: 'corrective' }).sla.response
+    ).toMatchObject({
+      state: 'breached',
+    });
+    expect(events('work_order.reclassified')).toEqual([
+      {
+        maintenanceType: 'corrective',
+        previousMaintenanceType: null,
+        responseClockStopped: false,
+        resolutionClockStopped: false,
+      },
+    ]);
   });
 
   it('applies changed targets to work opened afterwards', () => {
@@ -671,6 +767,69 @@ describe('service-level targets API', () => {
       409,
       'VERSION_CONFLICT'
     );
+  });
+
+  it('names the member who reclassified running work and refuses it after a breach', async () => {
+    await data(
+      set(owner(), 'critical', {
+        responseHours: 1,
+        resolutionHours: 4,
+        version: 0,
+      })
+    );
+    await invite('technician');
+    const first = await data(
+      bob()('/work-orders', { title: 'Guard rattling', priority: 'critical' })
+    );
+    const planned = await data(
+      bob()(
+        '/work-orders/' + first.id,
+        { maintenanceType: 'inspection', version: first.version },
+        'PATCH'
+      )
+    );
+    expect(planned.sla).toEqual({ response: null, resolution: null });
+    expect(
+      fixture.db
+        .prepare(
+          "SELECT resource_id, metadata_json, actor_id FROM audit_events WHERE user_id = ? AND event = 'work_order.reclassified'"
+        )
+        .all(alice())
+        .map((row) => ({
+          ...row,
+          metadata_json: JSON.parse(String(row.metadata_json)),
+        }))
+    ).toEqual([
+      {
+        resource_id: first.id,
+        metadata_json: {
+          maintenanceType: 'inspection',
+          previousMaintenanceType: null,
+          responseClockStopped: true,
+          resolutionClockStopped: true,
+        },
+        actor_id: fixture.bob.id,
+      },
+    ]);
+    const second = await data(
+      bob()('/work-orders', { title: 'Belt slipping', priority: 'critical' })
+    );
+    fixture.advance(HOUR + 1);
+    await refused(
+      bob()(
+        '/work-orders/' + second.id,
+        { maintenanceType: 'preventive', version: second.version },
+        'PATCH'
+      ),
+      409,
+      'SLA_BREACHED'
+    );
+    expect(
+      (await data(owner()('/work-orders/' + second.id))).sla
+    ).toMatchObject({
+      response: { state: 'breached' },
+      resolution: { state: 'on_track' },
+    });
   });
 
   it('starts the clocks of orders opened through the API and accepted requests', async () => {

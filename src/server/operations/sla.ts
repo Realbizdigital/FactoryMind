@@ -157,6 +157,33 @@ export function patchSlaTarget(
   });
 }
 
+/** Corrective and unclassified work runs clocks; preventive and inspection work does not. */
+export function runsClocks(maintenanceType: string | null) {
+  return maintenanceType === null || !PLANNED_TYPES.includes(maintenanceType);
+}
+
+/**
+ * Refuse turning reactive work into planned work once it has missed a target. Planned work
+ * runs no clocks, so the change would stop the remaining one on work already known to be
+ * late and file it among the work that was never measured.
+ */
+export function assertReclassifiable(
+  sla: WorkOrderSla,
+  from: string | null,
+  to: string | null
+) {
+  if (
+    runsClocks(from) &&
+    !runsClocks(to) &&
+    (sla.response?.state === 'breached' || sla.resolution?.state === 'breached')
+  )
+    throw new ApiError(
+      409,
+      'SLA_BREACHED',
+      'This work already missed a service-level target, so it stays reactive work.'
+    );
+}
+
 /**
  * When the clocks of an order opened at `openedAt` fall due under the workspace's current
  * targets for its priority. Planned work runs no clocks.
@@ -166,7 +193,7 @@ export function slaDueTimes(
   userId: string,
   order: { priority: string; maintenanceType: string | null; openedAt: string }
 ) {
-  if (order.maintenanceType && PLANNED_TYPES.includes(order.maintenanceType))
+  if (!runsClocks(order.maintenanceType))
     return { response: null, resolution: null };
   const row = db
     .prepare(

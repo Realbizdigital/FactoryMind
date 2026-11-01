@@ -20,11 +20,13 @@ import {
   nextCraftId,
 } from './technicians';
 import {
+  assertReclassifiable,
   clocksAfterChange,
   recordSlaBreaches,
   slaDueTimes,
   slaFromRow,
   storedClocks,
+  type StoredClocks,
   type WorkOrderSla,
 } from './sla';
 export type WorkOrder = {
@@ -383,6 +385,38 @@ export function auditScheduledWeek(
     );
 }
 
+/**
+ * Record a change of maintenance type, after the change it belongs to, with the clocks it
+ * stopped: a running clock that no longer has a due time.
+ */
+function auditReclassification(
+  db: DatabaseSync,
+  userId: string,
+  id: string,
+  type: { from: string | null; to: string | null },
+  clocks: { before: StoredClocks; after: StoredClocks },
+  now: number
+) {
+  if (type.from === type.to) return;
+  audit(
+    db,
+    userId,
+    'work_order.reclassified',
+    id,
+    {
+      maintenanceType: type.to,
+      previousMaintenanceType: type.from,
+      responseClockStopped:
+        clocks.before.responseDueAt !== null &&
+        clocks.after.responseDueAt === null,
+      resolutionClockStopped:
+        clocks.before.resolutionDueAt !== null &&
+        clocks.after.resolutionDueAt === null,
+    },
+    now
+  );
+}
+
 /** Validate, insert and audit a new work order inside the caller's transaction. */
 export function openOrder(
   db: DatabaseSync,
@@ -529,10 +563,12 @@ export function patchOrder(
       input.maintenanceType === undefined
         ? old.maintenanceType
         : input.maintenanceType;
+    assertReclassifiable(old.sla, old.maintenanceType, maintenanceType);
+    const before = storedClocks(stored);
     const clocks = clocksAfterChange(
       db,
       userId,
-      storedClocks(stored),
+      before,
       {
         openedAt: old.createdAt,
         priority,
@@ -581,6 +617,14 @@ export function patchOrder(
     );
     auditAssignment(db, userId, id, assigneeId, old.assigneeId, now);
     auditScheduledWeek(db, userId, id, scheduledWeek, old.scheduledWeek, now);
+    auditReclassification(
+      db,
+      userId,
+      id,
+      { from: old.maintenanceType, to: maintenanceType },
+      { before, after: clocks },
+      now
+    );
     if (input.status === 'completed' && old.status !== 'completed')
       audit(db, userId, 'work_order.completed', id, {}, now);
     // A higher priority or a reopened order can leave a clock already past its due time.
