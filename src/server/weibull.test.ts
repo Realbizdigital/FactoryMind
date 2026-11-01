@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyzeLife, optimalReplacement } from '@/lib/weibull';
 import { backendFixture } from '@/test/backend-fixtures';
 import type { WeibullReport, WorkOrder } from './operations';
-import { WEIBULL_ORDER_LIMIT, WEIBULL_PLOT_POINTS } from './operations';
+import { WEIBULL_PLOT_POINTS } from './operations';
+import { LIFE_ORDER_LIMIT } from './operations/service-lives';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
 const HOUR = 3600000;
@@ -466,19 +467,19 @@ describe('Weibull life analysis', () => {
       "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, maintenance_type, started_at, completed_at, version, created_at, updated_at) VALUES (?, ?, ?, 'Seeded', '', 'medium', 'completed', 'corrective', ?, ?, 1, ?, ?)"
     );
     fixture.db.exec('BEGIN');
-    for (let index = 1; index <= WEIBULL_ORDER_LIMIT + 1; index += 1) {
+    for (let index = 1; index <= LIFE_ORDER_LIMIT + 1; index += 1) {
       const at = iso(start + index * HOUR + (index % 7) * 60000);
       insert.run(randomUUID(), fixture.alice.id, id, at, at, at, at);
     }
     fixture.db.exec('COMMIT');
     const report = await weibull(`assetId=${id}`);
     expect(report.data).toMatchObject({
-      ordersRead: WEIBULL_ORDER_LIMIT,
+      ordersRead: LIFE_ORDER_LIMIT,
       truncated: true,
     });
     // The oldest order is left out, so lives are traced from the oldest one read.
     expect(report.window.since).toBe(iso(start + 2 * HOUR + 2 * 60000));
-    expect(report.data.failures).toBe(WEIBULL_ORDER_LIMIT - 1);
+    expect(report.data.failures).toBe(LIFE_ORDER_LIMIT - 1);
     expect(report.plot.points).toHaveLength(WEIBULL_PLOT_POINTS);
     expect(report.plot.truncated).toBe(true);
     const hours = report.plot.points.map((point) => point.hours);
