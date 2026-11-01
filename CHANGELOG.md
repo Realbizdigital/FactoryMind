@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Line planner: when a zero-yield station starves every upstream station of good output, the zero-yield station is now named as the bottleneck. Stations that share a name, and anomaly rows with equal timestamps and values, no longer collide as React keys.
 - Reliability no longer counts cancelled corrective orders as failures and computes repair times from the same asset-linked orders as the failure count. The work-order form now defaults to Unclassified, so only orders deliberately marked corrective affect MTBF and availability.
 - Resolve a rule's active alert when its metric, operator or threshold changes, instead of merging later readings into an alert that describes the old condition. Rule deletion and condition changes record the reason on the alert.resolved audit event.
 - Fix alert recovery tracking: a late breach recorded before a newer recovery no longer clears `clearedAt`, the earliest recovery after the latest breach is kept, and an acknowledged alert that recovers and then breaches again returns to open. Alert evaluation prepares its statements once per ingestion instead of once per rule and sample.

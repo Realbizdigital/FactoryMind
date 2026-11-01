@@ -239,8 +239,8 @@ export function LineBalance() {
                   </tr>
                 </thead>
                 <tbody>
-                  {result.stations.map((station) => (
-                    <tr key={station.name} className="border-b">
+                  {result.stations.map((station, index) => (
+                    <tr key={index} className="border-b">
                       <th scope="row" className="p-3 font-medium">
                         {station.name}
                         {station.isBottleneck ? ' (bottleneck)' : ''}
