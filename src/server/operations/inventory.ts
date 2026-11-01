@@ -66,25 +66,30 @@ const PLACED = "o.status IN ('ordered','partially_received')";
  */
 const SELECT_PART = `SELECT parts.*, (SELECT coalesce(sum(l.quantity - l.received_quantity), 0) FROM purchase_orders o CROSS JOIN purchase_order_lines l ON l.user_id = o.user_id AND l.purchase_order_id = o.id WHERE o.user_id = parts.user_id AND ${PLACED} AND l.part_id = parts.id) AS on_order FROM parts`;
 
-function part(row: Record<string, unknown>): Part {
-  const onHand = Number(row.on_hand);
-  const onOrder = clean(Number(row.on_order));
-  const reorderPoint = Number(row.reorder_point);
-  const reorderQuantity = Number(row.reorder_quantity);
-  const active = Number(row.active) === 1;
-  const below = active && reorderPoint > 0 && onHand <= reorderPoint;
-  // Reorder on the inventory position (stock plus what is on order), and order enough to
-  // lift it above the reorder point: whole reorder quantities when one is set, otherwise
-  // the gap plus one unit. Ordering exactly the gap would land on the reorder point and
-  // flag the part again the moment the delivery arrives.
-  const position = onHand + onOrder;
-  const reorderNeeded = active && reorderPoint > 0 && position <= reorderPoint;
+/**
+ * The reorder rule. An active part with a reorder point above zero needs ordering when its
+ * inventory position, stock plus what is on order, is at or below the reorder point. The
+ * suggestion lifts the position above it: whole reorder quantities when one is set,
+ * otherwise the gap plus one unit. Ordering exactly the gap would land on the reorder
+ * point and flag the part again the moment the delivery arrives.
+ */
+export function reorderState(part: {
+  active: boolean;
+  onHand: number;
+  onOrder: number;
+  reorderPoint: number;
+  reorderQuantity: number;
+}) {
+  const { reorderPoint, reorderQuantity } = part;
+  const position = part.onHand + part.onOrder;
+  const reorderNeeded =
+    part.active && reorderPoint > 0 && position <= reorderPoint;
   const gap = reorderPoint - position;
   // EPSILON keeps a gap of whole decimal multiples (1.2 / 0.4 = 2.9999999999999996) from
   // rounding down to one multiple too few, which would land on the reorder point again.
   // The cap keeps the suggestion orderable, and finite for reorder quantities stored
   // before the 0.001 minimum.
-  const suggested = !reorderNeeded
+  const suggestedOrderQuantity = !reorderNeeded
     ? 0
     : Math.min(
         ORDER_QUANTITY_LIMIT,
@@ -92,6 +97,15 @@ function part(row: Record<string, unknown>): Part {
           ? reorderQuantity * (Math.floor(gap / reorderQuantity + EPSILON) + 1)
           : gap + 1
       );
+  return { reorderNeeded, suggestedOrderQuantity };
+}
+
+function part(row: Record<string, unknown>): Part {
+  const onHand = Number(row.on_hand);
+  const onOrder = clean(Number(row.on_order));
+  const reorderPoint = Number(row.reorder_point);
+  const reorderQuantity = Number(row.reorder_quantity);
+  const active = Number(row.active) === 1;
   return {
     id: String(row.id),
     sku: String(row.sku),
@@ -104,9 +118,14 @@ function part(row: Record<string, unknown>): Part {
     location: String(row.location),
     active,
     onOrder,
-    belowReorderPoint: below,
-    reorderNeeded,
-    suggestedOrderQuantity: suggested,
+    belowReorderPoint: active && reorderPoint > 0 && onHand <= reorderPoint,
+    ...reorderState({
+      active,
+      onHand,
+      onOrder,
+      reorderPoint,
+      reorderQuantity,
+    }),
     stockValue: money(onHand * Number(row.unit_cost)),
     version: Number(row.version),
     createdAt: String(row.created_at),
@@ -539,12 +558,15 @@ export function listPartTransactions(
 }
 
 /**
- * Active parts that need ordering, by name; at most the account's part limit. What is on
- * order only adds to stock, so they are all at or below the reorder point on the shelf.
- * The open quantities are totalled once from the placed orders' lines (at most the
- * open-order limit times 200) rather than per part.
+ * Parts from rows of the parts table, with their open quantities on placed orders
+ * totalled once from those orders' lines (at most the open-order limit times 200)
+ * rather than per part.
  */
-export function partsToReorder(db: DatabaseSync, userId: string) {
+function withOpenQuantities(
+  db: DatabaseSync,
+  userId: string,
+  rows: Record<string, unknown>[]
+) {
   const onOrder = new Map(
     db
       .prepare(
@@ -553,13 +575,38 @@ export function partsToReorder(db: DatabaseSync, userId: string) {
       .all(userId)
       .map((row) => [String(row.part_id), Number(row.quantity)])
   );
-  return db
-    .prepare(
-      'SELECT * FROM parts WHERE user_id = ? AND active = 1 AND reorder_point > 0 AND on_hand <= reorder_point ORDER BY name COLLATE NOCASE, sku, id'
-    )
-    .all(userId)
-    .map((row) => part({ ...row, on_order: onOrder.get(String(row.id)) ?? 0 }))
-    .filter((item) => item.reorderNeeded);
+  return rows.map((row) =>
+    part({ ...row, on_order: onOrder.get(String(row.id)) ?? 0 })
+  );
+}
+
+/**
+ * Active parts that need ordering, by name; at most the account's part limit. What is on
+ * order only adds to stock, so they are all at or below the reorder point on the shelf.
+ */
+export function partsToReorder(db: DatabaseSync, userId: string) {
+  return withOpenQuantities(
+    db,
+    userId,
+    db
+      .prepare(
+        'SELECT * FROM parts WHERE user_id = ? AND active = 1 AND reorder_point > 0 AND on_hand <= reorder_point ORDER BY name COLLATE NOCASE, sku, id'
+      )
+      .all(userId)
+  ).filter((item) => item.reorderNeeded);
+}
+
+/** Every active part, by SKU, with what is on order; at most the account's part limit. */
+export function activeParts(db: DatabaseSync, userId: string) {
+  return withOpenQuantities(
+    db,
+    userId,
+    db
+      .prepare(
+        'SELECT * FROM parts WHERE user_id = ? AND active = 1 ORDER BY sku, id'
+      )
+      .all(userId)
+  );
 }
 
 export function inventorySummary(db: DatabaseSync, userId: string) {
