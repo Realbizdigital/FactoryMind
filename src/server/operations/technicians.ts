@@ -251,6 +251,18 @@ export function listTechnicians(
   };
 }
 
+/** The technician record of a workspace member (or of the owner), if they have one. */
+export function memberTechnician(
+  db: DatabaseSync,
+  userId: string,
+  memberId: string
+) {
+  const row = db
+    .prepare(SELECT_TECHNICIAN + ' WHERE t.user_id = ? AND t.member_id = ?')
+    .get(userId, memberId);
+  return row ? technician(row) : null;
+}
+
 /** Every technician of the account, oldest first; bounded by the technician limit. */
 export function allTechnicians(db: DatabaseSync, userId: string) {
   return db

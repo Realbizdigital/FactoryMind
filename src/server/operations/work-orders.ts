@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import {
   orderPatchSchema,
   orderFiltersSchema,
+  paginationSchema,
   type OrderInput,
 } from '../contracts';
 import { ApiError, notFound } from '../errors';
@@ -11,7 +12,12 @@ import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset, SUBTREE_IDS } from './assets';
 import { assertFailureCodes } from './failures';
-import { activeTechnician, assertHoldsCraft, craftId } from './technicians';
+import {
+  activeTechnician,
+  assertHoldsCraft,
+  craftId,
+  memberTechnician,
+} from './technicians';
 export type WorkOrder = {
   id: string;
   assetId: string | null;
@@ -163,6 +169,41 @@ export function listOrders(
     ),
     limit: filters.limit,
     offset: filters.offset,
+  };
+}
+const PRIORITY_RANK =
+  "CASE w.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END";
+/**
+ * The open and in-progress orders assigned to the signed-in person's technician record in
+ * this workspace, most urgent first: by priority, then due date (undated last), then age.
+ * Work stays listed while their record is inactive, since nobody else has taken it yet.
+ */
+export function myWork(
+  db: DatabaseSync,
+  userId: string,
+  memberId: string,
+  page: z.infer<typeof paginationSchema>
+) {
+  const technician = memberTechnician(db, userId, memberId);
+  const empty = { items: [], total: 0, limit: page.limit, offset: page.offset };
+  if (!technician) return { technician, ...empty };
+  const clause =
+    "w.user_id = ? AND w.assignee_id = ? AND w.status IN ('open','in_progress')";
+  return {
+    technician,
+    items: db
+      .prepare(
+        `SELECT ${ORDER_COLUMNS} FROM work_orders w WHERE ${clause} ORDER BY ${PRIORITY_RANK}, w.due_at IS NULL, w.due_at, w.created_at, w.id LIMIT ? OFFSET ?`
+      )
+      .all(userId, technician.id, page.limit, page.offset)
+      .map(order),
+    total: Number(
+      db
+        .prepare(`SELECT count(*) AS total FROM work_orders w WHERE ${clause}`)
+        .get(userId, technician.id)!.total
+    ),
+    limit: page.limit,
+    offset: page.offset,
   };
 }
 export const WORK_ORDER_LIMIT = 5000;

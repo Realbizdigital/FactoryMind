@@ -83,6 +83,7 @@ All paths below have the `/api/v1` prefix.
 | PATCH            | /crafts/{id}                                             | Owner                   | version, name, active                                       |
 | GET/POST         | /technicians                                             | Owner                   | Pagination, active, craft / memberId or name, crafts, hours |
 | GET/PATCH        | /technicians/{id}                                        | Owner                   | UUID / version, name, crafts, weeklyHours, active           |
+| GET              | /my-work                                                 | Owner                   | limit, offset; the caller's open assigned work              |
 | GET/POST         | /maintenance-schedules                                   | Session                 | limit, offset, assetId, active / schedule fields            |
 | POST             | /maintenance-schedules/run                               | Session                 | No body; opens due work orders                              |
 | GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner                   | UUID / version and changed fields / version                 |
@@ -273,7 +274,9 @@ Work orders carry `assigneeId` (a technician), `craft` (the craft the work needs
 - The craft must be active (400 UNKNOWN_CRAFT) unless the order already names it.
 - The assignee can change only while the order is open or in progress, judged on the status the request leaves: 409 ORDER_CLOSED asks you to reopen completed or cancelled work first, so the record of who did finished work stays put. Craft and estimate can still be corrected.
 
-Assigning is audited as `work_order.assigned` (with `assigneeId` and `previousAssigneeId`) and announced to `work_order.assigned` webhooks with the order; clearing the assignee is audited as `work_order.unassigned`. An order created with an assignee records `work_order.created` and then `work_order.assigned`. GET `/work-orders` filters by `assigneeId` and by `craft` name. Each technician reports `openOrders`, the open and in-progress orders assigned to them, and `openEstimatedHours`, the hours estimated for those orders.
+Assigning is audited as `work_order.assigned` (with `assigneeId` and `previousAssigneeId`) and announced to `work_order.assigned` webhooks with the order; clearing the assignee is audited as `work_order.unassigned`. An order created with an assignee records `work_order.created` and then `work_order.assigned`. GET `/work-orders` filters by `assigneeId` and by `craft` name.
+
+GET `/my-work` (work-orders:read) is the caller's own queue: the open and in-progress orders assigned to the technician record linked to the signed-in member in the active workspace, most urgent first by priority (critical first), then due date with undated orders last, then age, paginated with `limit` and `offset`. The response is a page of work orders plus `technician`, the caller's record, or null with no items when they have none. Every role may read it, viewers included. An API token acts as its owner, so it returns the owner's own work. Orders stay listed while the record is inactive, since nobody has taken the work over yet. Each technician reports `openOrders`, the open and in-progress orders assigned to them, and `openEstimatedHours`, the hours estimated for those orders.
 
 ## Capacity planning
 

@@ -1,11 +1,13 @@
 import * as contract from '../contracts';
 import { json } from '../http';
 import * as technicians from '../operations/technicians';
+import { myWork } from '../operations/work-orders';
 import { body, search, type Route } from '../routing';
 
 /**
  * Crafts and technicians are read like work orders. Changing them is workspace
  * configuration, held by planners and above under assets:write like the failure catalogue.
+ * My work is the signed-in person's own queue; an API token acts as its owner.
  */
 export const technicianRoutes: Route[] = [
   {
@@ -45,6 +47,24 @@ export const technicianRoutes: Route[] = [
               contract.idSchema.parse(context.params.id),
               await body(context, contract.craftPatchSchema, 2000),
               context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'my-work',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            myWork(
+              context.db,
+              context.user.id,
+              context.actor.id,
+              search(context, contract.paginationSchema)
             ),
             context.requestId
           ),

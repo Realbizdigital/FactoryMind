@@ -3825,8 +3825,8 @@
           }
         ],
         "x-required-scope": "work-orders:write",
-        "x-workspace-roles": ["admin", "planner", "technician"],
-        "description": "With assigneeId the order is audited as work_order.assigned and announced to work_order.assigned webhooks. 404 for a technician outside the workspace; 409 TECHNICIAN_INACTIVE for an inactive one and CRAFT_MISMATCH when the assignee does not hold the craft; 400 UNKNOWN_CRAFT for a craft that is not active."
+        "description": "With assigneeId the order is audited as work_order.assigned and announced to work_order.assigned webhooks. 404 for a technician outside the workspace; 409 TECHNICIAN_INACTIVE for an inactive one and CRAFT_MISMATCH when the assignee does not hold the craft; 400 UNKNOWN_CRAFT for a craft that is not active.",
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/work-orders/{id}": {
@@ -4165,8 +4165,8 @@
           }
         ],
         "x-required-scope": "work-orders:write",
-        "x-workspace-roles": ["admin", "planner", "technician"],
-        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH)."
+        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH).",
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/planning/calculate": {
@@ -22587,6 +22587,181 @@
         },
         "x-workspace-roles": ["admin", "planner"]
       }
+    },
+    "/api/v1/my-work": {
+      "get": {
+        "operationId": "get_my_work",
+        "summary": "The caller's open assigned work orders, most urgent first",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MyWork"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Open and in-progress orders assigned to the technician record linked to the signed-in member (an API token acts as its owner), sorted by priority (critical first), then due date with undated orders last, then age. Orders stay listed while the record is inactive.",
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
     }
   },
   "components": {
@@ -29771,6 +29946,45 @@
           }
         },
         "required": ["items", "total", "limit", "offset"],
+        "additionalProperties": false
+      },
+      "MyWork": {
+        "type": "object",
+        "properties": {
+          "technician": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Technician"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caller's technician record in the workspace; null when they have none, and then items is empty."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkOrder"
+            }
+          },
+          "total": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000.0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": ["technician", "items", "total", "limit", "offset"],
         "additionalProperties": false
       }
     }
