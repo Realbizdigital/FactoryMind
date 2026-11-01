@@ -482,3 +482,229 @@ it('keeps the first start and completion of work recorded before migration 22', 
   ]);
   db.close();
 });
+
+describe('service-level targets API', () => {
+  const PASSWORD = 'Test-only-password-2026';
+  async function data(response: Response | Promise<Response>) {
+    const value = await response;
+    expect(value.status, await value.clone().text()).toBeLessThan(300);
+    return (await value.json()).data;
+  }
+  async function refused(
+    response: Response | Promise<Response>,
+    status: number,
+    errorCode?: string
+  ) {
+    const value = await response;
+    expect(value.status, await value.clone().text()).toBe(status);
+    if (errorCode) expect((await value.json()).error.code).toBe(errorCode);
+  }
+  const as =
+    (cookie: string) =>
+    (
+      path: string,
+      body?: unknown,
+      method = body === undefined ? 'GET' : 'POST'
+    ) =>
+      fixture.request(path, {
+        method,
+        cookie,
+        ...(body === undefined ? {} : { body }),
+      });
+  const owner = () => as(fixture.alice.cookie);
+  const bob = () => as(fixture.bob.cookie);
+  async function token(scopes: string[]) {
+    const minted = await data(
+      owner()('/auth/tokens', {
+        name: scopes.join(' '),
+        password: PASSWORD,
+        scopes,
+        expiresInDays: 1,
+      })
+    );
+    return (path: string, body?: unknown, method = 'GET') =>
+      fixture.request(path, {
+        cookie: '',
+        origin: '',
+        method,
+        ...(body === undefined ? {} : { body }),
+        headers: { Authorization: 'Bearer ' + minted.secret },
+      });
+  }
+  /** Alice invites Bob with `role`; Bob joins and switches to her workspace. */
+  async function invite(role: string) {
+    const invitation = await data(
+      owner()('/account/team/invitations', { role, expiresInDays: 3 })
+    );
+    await data(bob()('/account/memberships/accept', { code: invitation.code }));
+    await data(
+      bob()('/account/memberships/active', { workspaceId: fixture.alice.id })
+    );
+  }
+  const set = (
+    call: ReturnType<typeof as>,
+    priority: string,
+    body: Record<string, unknown>
+  ) => call('/sla/targets/' + priority, body, 'PATCH');
+
+  it('lets planners set targets that every role reads, recorded under their name', async () => {
+    await invite('planner');
+    const saved = await data(
+      set(bob(), 'critical', {
+        responseHours: 0.5,
+        resolutionHours: 4,
+        version: 0,
+      })
+    );
+    expect(saved).toMatchObject({
+      priority: 'critical',
+      responseHours: 0.5,
+      resolutionHours: 4,
+      version: 1,
+    });
+    expect((await data(owner()('/sla/targets'))).items[0]).toEqual(saved);
+    expect(
+      fixture.db
+        .prepare(
+          "SELECT actor_id FROM audit_events WHERE user_id = ? AND event = 'sla_target.updated'"
+        )
+        .get(alice())!.actor_id
+    ).toBe(fixture.bob.id);
+    for (const role of ['technician', 'viewer']) {
+      await data(
+        owner()('/account/team/members/' + fixture.bob.id, { role }, 'PATCH')
+      );
+      expect((await data(bob()('/sla/targets'))).items[0].version).toBe(1);
+      await refused(
+        set(bob(), 'critical', { responseHours: 1, version: 1 }),
+        403,
+        'ROLE_FORBIDDEN'
+      );
+    }
+  });
+
+  it('reads with work-orders:read and changes with assets:write tokens', async () => {
+    const reader = await token(['work-orders:read']);
+    const writer = await token(['assets:write']);
+    expect(
+      (
+        await data(
+          writer(
+            '/sla/targets/high',
+            { resolutionHours: 24, version: 0 },
+            'PATCH'
+          )
+        )
+      ).version
+    ).toBe(1);
+    expect((await data(reader('/sla/targets'))).items[1]).toMatchObject({
+      priority: 'high',
+      responseHours: null,
+      resolutionHours: 24,
+    });
+    await refused(
+      reader('/sla/targets/high', { resolutionHours: 8, version: 1 }, 'PATCH'),
+      403,
+      'INSUFFICIENT_SCOPE'
+    );
+    await refused(writer('/sla/targets'), 403, 'INSUFFICIENT_SCOPE');
+  });
+
+  it('validates the priority, the body and the pair of targets', async () => {
+    for (const priority of ['urgent', 'CRITICAL'])
+      await refused(
+        set(owner(), priority, { responseHours: 1, version: 0 }),
+        400,
+        'VALIDATION_ERROR'
+      );
+    for (const body of [
+      {},
+      { version: 0 },
+      { responseHours: 0, version: 0 },
+      { responseHours: '2', version: 0 },
+      { resolutionHours: 9000, version: 0 },
+      { responseHours: 1 },
+      { responseHours: 1, version: 0, active: true },
+    ])
+      await refused(set(owner(), 'low', body), 400, 'VALIDATION_ERROR');
+    await refused(
+      set(owner(), 'low', {
+        responseHours: 48,
+        resolutionHours: 24,
+        version: 0,
+      }),
+      400,
+      'INVALID_SLA_TARGET'
+    );
+    await refused(
+      owner()('/sla/targets', { responseHours: 1, version: 0 }, 'PATCH'),
+      405
+    );
+  });
+
+  it('keeps targets to their workspace and refuses stale versions', async () => {
+    await data(
+      set(owner(), 'medium', {
+        responseHours: 8,
+        resolutionHours: 48,
+        version: 0,
+      })
+    );
+    expect((await data(bob()('/sla/targets'))).items[2]).toMatchObject({
+      priority: 'medium',
+      responseHours: null,
+      version: 0,
+    });
+    // Bob's first save creates his own targets and leaves Alice's alone.
+    await data(set(bob(), 'medium', { responseHours: 1, version: 0 }));
+    expect((await data(owner()('/sla/targets'))).items[2]).toMatchObject({
+      responseHours: 8,
+      version: 1,
+    });
+    await refused(
+      set(owner(), 'medium', { responseHours: 4, version: 0 }),
+      409,
+      'VERSION_CONFLICT'
+    );
+    await refused(
+      set(owner(), 'medium', { responseHours: 4, version: 2 }),
+      409,
+      'VERSION_CONFLICT'
+    );
+  });
+
+  it('starts the clocks of orders opened through the API and accepted requests', async () => {
+    await data(
+      set(owner(), 'high', {
+        responseHours: 2,
+        resolutionHours: 24,
+        version: 0,
+      })
+    );
+    const order = await data(
+      owner()('/work-orders', { title: 'Seal failed', priority: 'high' })
+    );
+    expect(order.sla.response).toMatchObject({
+      targetHours: 2,
+      state: 'on_track',
+    });
+    const request = await data(
+      owner()('/work-requests', {
+        title: 'Smoke from motor',
+        urgency: 'urgent',
+      })
+    );
+    const accepted = await data(
+      owner()(`/work-requests/${request.id}/accept`, { version: 1 })
+    );
+    expect(accepted.workOrder).toMatchObject({
+      priority: 'high',
+      maintenanceType: 'corrective',
+      sla: { resolution: { targetHours: 24, state: 'on_track' } },
+    });
+    fixture.advance(3 * HOUR);
+    const [listed] = (await data(owner()('/work-orders?priority=high&limit=1')))
+      .items;
+    expect(listed.sla.response.state).toBe('breached');
+  });
+});

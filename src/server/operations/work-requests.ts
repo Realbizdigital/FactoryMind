@@ -408,7 +408,7 @@ export function acceptWorkRequest(
     );
     return {
       workRequest: getWorkRequest(db, userId, id),
-      workOrder: getOrder(db, userId, workOrderId),
+      workOrder: getOrder(db, userId, workOrderId, now),
     };
   });
 }

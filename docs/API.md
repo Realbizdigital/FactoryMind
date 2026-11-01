@@ -86,6 +86,8 @@ All paths below have the `/api/v1` prefix.
 | GET              | /my-work                                                 | Owner                   | limit, offset; the caller's open assigned work              |
 | GET              | /planning/capacity                                       | Owner                   | weeks (1-12); load by week, craft and technician            |
 | POST             | /planning/schedule/level                                 | Owner                   | weeks, apply, planId; proposes or writes scheduled weeks    |
+| GET              | /sla/targets                                             | Owner                   | Response and resolution targets by priority                 |
+| PATCH            | /sla/targets/{priority}                                  | Owner                   | version, responseHours, resolutionHours                     |
 | GET/POST         | /maintenance-schedules                                   | Session                 | limit, offset, assetId, active / schedule fields            |
 | POST             | /maintenance-schedules/run                               | Session                 | No body; opens due work orders                              |
 | GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner                   | UUID / version and changed fields / version                 |
@@ -302,6 +304,36 @@ POST `/planning/schedule/level` (work-orders:write: technicians and above, since
 
 To apply, send the same `weeks` with `apply: true` and the proposal's `planId`. The schedule is computed again inside one transaction and written only if it is still exactly the proposal: when any of those orders, or the hours they were planned against, changed since, the answer is 409 VERSION_CONFLICT and nothing is written. Each moved order gets a new version and an audit event, `work_order.scheduled` or `work_order.unscheduled` with `levelled: true`, and the run is audited as `work_schedule.levelled` (with `weeks`, `changed` and `unplaced`). Applying is limited to 30 runs an hour per workspace (429 RATE_LIMITED); proposals are not.
 
+## Service-level targets
+
+Each workspace can set, for each priority, a response target (hours from opening a work order to starting it) and a resolution target (hours from opening it to completing it). Hours are wall-clock hours: there is no business calendar. GET `/sla/targets` (work-orders:read, every role) lists the four priorities, most urgent first, each with `responseHours` and `resolutionHours` (null for no target), `version` and `updatedAt`; a priority that never had targets has `version: 0`. PATCH `/sla/targets/{priority}` (assets:write: planners, admins and the owner, like crafts) changes them with the `version` that was read: an omitted target is kept and `null` removes it. Targets are 0.25-8,760 hours, and the response target cannot be longer than the resolution target, the stored one included (400 INVALID_SLA_TARGET); a stale version answers 409 VERSION_CONFLICT. Changes are audited as `sla_target.updated` with the priority, both targets and the new version.
+
+Work orders report `sla`, a `response` and a `resolution` clock, each null when no target applies:
+
+```json
+{
+  "response": {
+    "targetHours": 2,
+    "dueAt": "2026-10-28T10:00:00.000Z",
+    "stoppedAt": "2026-10-28T09:12:00.000Z",
+    "state": "met",
+    "breachedAt": null
+  },
+  "resolution": {
+    "targetHours": 24,
+    "dueAt": "2026-10-29T08:00:00.000Z",
+    "stoppedAt": null,
+    "state": "at_risk",
+    "breachedAt": null
+  }
+}
+```
+
+- Clocks run on corrective and unclassified work orders from the moment they are opened, whatever opened them: POST `/work-orders`, an accepted work request or an alert rule. Preventive and inspection work is opened ahead of its due date on purpose, so it has no clocks; its `dueAt` is its deadline.
+- An order takes the targets of its priority when it is opened. Changing its `priority` or `maintenanceType` re-times the clocks still running, counted from when it was opened. A clock that stopped, breached or reached its due time keeps it, so lowering the priority never moves or hides a breach, and raising it never starts a clock on a milestone already reached. Changed targets apply to work opened afterwards; open work keeps the clocks it started with.
+- The response clock stops the first time the order goes `in_progress` and the resolution clock the first time it is `completed`, at `stoppedAt`. Reopening the order does not restart them. A cancelled order's clocks are not measured; reopening it resumes them from the time it was first opened.
+- `state` is `on_track`, `at_risk` (in the last quarter of the target), `breached` (the due time passed before the clock stopped; `breachedAt` is that due time), `met` (stopped by the due time) or `cancelled` (the order was cancelled before the target was met or breached). States are worked out when the order is read, at the server's time.
+
 ## Capacity planning
 
 POST /planning/calculate requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff. Ranges and formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner uses the same pure calculation locally without authentication.
@@ -327,7 +359,7 @@ POST /planning/calculate requires hours, machines, cycleSeconds, availability, p
 | 500    | INTERNAL_ERROR                                                                           | Retain requestId for operator diagnostics                            |
 | 503    | BACKEND_UNAVAILABLE                                                                      | Operator must fix configuration or storage                           |
 
-Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), crafts 2000, technicians 4000, telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
+Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), crafts 2000, technicians 4000, SLA targets 2000, telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
 
 Private API traffic also uses a 120/minute account cap. Login, registration and password changes have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
 
@@ -348,26 +380,26 @@ Session-only operations:
 
 Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array. Limits: 20 active tokens; five creation attempts per 15 minutes; 60 API requests per minute per token and 120 per minute per account. Current password proof is required for creation. Password replacement revokes every token. Browser logout does not. Full secrets are returned once; listings contain only metadata, a prefix and timestamps.
 
-| Scope              | Operations                                                               |
-| ------------------ | ------------------------------------------------------------------------ |
-| assets:read        | List/get owned assets                                                    |
-| assets:write       | Create/edit owned assets; failure codes, crafts and technicians          |
-| telemetry:read     | List telemetry, summaries and anomaly scans                              |
-| telemetry:write    | Ingest telemetry                                                         |
-| reports:read       | List/get/export reports                                                  |
-| reports:write      | Create/import/edit/delete reports                                        |
-| work-orders:read   | Work orders, requests, schedules, reliability, costs, crews and capacity |
-| work-orders:write  | Work orders, schedules, runs, levelling; labor; accept/decline requests  |
-| planning:calculate | POST /planning/calculate and /planning/line                              |
-| summary:read       | GET /summary                                                             |
-| audit:read         | GET /audit                                                               |
-| alerts:read        | List/get alert rules and alerts                                          |
-| alerts:write       | Create/edit/delete rules; change alert status                            |
-| production:read    | List/get production runs; OEE report                                     |
-| production:write   | Record/edit/delete production runs                                       |
-| inventory:read     | List/get parts and their stock ledger                                    |
-| inventory:write    | Parts, stock movements, issue/return to orders                           |
-| requests:write     | POST /work-requests (report a problem)                                   |
+| Scope              | Operations                                                                 |
+| ------------------ | -------------------------------------------------------------------------- |
+| assets:read        | List/get owned assets                                                      |
+| assets:write       | Create/edit owned assets; failure codes, crafts, technicians, SLA targets  |
+| telemetry:read     | List telemetry, summaries and anomaly scans                                |
+| telemetry:write    | Ingest telemetry                                                           |
+| reports:read       | List/get/export reports                                                    |
+| reports:write      | Create/import/edit/delete reports                                          |
+| work-orders:read   | Work orders, requests, schedules, reliability, costs, crews, capacity, SLA |
+| work-orders:write  | Work orders, schedules, runs, levelling; labor; accept/decline requests    |
+| planning:calculate | POST /planning/calculate and /planning/line                                |
+| summary:read       | GET /summary                                                               |
+| audit:read         | GET /audit                                                                 |
+| alerts:read        | List/get alert rules and alerts                                            |
+| alerts:write       | Create/edit/delete rules; change alert status                              |
+| production:read    | List/get production runs; OEE report                                       |
+| production:write   | Record/edit/delete production runs                                         |
+| inventory:read     | List/get parts and their stock ledger                                      |
+| inventory:write    | Parts, stock movements, issue/return to orders                             |
+| requests:write     | POST /work-requests (report a problem)                                     |
 
 Each operation's required scope is also published as `x-required-scope` in OpenAPI.
 
@@ -586,7 +618,7 @@ Every account owns a workspace: the assets, work orders, telemetry, reports and 
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | viewer     | Read assets, telemetry, reports, work orders, alerts, production, inventory and totals; calculate plans; report problems as work requests  |
 | technician | Viewer, plus record telemetry, update work orders and checklists, accept or decline work requests, book parts and labor, record production |
-| planner    | Technician, plus manage assets, crafts, technicians, alert rules and reports, and read the audit log                                       |
+| planner    | Technician, plus manage assets, crafts, technicians, SLA targets, alert rules and reports, and read the audit log                          |
 | admin      | Everything a token scope allows, plus invite and manage planners, technicians and viewers                                                  |
 | owner      | Everything, including admins, team settings, account export, webhooks and two-factor requirements                                          |
 
