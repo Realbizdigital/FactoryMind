@@ -11,6 +11,7 @@ import { transaction } from './database';
 import { ApiError, notFound } from './errors';
 import { consumeLimits } from './rate-limit';
 import { digest } from './security';
+import { retireMemberTechnician } from './operations/technicians';
 
 /**
  * Shared workspaces. Every account owns one workspace (its records, keyed by its user id)
@@ -478,6 +479,7 @@ export function removeMember(
       'DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?'
     ).run(ownerId, memberId);
     revokeInvitationsBy(db, ownerId, memberId, now);
+    retireMemberTechnician(db, ownerId, memberId, now);
     // A member who leaves returns to their own workspace at once. A removed member's
     // sessions keep the selection so their next request is refused and explained,
     // instead of silently writing to their own workspace.

@@ -195,6 +195,21 @@ ALTER TABLE work_orders ADD COLUMN work_request_id TEXT REFERENCES work_requests
 CREATE UNIQUE INDEX work_orders_request ON work_orders(work_request_id) WHERE work_request_id IS NOT NULL;
 `,
   },
+  {
+    version: 19,
+    sql: `
+CREATE TABLE crafts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL COLLATE NOCASE CHECK(length(name) BETWEEN 1 AND 60), active INTEGER NOT NULL CHECK(active IN (0,1)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, name)) STRICT;
+CREATE TABLE technicians (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), member_id TEXT REFERENCES users(id), name TEXT COLLATE NOCASE CHECK(name IS NULL OR length(name) BETWEEN 1 AND 80), weekly_hours REAL NOT NULL CHECK(weekly_hours >= 0 AND weekly_hours <= 168), active INTEGER NOT NULL CHECK(active IN (0,1)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK((member_id IS NULL) <> (name IS NULL))) STRICT;
+CREATE UNIQUE INDEX technicians_member ON technicians(user_id, member_id) WHERE member_id IS NOT NULL;
+CREATE UNIQUE INDEX technicians_contractor ON technicians(user_id, name) WHERE member_id IS NULL;
+CREATE TABLE technician_crafts (user_id TEXT NOT NULL REFERENCES users(id), technician_id TEXT NOT NULL REFERENCES technicians(id), craft_id TEXT NOT NULL REFERENCES crafts(id), PRIMARY KEY(technician_id, craft_id)) STRICT;
+CREATE INDEX technician_crafts_craft ON technician_crafts(user_id, craft_id);
+ALTER TABLE work_orders ADD COLUMN assignee_id TEXT REFERENCES technicians(id);
+ALTER TABLE work_orders ADD COLUMN craft_id TEXT REFERENCES crafts(id);
+ALTER TABLE work_orders ADD COLUMN estimated_hours REAL CHECK(estimated_hours IS NULL OR (estimated_hours > 0 AND estimated_hours <= 10000));
+CREATE INDEX work_orders_assignee ON work_orders(user_id, assignee_id, status) WHERE assignee_id IS NOT NULL;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
