@@ -62,6 +62,7 @@ const order = {
   assigneeName: 'Omar',
   craft: 'Rigging',
   estimatedHours: 2.5,
+  scheduledWeek: '2026-W45',
   version: 6,
 } as unknown as WorkOrder;
 const assets = [{ id: 'a1', name: 'Press 4' }] as Asset[];
@@ -104,6 +105,9 @@ it('creates a work order assigned to an active technician with a craft and estim
   fireEvent.change(screen.getByLabelText('Estimated hours'), {
     target: { value: '1.5' },
   });
+  fireEvent.change(screen.getByLabelText('Scheduled week'), {
+    target: { value: '2026-W47' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Create work order' }));
   await waitFor(() => expect(messages).toEqual(['Work order created.']));
   expect(
@@ -113,6 +117,7 @@ it('creates a work order assigned to an active technician with a craft and estim
     assigneeId: 't1',
     craft: 'Mechanical',
     estimatedHours: 1.5,
+    scheduledWeek: '2026-W47',
   });
 });
 
@@ -129,7 +134,12 @@ it('creates an unassigned order without a craft or estimate by default', async (
   await waitFor(() => expect(messages).toHaveLength(1));
   expect(
     JSON.parse(String(vi.mocked(apiRequest).mock.calls[0][1]?.body))
-  ).toMatchObject({ assigneeId: null, craft: null, estimatedHours: null });
+  ).toMatchObject({
+    assigneeId: null,
+    craft: null,
+    estimatedHours: null,
+    scheduledWeek: null,
+  });
 });
 
 it("shows and changes an order's assignment, keeping inactive and retired values", async () => {
@@ -145,7 +155,9 @@ it("shows and changes an order's assignment, keeping inactive and retired values
     />
   );
   expect(
-    screen.getByText('Assigned to Omar - Rigging - 2.5 h estimated')
+    screen.getByText(
+      'Assigned to Omar - Rigging - 2.5 h estimated - week 2026-W45'
+    )
   ).toBeVisible();
   expect(options('Assignee for Swap bearing')).toEqual([
     'Unassigned',
@@ -169,6 +181,12 @@ it("shows and changes an order's assignment, keeping inactive and retired values
   fireEvent.change(screen.getByLabelText('Estimated hours for Swap bearing'), {
     target: { value: '' },
   });
+  expect(screen.getByLabelText('Scheduled week for Swap bearing')).toHaveValue(
+    '2026-W45'
+  );
+  fireEvent.change(screen.getByLabelText('Scheduled week for Swap bearing'), {
+    target: { value: '2026-W46' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
   await waitFor(() =>
     expect(apiRequest).toHaveBeenCalledWith('/work-orders/o1', {
@@ -177,6 +195,7 @@ it("shows and changes an order's assignment, keeping inactive and retired values
         assigneeId: 't1',
         craft: 'Rigging',
         estimatedHours: null,
+        scheduledWeek: '2026-W46',
         version: 6,
       }),
     })
@@ -195,6 +214,7 @@ it('summarises an unassigned order', () => {
           assigneeName: null,
           craft: null,
           estimatedHours: null,
+          scheduledWeek: null,
         },
       ]}
       busy={false}
@@ -225,6 +245,7 @@ const work = (
         dueAt: '2026-11-05T09:00:00.000Z',
         craft: null,
         estimatedHours: null,
+        scheduledWeek: null,
         version: 2,
       },
     ],
@@ -252,7 +273,7 @@ it('lists my open work and starts or completes it', async () => {
   ).toBeVisible();
   expect(
     screen.getByText(
-      'high priority - open - Press 4 - Rigging - 2.5 h estimated'
+      'high priority - open - Press 4 - Rigging - 2.5 h estimated - week 2026-W45'
     )
   ).toBeVisible();
   expect(screen.getByText('No deadline')).toBeVisible();

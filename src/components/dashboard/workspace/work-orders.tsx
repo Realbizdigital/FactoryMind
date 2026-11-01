@@ -23,6 +23,7 @@ import {
   AssignmentPanel,
   assignmentSummary,
   technicianLabel,
+  WEEK_PATTERN,
 } from './assignment';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 export function OrdersSection({
@@ -72,6 +73,7 @@ export function OrdersSection({
                   assigneeId: data.get('assigneeId') || null,
                   craft: data.get('craft') || null,
                   estimatedHours: estimate === '' ? null : Number(estimate),
+                  scheduledWeek: data.get('scheduledWeek') || null,
                 }),
               });
               form.reset();
@@ -167,6 +169,16 @@ export function OrdersSection({
               min={0.01}
               max={10000}
               step="any"
+            />
+          </div>
+          <div>
+            <Label htmlFor="order-week">Scheduled week</Label>
+            <Input
+              id="order-week"
+              name="scheduledWeek"
+              type="week"
+              pattern={WEEK_PATTERN}
+              placeholder="2026-W46"
             />
           </div>
           <div>

@@ -8,6 +8,8 @@ import type { Perform } from './types';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 const hours = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+/** Browsers without a week picker show a text field, so the format is checked there too. */
+export const WEEK_PATTERN = '\\d{4}-W\\d{2}';
 
 /** A technician with the crafts they hold, so planners pick someone who can do the work. */
 export function technicianLabel(technician: Technician) {
@@ -30,19 +32,23 @@ export function planSummary(
     .join(' - ');
 }
 
-/** Who has the work, the craft it needs and the hours planned, in one line. */
+/** Who has the work, the craft it needs, the hours and the week planned, in one line. */
 export function assignmentSummary(
-  order: Pick<WorkOrder, 'assigneeName' | 'craft' | 'estimatedHours'>
+  order: Pick<
+    WorkOrder,
+    'assigneeName' | 'craft' | 'estimatedHours' | 'scheduledWeek'
+  >
 ) {
   return [
     order.assigneeName ? `Assigned to ${order.assigneeName}` : 'Unassigned',
     planSummary(order),
+    order.scheduledWeek ? `week ${order.scheduledWeek}` : null,
   ]
     .filter(Boolean)
     .join(' - ');
 }
 
-/** Assignee, craft and estimate for one work order. */
+/** Assignee, craft, estimate and scheduled week for one work order. */
 export function AssignmentPanel({
   order,
   technicians,
@@ -68,7 +74,7 @@ export function AssignmentPanel({
     <details className="rounded border p-2 text-sm">
       <summary className="cursor-pointer">Assignment for {order.title}</summary>
       <form
-        className="mt-3 grid gap-3 sm:grid-cols-4"
+        className="mt-3 grid gap-3 sm:grid-cols-5"
         onSubmit={(event) => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
@@ -81,6 +87,7 @@ export function AssignmentPanel({
                   assigneeId: data.get('assigneeId') || null,
                   craft: data.get('craft') || null,
                   estimatedHours: estimate === '' ? null : Number(estimate),
+                  scheduledWeek: data.get('scheduledWeek') || null,
                   version: order.version,
                 }),
               }),
@@ -136,6 +143,19 @@ export function AssignmentPanel({
             max={10000}
             step="any"
             defaultValue={order.estimatedHours ?? ''}
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${prefix}-week`}>
+            Scheduled week for {order.title}
+          </Label>
+          <Input
+            id={`${prefix}-week`}
+            name="scheduledWeek"
+            type="week"
+            pattern={WEEK_PATTERN}
+            placeholder="2026-W46"
+            defaultValue={order.scheduledWeek ?? ''}
           />
         </div>
         <Button className="self-end" disabled={busy}>

@@ -105,6 +105,7 @@ function AssignedOrder({
           order.status === 'in_progress' ? 'in progress' : 'open',
           assetName,
           planSummary(order),
+          order.scheduledWeek && `week ${order.scheduledWeek}`,
         ]
           .filter(Boolean)
           .join(' - ')}

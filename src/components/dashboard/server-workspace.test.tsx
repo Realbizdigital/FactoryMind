@@ -413,3 +413,58 @@ it('reports schedule generation results after refreshing', async () => {
     '0 work orders generated. 2 missed occurrences were skipped.'
   );
 });
+it('shows the weekly load from the snapshot and offers levelling to roles that edit work', async () => {
+  const cell = {
+    week: '2026-W44',
+    availableHours: 40,
+    plannedHours: 12,
+    orders: 2,
+    overloaded: false,
+  };
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) =>
+      path === '/account/workspace'
+        ? ({
+            ...snapshot,
+            workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+            capacity: {
+              weeks: [{ week: '2026-W44', startsOn: '2026-10-26' }],
+              totals: [cell],
+              crafts: [
+                {
+                  craft: 'Mechanical',
+                  active: true,
+                  technicians: 1,
+                  load: [cell],
+                },
+              ],
+              technicians: [],
+              backlog: {
+                orders: 0,
+                estimatedHours: 0,
+                unestimated: 0,
+                pastWeek: 0,
+                crewWeeks: 0,
+                crafts: [],
+              },
+              later: { orders: 0, estimatedHours: 0 },
+              warnings: [],
+            },
+          } as never)
+        : (empty as never)
+    );
+  as('technician');
+  render(<ServerWorkspace />);
+  const board = await screen.findByRole('table', { name: 'Load by craft' });
+  expect(board).toHaveTextContent('Mechanical12 / 40 h');
+  expect(
+    screen.getByRole('button', { name: 'Preview levelling' })
+  ).toBeVisible();
+  cleanup();
+  as('viewer');
+  render(<ServerWorkspace />);
+  await screen.findByRole('table', { name: 'Load by craft' });
+  expect(
+    screen.queryByRole('button', { name: 'Preview levelling' })
+  ).not.toBeInTheDocument();
+});

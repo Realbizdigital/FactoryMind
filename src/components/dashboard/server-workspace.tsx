@@ -19,6 +19,7 @@ import { MeterPlansSection } from './workspace/meter-plans';
 import { WeibullSection } from './workspace/weibull';
 import { TechniciansSection } from './workspace/technicians';
 import { MyWorkSection } from './workspace/my-work';
+import { CapacitySection } from './workspace/capacity';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -79,6 +80,9 @@ export function ServerWorkspace() {
   const [myWork, setMyWork] = useState<WorkspaceSnapshot['myWork'] | null>(
     null
   );
+  const [capacity, setCapacity] = useState<
+    WorkspaceSnapshot['capacity'] | null
+  >(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
@@ -110,6 +114,7 @@ export function ServerWorkspace() {
     setTechnicians(snapshot.technicians?.items ?? []);
     setPeople(snapshot.people ?? []);
     setMyWork(snapshot.myWork ?? null);
+    setCapacity(snapshot.capacity ?? null);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -309,6 +314,13 @@ export function ServerWorkspace() {
             canManage={['owner', 'admin', 'planner'].includes(
               workspace?.role ?? ''
             )}
+            busy={busy}
+            perform={perform}
+          />
+          <CapacitySection
+            capacity={capacity}
+            // Levelling moves work orders between weeks: work-orders:write.
+            canLevel={workspace?.role !== 'viewer'}
             busy={busy}
             perform={perform}
           />
