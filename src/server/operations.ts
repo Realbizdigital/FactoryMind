@@ -21,3 +21,4 @@ export * from './operations/capacity';
 export * from './operations/levelling';
 export * from './operations/sla';
 export * from './operations/sla-report';
+export * from './operations/isolation';
