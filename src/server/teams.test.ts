@@ -267,6 +267,105 @@ describe('team management', () => {
     expect((await data(bob()('/assets'))).total).toBe(0);
   });
 
+  it('voids invitations made by an admin who is removed or demoted', async () => {
+    await join('admin');
+    const before = await data(
+      bob()('/account/team/invitations', { role: 'planner', expiresInDays: 14 })
+    );
+    const kept = await data(
+      bob()('/account/team/invitations', { role: 'viewer', expiresInDays: 14 })
+    );
+    // Demotion revokes Bob's pending codes; the owner's own codes are unaffected.
+    const owners = await data(
+      alice()('/account/team/invitations', { role: 'viewer' })
+    );
+    await data(
+      alice()(
+        '/account/team/members/' + fixture.bob.id,
+        { role: 'viewer' },
+        'PATCH'
+      )
+    );
+    const team = await data(alice()('/account/team'));
+    expect(team.invitations.map((item: { id: string }) => item.id)).toEqual([
+      owners.invitation.id,
+    ]);
+    await data(
+      bob()('/account/memberships/' + fixture.alice.id, undefined, 'DELETE')
+    );
+    for (const code of [before.code, kept.code])
+      expect(
+        await errorCode(bob()('/account/memberships/accept', { code }))
+      ).toBe('INVITATION_INVALID');
+    // Even a code that escaped revocation fails once its creator lost admin rights.
+    fixture.db
+      .prepare('UPDATE workspace_invitations SET revoked_at = NULL')
+      .run();
+    expect(
+      await errorCode(
+        bob()('/account/memberships/accept', { code: before.code })
+      )
+    ).toBe('INVITATION_INVALID');
+    // Removal revokes too.
+    const carol = await fixture.seed('carol@example.test');
+    const invite = await data(
+      alice()('/account/team/invitations', { role: 'admin' })
+    );
+    await data(
+      as(carol.cookie)('/account/memberships/accept', { code: invite.code })
+    );
+    await data(
+      as(carol.cookie)('/account/memberships/active', {
+        workspaceId: fixture.alice.id,
+      })
+    );
+    const carolsCode = await data(
+      as(carol.cookie)('/account/team/invitations', { role: 'planner' })
+    );
+    await data(
+      alice()('/account/team/members/' + carol.id, undefined, 'DELETE')
+    );
+    expect(
+      Number(
+        fixture.db
+          .prepare(
+            'SELECT count(*) AS total FROM workspace_invitations WHERE id = ? AND revoked_at IS NOT NULL'
+          )
+          .get(carolsCode.invitation.id)!.total
+      )
+    ).toBe(1);
+  });
+
+  it("hides the owner's own sign-in and credential events from members", async () => {
+    await join('planner');
+    await data(alice()('/assets', { name: 'Kiln', equipmentType: 'Kiln' }));
+    fixture.db
+      .prepare(
+        "INSERT INTO audit_events (id, user_id, event, resource_id, metadata_json, created_at) VALUES (?, ?, 'session.created', NULL, '{}', ?), (?, ?, 'mfa.enabled', NULL, '{}', ?)"
+      )
+      .run(
+        crypto.randomUUID(),
+        fixture.alice.id,
+        new Date(fixture.now()).toISOString(),
+        crypto.randomUUID(),
+        fixture.alice.id,
+        new Date(fixture.now()).toISOString()
+      );
+    const events = (log: { items: { event: string }[] }) =>
+      log.items.map((item) => item.event);
+    const member = await data(bob()('/audit?limit=100'));
+    expect(events(member)).toContain('asset.created');
+    expect(events(member)).not.toContain('session.created');
+    expect(events(member)).not.toContain('mfa.enabled');
+    expect(member.total).toBe(member.items.length);
+    const snapshot = await data(bob()('/account/workspace'));
+    expect(events(snapshot.audit)).not.toContain('session.created');
+    const owner = await data(alice()('/audit?limit=100'));
+    expect(events(owner)).toEqual(
+      expect.arrayContaining(['session.created', 'mfa.enabled'])
+    );
+  });
+
   it('can require members to use two-factor authentication', async () => {
     await join('planner');
     const settings = await data(

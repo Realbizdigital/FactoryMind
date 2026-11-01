@@ -110,14 +110,17 @@ export function listAudit(
   db: DatabaseSync,
   userId: string,
   limit: number,
-  offset: number
+  offset: number,
+  /** LIKE patterns to leave out, for example the owner's own sign-in events. */
+  exclude: readonly string[] = []
 ) {
+  const hidden = exclude.map(() => ' AND e.event NOT LIKE ?').join('');
   return {
     items: db
       .prepare(
-        'SELECT e.id, e.event, e.resource_id, e.metadata_json, e.created_at, e.actor_id, u.name AS actor_name FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.user_id = ? ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?'
+        `SELECT e.id, e.event, e.resource_id, e.metadata_json, e.created_at, e.actor_id, u.name AS actor_name FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.user_id = ?${hidden} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`
       )
-      .all(userId, limit, offset)
+      .all(userId, ...exclude, limit, offset)
       .map((row) => ({
         id: row.id,
         event: row.event,
@@ -130,8 +133,10 @@ export function listAudit(
       })),
     total: Number(
       db
-        .prepare('SELECT count(*) AS total FROM audit_events WHERE user_id = ?')
-        .get(userId)!.total
+        .prepare(
+          `SELECT count(*) AS total FROM audit_events e WHERE e.user_id = ?${hidden}`
+        )
+        .get(userId, ...exclude)!.total
     ),
     limit,
     offset,

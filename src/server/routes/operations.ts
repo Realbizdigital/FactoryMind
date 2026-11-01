@@ -7,6 +7,7 @@ import { summarizeTelemetry } from '../telemetry-summary';
 import { analyzeTelemetry } from '../telemetry-anomalies';
 import { body, search, type Route, type RouteContext } from '../routing';
 import { ApiError } from '../errors';
+import { PERSONAL_AUDIT_EVENTS } from '../teams';
 
 /** Asset-bound tokens see only their own asset, so they cannot read its place in a tree. */
 function refuseBoundTree(context: RouteContext) {
@@ -41,7 +42,8 @@ export const operationRoutes: Route[] = [
               context.db,
               context.user.id,
               filters.limit,
-              filters.offset
+              filters.offset,
+              context.role === 'owner' ? [] : PERSONAL_AUDIT_EVENTS
             ),
             context.requestId
           );

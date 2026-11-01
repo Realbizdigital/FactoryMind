@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import * as contract from './contracts';
 import * as operations from './operations';
 import { listReports } from './reports';
-import { roleAllows, type ActingRole } from './teams';
+import { PERSONAL_AUDIT_EVENTS, roleAllows, type ActingRole } from './teams';
 
 /**
  * Everything the server workspace page shows, in one request. Each list keeps the limits
@@ -35,7 +35,13 @@ export function workspaceSnapshot(
     reports: listReports(db, userId, contract.reportFiltersSchema.parse(page)),
     // Members whose role cannot read the audit log get an empty page.
     audit: roleAllows(role, 'audit:read')
-      ? operations.listAudit(db, userId, 20, 0)
+      ? operations.listAudit(
+          db,
+          userId,
+          20,
+          0,
+          role === 'owner' ? [] : PERSONAL_AUDIT_EVENTS
+        )
       : { items: [], total: 0, limit: 20, offset: 0 },
     alertRules: operations.listAlertRules(
       db,
