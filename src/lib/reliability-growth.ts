@@ -10,7 +10,9 @@
  * β̂ = n / Σ ln(T/tᵢ) and λ̂ = n / T^β̂. Given n failures the logarithms ln(T/tᵢ) are
  * exponential with rate β, so 2nβ/β̂ is χ² with 2n degrees of freedom, which gives an
  * exact confidence interval for β. Goodness of fit is Crow's Cramér-von Mises test with
- * the unbiased (n - 1)/n·β̂ and his critical values.
+ * the unbiased (n - 1)/n·β̂ and his critical values. A history whose rate changed
+ * abruptly, after a design change or a new maintenance regime, is split at the failure
+ * where two power laws fit markedly better than one.
  */
 import { logGamma, PLAUSIBLE_SHAPE } from './weibull';
 
@@ -37,6 +39,14 @@ export type GoodnessOfFit = {
   /** The power law is rejected at this significance level. */
   rejected: boolean;
 };
+export type ChangePoint = {
+  /** Failures in the first segment, which ends at the last of them. */
+  index: number;
+  time: number;
+  /** 2(ℓ₁ + ℓ₂ - ℓ): twice the log-likelihood gained over a single power law. */
+  likelihoodRatio: number;
+  segments: [PowerLawFit, PowerLawFit];
+};
 export type GrowthAnalysis =
   | {
       status: 'insufficient-data';
@@ -48,6 +58,7 @@ export type GrowthAnalysis =
       failures: number;
       fit: PowerLawFit & { betaUnbiased: number };
       goodnessOfFit: GoodnessOfFit;
+      changePoint: ChangePoint | null;
     };
 export type UptimeInterval = { start: number; end: number; failed: boolean };
 export type FleetTimeline = {
@@ -59,6 +70,19 @@ export type FleetTimeline = {
 
 export const MINIMUM_FAILURES = 3;
 export const FAILURE_LIMIT = 100000;
+export const CHANGE_POINT_MINIMUM_SEGMENT = 5;
+export const CHANGE_POINT_THRESHOLD = 16;
+/** The shape equation of a later stretch is solved only in this range. */
+const SHAPE_SEARCH: [number, number] = [0.01, 100];
+/** Two-sided standard normal quantiles for the segment intervals. */
+const NORMAL_QUANTILE: Record<ConfidenceLevel, number> = {
+  0.8: 1.2815515655446004,
+  0.9: 1.6448536269514722,
+  0.95: 1.959963984540054,
+  0.99: 2.5758293035489004,
+};
+const plausible = (beta: number) =>
+  beta >= PLAUSIBLE_SHAPE.minimum && beta <= PLAUSIBLE_SHAPE.maximum;
 
 /**
  * Puts the failures of several items on one cumulative operating-time axis, the
@@ -170,6 +194,94 @@ export function growthTrend(betaLower: number, betaUpper: number): GrowthTrend {
   return betaLower > 1 ? 'deteriorating' : 'steady';
 }
 
+type Stretch = {
+  beta: number;
+  lambda: number;
+  logLikelihood: number;
+  /** Observed information for β, the negative slope of the score at the estimate. */
+  information: number;
+};
+
+/**
+ * Maximum-likelihood fit of n failures in (S, T], given L = Σ ln(tᵢ/T). With λ at its
+ * estimate n / (T^β - S^β), the log-likelihood is
+ * n ln n - n ln(1 - (S/T)^β) + n ln β + (β - 1)·L - n ln T - n. From S = 0 the shape
+ * is -n / L; otherwise it solves n/β + L + n·s / (e^(-βs) - 1) = 0 with s = ln(S/T), a
+ * score that falls with β, by Newton steps safeguarded with bisection. Null when the
+ * root lies outside 0.01 < β < 100 or the failures leave the shape unbounded.
+ */
+function solveStretch(
+  failures: number,
+  logSum: number,
+  start: number,
+  end: number
+): Stretch | null {
+  const s = Math.log(start / end);
+  const score = (beta: number) => {
+    let value = failures / beta + logSum;
+    let slope = -failures / beta ** 2;
+    if (start > 0) {
+      const above = Math.expm1(-beta * s);
+      value += (failures * s) / above;
+      // e^(-βs) / (e^(-βs) - 1)² without overflow when -βs is large.
+      slope += (failures * s * s) / (above * -Math.expm1(beta * s));
+    }
+    return { value, slope };
+  };
+  let beta: number;
+  if (start > 0) {
+    let [low, high] = SHAPE_SEARCH;
+    if (!(score(low).value > 0 && score(high).value < 0)) return null;
+    beta = 1;
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      const { value, slope } = score(beta);
+      if (value > 0) low = beta;
+      else high = beta;
+      let next = beta - value / slope;
+      if (!(next > low && next < high)) next = Math.sqrt(low * high);
+      const settled = Math.abs(next - beta) <= 1e-12 * beta;
+      beta = next;
+      if (settled) break;
+    }
+  } else {
+    if (!(logSum < 0)) return null;
+    beta = -failures / logSum;
+  }
+  const span = start > 0 ? -Math.expm1(beta * s) : 1;
+  return {
+    beta,
+    lambda: (failures * Math.exp(-beta * Math.log(end))) / span,
+    logLikelihood:
+      failures * Math.log(failures) -
+      failures * Math.log(span) +
+      failures * Math.log(beta) +
+      (beta - 1) * logSum -
+      failures * Math.log(end) -
+      failures,
+    information: -score(beta).slope,
+  };
+}
+
+function powerLaw(
+  stretch: Stretch,
+  failures: number,
+  start: number,
+  end: number,
+  [betaLower, betaUpper]: [number, number]
+): PowerLawFit {
+  return {
+    start,
+    end,
+    failures,
+    beta: stretch.beta,
+    lambda: stretch.lambda,
+    betaLower,
+    betaUpper,
+    trend: growthTrend(betaLower, betaUpper),
+    logLikelihood: stretch.logLikelihood,
+  };
+}
+
 /**
  * Time-terminated maximum-likelihood fit of failures at `times` (ascending, above 0)
  * observed from 0 to `end`, with the exact interval for β at `confidence`. Null when
@@ -180,32 +292,91 @@ export function fitPowerLaw(
   end: number,
   confidence: ConfidenceLevel
 ): PowerLawFit | null {
-  const n = times.length;
   let logSum = 0;
   for (const time of times) logSum += Math.log(time / end);
-  if (!(logSum < 0)) return null;
-  const beta = -n / logSum;
-  const freedom = 2 * n;
-  const betaLower =
-    (beta * chiSquareQuantile((1 - confidence) / 2, freedom)) / freedom;
-  const betaUpper =
-    (beta * chiSquareQuantile((1 + confidence) / 2, freedom)) / freedom;
+  const stretch = solveStretch(times.length, logSum, 0, end);
+  if (!stretch) return null;
+  const freedom = 2 * times.length;
+  const bound = (probability: number) =>
+    (stretch.beta * chiSquareQuantile(probability, freedom)) / freedom;
+  return powerLaw(stretch, times.length, 0, end, [
+    bound((1 - confidence) / 2),
+    bound((1 + confidence) / 2),
+  ]);
+}
+
+/**
+ * The split of the history into two power laws, at a failure, that fits best: the first
+ * over (0, τ], the second over (τ, T] on the same time axis. It is reported only when
+ * the likelihood-ratio statistic 2(ℓ₁ + ℓ₂ - ℓ) exceeds both the BIC penalty 3·ln n for
+ * the three extra parameters and 16, which single power laws of 10 to 1,000 failures
+ * pass about 1% of the time in simulation: BIC alone would flag 5-9% of short histories.
+ * Each segment needs 5 failures and a plausible shape, and equal times are never split.
+ * Segment intervals for β are approximate, normal in ln β from the observed information,
+ * since the change point is itself estimated. Prefix sums of ln t keep the search linear.
+ */
+export function findChangePoint(
+  times: number[],
+  end: number,
+  whole: PowerLawFit,
+  confidence: ConfidenceLevel
+): ChangePoint | null {
+  const n = times.length;
+  if (n < 2 * CHANGE_POINT_MINIMUM_SEGMENT) return null;
+  const prefix = [0];
+  for (const time of times)
+    prefix.push(prefix[prefix.length - 1] + Math.log(time));
+  let best: {
+    count: number;
+    ratio: number;
+    first: Stretch;
+    second: Stretch;
+  } | null = null;
+  for (
+    let count = CHANGE_POINT_MINIMUM_SEGMENT;
+    count <= n - CHANGE_POINT_MINIMUM_SEGMENT;
+    count += 1
+  ) {
+    const split = times[count - 1];
+    if (times[count] === split) continue;
+    const later = n - count;
+    const first = solveStretch(
+      count,
+      prefix[count] - count * Math.log(split),
+      0,
+      split
+    );
+    const second = solveStretch(
+      later,
+      prefix[n] - prefix[count] - later * Math.log(end),
+      split,
+      end
+    );
+    if (!first || !second || !plausible(first.beta) || !plausible(second.beta))
+      continue;
+    const ratio =
+      2 * (first.logLikelihood + second.logLikelihood - whole.logLikelihood);
+    if (!best || ratio > best.ratio) best = { count, ratio, first, second };
+  }
+  if (
+    !best ||
+    !(best.ratio > Math.max(CHANGE_POINT_THRESHOLD, 3 * Math.log(n)))
+  )
+    return null;
+  const z = NORMAL_QUANTILE[confidence];
+  const interval = (stretch: Stretch): [number, number] => {
+    const spread = z / (stretch.beta * Math.sqrt(stretch.information));
+    return [stretch.beta * Math.exp(-spread), stretch.beta * Math.exp(spread)];
+  };
+  const split = times[best.count - 1];
   return {
-    start: 0,
-    end,
-    failures: n,
-    beta,
-    lambda: n * Math.exp(-beta * Math.log(end)),
-    betaLower,
-    betaUpper,
-    trend: growthTrend(betaLower, betaUpper),
-    // With λ at its estimate the likelihood is n ln n + n ln β + (β - 1) Σ ln(tᵢ/T) - n ln T - n.
-    logLikelihood:
-      n * Math.log(n) +
-      n * Math.log(beta) +
-      (beta - 1) * logSum -
-      n * Math.log(end) -
-      n,
+    index: best.count,
+    time: split,
+    likelihoodRatio: best.ratio,
+    segments: [
+      powerLaw(best.first, best.count, 0, split, interval(best.first)),
+      powerLaw(best.second, n - best.count, split, end, interval(best.second)),
+    ],
   };
 }
 
@@ -311,6 +482,7 @@ export function cramerVonMises(
  * ends at `end`. Fewer than 3 failures is not enough. Failures crowded at either end of
  * the history give a shape outside the plausible range of the Weibull analysis, which
  * marks a burst of failures (or one event recorded as several) rather than a trend.
+ * From 10 failures the history is also searched for a change point.
  */
 export function analyzeGrowth(
   times: number[],
@@ -351,5 +523,6 @@ export function analyzeGrowth(
       significance,
       rejected: statistic > criticalValue,
     },
+    changePoint: findChangePoint(times, end, fit, confidence),
   };
 }

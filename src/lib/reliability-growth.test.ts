@@ -4,12 +4,15 @@ import {
   chiSquareQuantile,
   cramerVonMises,
   cramerVonMisesCritical,
+  CHANGE_POINT_THRESHOLD,
   expectedFailures,
   failureIntensity,
   FAILURE_LIMIT,
+  findChangePoint,
   fitPowerLaw,
   fleetTimeline,
   growthTrend,
+  type ChangePoint,
   type PowerLawFit,
   type UptimeInterval,
 } from './reliability-growth';
@@ -295,5 +298,125 @@ describe('simulated histories', () => {
     expect(analysis.goodnessOfFit.statistic).toBe(
       cramerVonMises(times, 1000, analysis.fit.betaUnbiased)
     );
+  });
+});
+
+describe('change point', () => {
+  /** A steady rate per unit time over [from, to), as failure times. */
+  const steady = (rate: number, from: number, to: number, next: () => number) =>
+    simulate(1, rate * (to - from), to - from, next).map((time) => from + time);
+
+  /** 0.04 failures an hour for 1000 hours, then a quarter of that after a redesign. */
+  const redesigned = () => {
+    const next = uniform(1000);
+    return [...steady(0.04, 0, 1000, next), ...steady(0.01, 1000, 4000, next)];
+  };
+
+  it('splits a history whose failure rate dropped, and reports both segments', () => {
+    const times = redesigned();
+    const analysis = analyzeGrowth(times, 4000, 0.9);
+    if (analysis.status !== 'fitted' || !analysis.changePoint)
+      throw new Error('expected a change point');
+    const { changePoint } = analysis;
+    const [before, after] = changePoint.segments;
+    expect(analysis.fit.trend).toBe('improving');
+    expect(changePoint.time).toBeGreaterThan(900);
+    expect(changePoint.time).toBeLessThan(1100);
+    expect(changePoint.time).toBe(times[changePoint.index - 1]);
+    expect(changePoint.likelihoodRatio).toBeGreaterThan(
+      Math.max(CHANGE_POINT_THRESHOLD, 3 * Math.log(times.length))
+    );
+    expect(changePoint.likelihoodRatio).toBeCloseTo(
+      2 *
+        (before.logLikelihood +
+          after.logLikelihood -
+          analysis.fit.logLikelihood),
+      9
+    );
+    expect(before).toMatchObject({
+      start: 0,
+      end: changePoint.time,
+      failures: changePoint.index,
+    });
+    expect(after).toMatchObject({
+      start: changePoint.time,
+      end: 4000,
+      failures: times.length - changePoint.index,
+    });
+    // Each segment reproduces its own failures, and the later one solves Crow's
+    // likelihood equation for a system observed from S to T.
+    expect(expectedFailures(before, 0, before.end)).toBeCloseTo(
+      before.failures,
+      9
+    );
+    expect(expectedFailures(after, after.start, 4000)).toBeCloseTo(
+      after.failures,
+      9
+    );
+    const { beta, start: s } = after;
+    const logs = times
+      .slice(changePoint.index)
+      .reduce((sum, time) => sum + Math.log(time), 0);
+    expect(
+      after.failures / beta +
+        logs -
+        (after.failures *
+          (4000 ** beta * Math.log(4000) - s ** beta * Math.log(s))) /
+          (4000 ** beta - s ** beta)
+    ).toBeCloseTo(0, 6);
+    // The rate now is the later segment's, near 0.01 an hour.
+    expect(failureIntensity(after)).toBeGreaterThan(0.005);
+    expect(failureIntensity(after)).toBeLessThan(0.02);
+    // Approximate intervals: normal in ln β, with spread z/√n from time 0.
+    expect(Math.log(before.betaUpper / before.beta)).toBeCloseTo(
+      1.6448536269514722 / Math.sqrt(before.failures),
+      9
+    );
+    expect(before.beta / before.betaLower).toBeCloseTo(
+      before.betaUpper / before.beta,
+      9
+    );
+    expect(after.betaLower).toBeLessThan(after.beta);
+    expect(after.betaUpper).toBeGreaterThan(after.beta);
+  });
+
+  it('finds a rise in the failure rate that one power law cannot follow', () => {
+    const next = uniform(99);
+    const times = [
+      ...steady(0.04, 0, 500, next),
+      ...steady(0.24, 500, 1000, next),
+    ];
+    const analysis = analyzeGrowth(times, 1000, 0.9);
+    if (analysis.status !== 'fitted') throw new Error('expected a fit');
+    expect(analysis.goodnessOfFit.rejected).toBe(true);
+    expect(analysis.changePoint!.time).toBeGreaterThan(450);
+    expect(analysis.changePoint!.time).toBeLessThan(550);
+  });
+
+  it('rarely splits a single power law', () => {
+    const next = uniform(5);
+    let split = 0;
+    for (let run = 0; run < 400; run += 1) {
+      const times = simulate(0.7, 40, 1000, next);
+      const fit = fitPowerLaw(times, 1000, 0.9)!;
+      if (findChangePoint(times, 1000, fit, 0.9)) split += 1;
+    }
+    expect(split / 400).toBeLessThan(0.03);
+  });
+
+  it('needs five failures a side and never separates equal times', () => {
+    const few = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const fit = fitPowerLaw(few, 1000, 0.9)!;
+    expect(findChangePoint(few, 1000, fit, 0.9)).toBeNull();
+    // A second failure logged at the moment of the best split moves it past both.
+    const times = redesigned();
+    const { index, time } = (
+      analyzeGrowth(times, 4000, 0.9) as {
+        changePoint: ChangePoint;
+      }
+    ).changePoint;
+    times.splice(index, 0, time);
+    const tied = analyzeGrowth(times, 4000, 0.9);
+    expect(tied).toMatchObject({ changePoint: { index: index + 1, time } });
   });
 });
