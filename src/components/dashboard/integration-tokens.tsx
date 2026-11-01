@@ -34,6 +34,8 @@ const labels: Record<IntegrationScope, string> = {
   'audit:read': 'Read audit events',
   'alerts:read': 'Read alert rules and alerts',
   'alerts:write': 'Manage alert rules and alert status',
+  'production:read': 'Read production runs and OEE',
+  'production:write': 'Record, edit or delete production runs',
 };
 export function IntegrationTokens() {
   const [tokens, setTokens] = useState<TokenMetadata[]>([]);

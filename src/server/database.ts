@@ -63,6 +63,14 @@ ALTER TABLE work_orders ADD COLUMN schedule_id TEXT REFERENCES maintenance_sched
 CREATE UNIQUE INDEX work_orders_schedule_due ON work_orders(schedule_id, due_at) WHERE schedule_id IS NOT NULL;
 `,
   },
+  {
+    version: 6,
+    sql: `
+CREATE TABLE production_runs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), started_at TEXT NOT NULL, ended_at TEXT NOT NULL, planned_minutes REAL NOT NULL CHECK(planned_minutes > 0), downtime_minutes REAL NOT NULL CHECK(downtime_minutes >= 0 AND downtime_minutes <= planned_minutes), ideal_cycle_seconds REAL NOT NULL CHECK(ideal_cycle_seconds > 0), total_count INTEGER NOT NULL CHECK(total_count >= 0), good_count INTEGER NOT NULL CHECK(good_count >= 0 AND good_count <= total_count), downtime_json TEXT NOT NULL CHECK(json_valid(downtime_json)), notes TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK(ended_at > started_at)) STRICT;
+CREATE INDEX production_runs_owner_start ON production_runs(user_id, started_at DESC, id DESC);
+CREATE INDEX production_runs_asset_start ON production_runs(user_id, asset_id, started_at);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

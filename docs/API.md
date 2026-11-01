@@ -41,6 +41,9 @@ All paths below have the `/api/v1` prefix.
 | GET/POST         | /maintenance-schedules           | Session          | limit, offset, assetId, active / schedule fields  |
 | POST             | /maintenance-schedules/run       | Session          | No body; opens due work orders                    |
 | GET/PATCH/DELETE | /maintenance-schedules/{id}      | Owner            | UUID / version and changed fields / version       |
+| GET/POST         | /production-runs                 | Session          | limit, offset, assetId, since, until / run fields |
+| GET/PATCH/DELETE | /production-runs/{id}            | Owner            | UUID / version and changed fields / version       |
+| GET              | /oee                             | Session          | since, until, assetId                             |
 | POST             | /planning/calculate              | Session          | Full capacity plan input                          |
 | POST             | /planning/line                   | Session          | hours, stations, optional demand                  |
 | GET              | /summary                         | Session          | Account totals                                    |
@@ -223,6 +226,8 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | audit:read         | GET /audit                                    |
 | alerts:read        | List/get alert rules and alerts               |
 | alerts:write       | Create/edit/delete rules; change alert status |
+| production:read    | List/get production runs; OEE report          |
+| production:write   | Record/edit/delete production runs            |
 
 Each operation's required scope is also published as `x-required-scope` in OpenAPI.
 
@@ -333,3 +338,16 @@ The model is steady state. Buffers, blocking, starving, changeovers, shared oper
 ## Account data export
 
 GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report and API-token metadata entry in the same shapes as the API. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events, each with a `truncated` flag. Password hashes, session tokens and token secrets or hashes are never included. Exports are limited to five per hour per account and are audited as `account.exported`. Treat the file as confidential: it contains the account's operational records.
+
+## Production runs and measured OEE
+
+POST `/production-runs` (production:write) records what an owned, non-retired asset produced: `startedAt`, `endedAt` (after the start, at most seven days later and no more than five minutes in the future), `plannedMinutes` (scheduled production time inside the run, excluding planned stops, at most the run duration), `downtimeMinutes` (default 0, at most planned), optional `downtimeReasons` (`[{reason, minutes}]`, up to 50, each reason once, summing to at most the downtime), `idealCycleSeconds` (fastest possible seconds per unit), whole `totalCount` and `goodCount` (good at most total) and `notes`. Total units at the ideal cycle time must fit into the run time (planned minus downtime). Incoherent runs return 400 INCONSISTENT_RUN with an explanation; retired assets return 409 ASSET_RETIRED. Accounts keep up to 20,000 runs. PATCH revalidates the merged run and requires `version`; DELETE requires `version`. Listing filters by `assetId` and inclusive `since`/`until` on `startedAt`, newest first.
+
+Every run carries `oee` figures, and GET `/oee` (production:read) combines runs that started in a window (default the 30 days before now, up to 366 days) overall, per asset (up to 50, lowest OEE first) and per UTC start day:
+
+- `availabilityPercent` = run time / planned time; `performancePercent` = ideal time of all units / run time; `qualityPercent` = ideal time of good units / ideal time of all units; `oeePercent` = ideal time of good units / planned time.
+- Weighting quality by ideal time keeps OEE equal to availability x performance x quality when runs with different cycle times are combined. Ratios with a zero denominator are null.
+- `losses` splits planned time into minutes stopped (`availabilityMinutes`), running below ideal speed (`performanceMinutes`) and spent on rejected units (`qualityMinutes`); together with `fullyProductiveMinutes` they add up to `plannedMinutes`.
+- `downtime` is a Pareto of downtime minutes by reason, largest first with share and cumulative share. Downtime not explained by reasons appears as `Unclassified`.
+
+Figures are only as accurate as the recorded times and counts; FactoryMind does not read them from machines.

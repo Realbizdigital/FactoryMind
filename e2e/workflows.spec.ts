@@ -142,6 +142,36 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await expect(page.getByText('Active backlog').locator('..')).toHaveText(
     'Active backlog2'
   );
+  const local = (offset: number) =>
+    new Date(Date.now() + offset - new Date().getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  await page
+    .getByLabel('Producing asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Run start (your timezone)').fill(local(-9 * 3600000));
+  await page.getByLabel('Run end (your timezone)').fill(local(-3600000));
+  await page.getByLabel('Planned production minutes').fill('480');
+  await page.getByLabel('Downtime minutes').fill('60');
+  await page.getByLabel('Ideal cycle time (s/unit)').fill('30');
+  await page.getByLabel('Total units produced').fill('700');
+  await page.getByLabel('Good units').fill('665');
+  await page
+    .getByLabel('Downtime reasons (one "Reason: minutes" per line)')
+    .fill('Changeover: 45');
+  await page.getByRole('button', { name: 'Record production run' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Production run recorded.'
+  );
+  await expect(page.getByText(/OEE 69\.27%/)).toBeVisible();
+  await page.getByRole('button', { name: 'Calculate OEE' }).click();
+  await expect(
+    page.getByRole('table').filter({ hasText: 'Downtime by reason' })
+  ).toContainText('Unclassified');
+  const productionAudit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(productionAudit.violations).toEqual([]);
   await page.goto('/dashboard/account');
   await page.getByLabel('Integration name').fill('Browser collector');
   await page

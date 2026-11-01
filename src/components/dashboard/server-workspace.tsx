@@ -8,6 +8,8 @@ import { AssetsSection } from './workspace/assets';
 import { AlertsSection } from './workspace/alerts';
 import { ReliabilitySection } from './workspace/reliability';
 import { SchedulesSection } from './workspace/schedules';
+import { ProductionSection } from './workspace/production';
+import { OeeReportSection } from './workspace/oee-report';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -247,6 +249,8 @@ export function ServerWorkspace() {
             perform={perform}
           />
           <ReliabilitySection assets={assets} />
+          <ProductionSection assets={assets} busy={busy} perform={perform} />
+          <OeeReportSection assets={assets} />
           <AlertsSection
             assets={assets}
             rules={rules}
