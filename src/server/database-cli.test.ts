@@ -46,7 +46,7 @@ it('migrates a fresh file and verifies database and referential integrity', asyn
 it('fails integrity verification on orphaned account references', async () => {
   const db = openDatabase(path.join(directory, 'test.sqlite'));
   db.exec(
-    "PRAGMA foreign_keys = OFF; INSERT INTO sessions VALUES ('fixture-hash', 'missing-user', 0, 1);"
+    "PRAGMA foreign_keys = OFF; INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms) VALUES ('fixture-hash', 'missing-user', 0, 1);"
   );
   db.close();
   await expect(command('integrity')).rejects.toMatchObject({

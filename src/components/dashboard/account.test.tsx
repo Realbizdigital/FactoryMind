@@ -7,7 +7,11 @@ import {
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AccountPanel, AccountLink } from './account';
-import { apiRequest, ACCOUNT_EVENT } from '@/lib/api-client';
+import {
+  apiRequest,
+  ACCOUNT_EVENT,
+  BackendRequestError,
+} from '@/lib/api-client';
 vi.mock('@/lib/api-client', async (original) => ({
   ...(await original<typeof import('@/lib/api-client')>()),
   apiRequest: vi.fn(),
@@ -16,6 +20,9 @@ vi.mock('./integration-tokens', () => ({
   IntegrationTokens: () => <p>Integration settings</p>,
 }));
 vi.mock('./webhooks', () => ({ Webhooks: () => <p>Webhook settings</p> }));
+vi.mock('./security-settings', () => ({
+  SecuritySettings: () => <p>Security settings</p>,
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -58,6 +65,45 @@ it('shows authentication errors without discarding the form', async () => {
     'Email or password is incorrect.'
   );
   expect(screen.getByLabelText('Email')).toHaveValue(user.email);
+});
+it('asks for the second factor without losing the email and password', async () => {
+  vi.mocked(apiRequest)
+    .mockResolvedValueOnce({ user: null, registrationEnabled: false })
+    .mockRejectedValueOnce(
+      new BackendRequestError('Enter the code.', 401, 'request', 'MFA_REQUIRED')
+    )
+    .mockResolvedValueOnce({ user })
+    .mockResolvedValueOnce({ user, registrationEnabled: false });
+  render(<AccountPanel />);
+  await screen.findByRole('button', { name: 'Sign in' });
+  fireEvent.change(screen.getByLabelText('Email'), {
+    target: { value: user.email },
+  });
+  fireEvent.change(screen.getByLabelText('Password'), {
+    target: { value: 'correct-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(
+    await screen.findByLabelText('Authentication code')
+  ).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('6-digit code');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByLabelText('Password')).toHaveValue('correct-password');
+  fireEvent.change(screen.getByLabelText('Authentication code'), {
+    target: { value: '123456' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: user.email,
+        password: 'correct-password',
+        code: '123456',
+      }),
+    })
+  );
+  expect(await screen.findByText('Signed in as Alice')).toBeInTheDocument();
 });
 it('signs out and removes the integration controls', async () => {
   vi.mocked(apiRequest).mockResolvedValue({ user, registrationEnabled: true });

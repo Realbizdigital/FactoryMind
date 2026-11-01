@@ -17,19 +17,18 @@ export async function backendFixture() {
   async function seed(email: string) {
     const id = randomUUID();
     const token = randomBytes(32).toString('base64url');
-    db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?)').run(
+    db.prepare(
+      'INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(
       id,
       email,
       email.split('@')[0],
       await passwordHash,
       new Date(now).toISOString()
     );
-    db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(
-      digest(token),
-      id,
-      now,
-      now + 28800000
-    );
+    db.prepare(
+      'INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms, id) VALUES (?, ?, ?, ?, ?)'
+    ).run(digest(token), id, now, now + 28800000, randomUUID());
     return { id, email, token, cookie: SESSION_COOKIE + '=' + token };
   }
   const alice = await seed('alice@example.test');

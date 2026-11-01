@@ -8,7 +8,7 @@ CI checks installation, lint, formatting, TypeScript, tests and the production b
 
 ## Deployment boundaries
 
-- Accounts own private records; shared organizations, SSO, MFA, email verification and recovery emails are not implemented.
+- Accounts own private records. Optional TOTP two-factor authentication protects sign-in; SSO, email verification and recovery emails are not implemented.
 - Registration requires an operator invitation and is disabled by default.
 - SQLite requires a persistent local volume on a durable host. It is not a distributed database or encrypted backup service.
 - Browser reports stay local unless users explicitly choose the server destination or import them.
