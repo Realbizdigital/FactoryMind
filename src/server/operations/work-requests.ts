@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { z } from 'zod';
 import type {
-  OrderInput,
   WorkRequestInput,
   workRequestAcceptSchema,
   workRequestDeclineSchema,
@@ -13,7 +12,7 @@ import { transaction } from '../database';
 import { ApiError, notFound } from '../errors';
 import { consumeLimits } from '../rate-limit';
 import { getAsset } from './assets';
-import { getOrder, openOrder } from './work-orders';
+import { getOrder, openOrder, type OrderPriority } from './work-orders';
 
 /**
  * Work requests are the intake step of maintenance. Anyone in a workspace reports a
@@ -67,11 +66,14 @@ export type RequestActor = {
   readsRequests: boolean;
 };
 
-const PRIORITY: Record<WorkRequestUrgency, OrderInput['priority']> = {
+const PRIORITY: Record<WorkRequestUrgency, OrderPriority> = {
   low: 'low',
   normal: 'medium',
   urgent: 'high',
 };
+const URGENCY_ORDER: OrderPriority[] = ['low', 'medium', 'high', 'critical'];
+const moreUrgent = (a: OrderPriority, b: OrderPriority) =>
+  URGENCY_ORDER.indexOf(a) >= URGENCY_ORDER.indexOf(b) ? a : b;
 const SELECT_REQUEST =
   'SELECT r.*, reporter.name AS requested_by_name, decider.name AS decided_by_name FROM work_requests r JOIN users reporter ON reporter.id = coalesce(r.requested_by, r.user_id) LEFT JOIN users decider ON r.decided_at IS NOT NULL AND decider.id = coalesce(r.decided_by, r.user_id)';
 const TRIAGE_ORDER =
@@ -355,8 +357,10 @@ const orderDescription = (request: WorkRequest) =>
 
 /**
  * Turn an open request into an open corrective work order in one transaction, through the
- * same checks, limit and audit as POST /work-orders. Urgency sets the priority unless the
- * triager chooses one; both records point at each other.
+ * same checks, limit and audit as POST /work-orders. Unless the triager chooses a priority,
+ * the order takes the more urgent of the one its urgency suggests and the one its asset's
+ * criticality class sets: an urgent report stays urgent, and a routine report on a class A
+ * asset is not left at medium. Both records point at each other.
  */
 export function acceptWorkRequest(
   db: DatabaseSync,
@@ -368,7 +372,16 @@ export function acceptWorkRequest(
 ) {
   return transaction(db, () => {
     const request = undecided(db, userId, id, input.version);
-    const priority = input.priority ?? PRIORITY[request.urgency];
+    const assetId =
+      input.assetId === undefined ? request.assetId : input.assetId;
+    const critical = assetId
+      ? getAsset(db, userId, assetId).criticality?.defaultPriority
+      : undefined;
+    const priority =
+      input.priority ??
+      (critical
+        ? moreUrgent(PRIORITY[request.urgency], critical)
+        : PRIORITY[request.urgency]);
     const workOrderId = openOrder(
       db,
       userId,
@@ -376,7 +389,7 @@ export function acceptWorkRequest(
         title: input.title ?? request.title,
         description: orderDescription(request),
         priority,
-        assetId: input.assetId === undefined ? request.assetId : input.assetId,
+        assetId,
         dueAt: input.dueAt ?? null,
         maintenanceType:
           input.maintenanceType === undefined

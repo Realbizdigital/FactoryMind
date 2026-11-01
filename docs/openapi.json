@@ -25786,7 +25786,8 @@
           },
           "priority": {
             "type": "string",
-            "enum": ["low", "medium", "high", "critical"]
+            "enum": ["low", "medium", "high", "critical"],
+            "description": "Without one, the asset's criticality class sets it (A high, B medium, C low), and medium for an asset never assessed or no asset."
           },
           "dueAt": {
             "anyOf": [
@@ -31979,7 +31980,7 @@
           "priority": {
             "type": "string",
             "enum": ["low", "medium", "high", "critical"],
-            "description": "Default from urgency: low to low, normal to medium, urgent to high."
+            "description": "Default: the more urgent of the priority the urgency suggests (low to low, normal to medium, urgent to high) and the one the asset's criticality class sets (A high, B medium, C low)."
           },
           "maintenanceType": {
             "type": ["string", "null"],

@@ -256,7 +256,8 @@ export const orderSchema = z
     assetId: idSchema.nullable().optional(),
     title: z.string().trim().min(1).max(160),
     description: z.string().max(4000).default(''),
-    priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
+    /** Without one, the asset's criticality class sets it (A high, B medium, C low), else medium. */
+    priority: z.enum(['low', 'medium', 'high', 'critical']).optional(),
     dueAt: z.string().datetime({ offset: true }).nullable().optional(),
     maintenanceType: maintenanceTypeSchema.nullable().optional(),
     /** Failure report: what failed, why, and what fixed it (codes from the catalogue). */

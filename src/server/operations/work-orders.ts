@@ -38,6 +38,7 @@ import {
   type StoredClocks,
   type WorkOrderSla,
 } from './sla';
+export type OrderPriority = NonNullable<OrderInput['priority']>;
 export type WorkOrder = {
   id: string;
   assetId: string | null;
@@ -258,7 +259,8 @@ export function countOrders(db: DatabaseSync, userId: string) {
 export function insertOrder(
   db: DatabaseSync,
   userId: string,
-  input: Pick<OrderInput, 'title' | 'description' | 'priority'> & {
+  input: Pick<OrderInput, 'title' | 'description'> & {
+    priority: OrderPriority;
     assetId?: string | null;
     dueAt?: string | null;
     maintenanceType?: OrderInput['maintenanceType'];
@@ -460,14 +462,20 @@ function auditReprioritization(
   );
 }
 
-/** Validate, insert and audit a new work order inside the caller's transaction. */
+/**
+ * Validate, insert and audit a new work order inside the caller's transaction. Without a
+ * priority, the order takes the one its asset's criticality class sets, and medium for an
+ * asset never assessed or no asset at all.
+ */
 export function openOrder(
   db: DatabaseSync,
   userId: string,
   input: OrderInput & { workRequestId?: string },
   now: number
 ) {
-  if (input.assetId) getAsset(db, userId, input.assetId);
+  const asset = input.assetId ? getAsset(db, userId, input.assetId) : null;
+  const priority =
+    input.priority ?? asset?.criticality?.defaultPriority ?? 'medium';
   assertFailureCodes(db, userId, {
     problem: input.problemCode,
     cause: input.causeCode,
@@ -489,7 +497,12 @@ export function openOrder(
       'STORAGE_LIMIT',
       'The work order account limit was reached.'
     );
-  const id = insertOrder(db, userId, { ...input, ...assignment }, now);
+  const id = insertOrder(
+    db,
+    userId,
+    { ...input, ...assignment, priority },
+    now
+  );
   audit(db, userId, 'work_order.created', id, {}, now);
   auditAssignment(db, userId, id, assignment.assigneeId, null, now);
   auditScheduledWeek(db, userId, id, input.scheduledWeek ?? null, null, now);

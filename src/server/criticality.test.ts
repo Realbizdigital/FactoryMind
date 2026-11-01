@@ -4,19 +4,26 @@ import { backendFixture } from '@/test/backend-fixtures';
 import { assessRisk } from '@/lib/criticality';
 import { runAsActor } from './audit';
 import {
+  acceptWorkRequest,
   assessCriticality,
   assetHierarchy,
   createAsset,
+  createOrder,
+  createWorkRequest,
   criticalityReport,
   CRITICALITY_REPORT_ASSET_LIMIT,
   getAsset,
   listAssets,
   patchAsset,
+  patchSlaTarget,
 } from './operations';
 import {
   assetPatchSchema,
   assetSchema,
   criticalityAssessmentSchema,
+  orderSchema,
+  workRequestAcceptSchema,
+  workRequestSchema,
 } from './contracts';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
@@ -424,5 +431,98 @@ describe('criticality report', () => {
     );
     expect(report.unassessed.items[0].name).toBe('Pump 000');
     expect(report.unassessed.truncated).toBe(true);
+  });
+});
+
+describe('default priority', () => {
+  /** One asset per class, plus one never assessed. */
+  function assets() {
+    const a = asset('Boiler');
+    const b = asset('Conveyor');
+    const c = asset('Fan');
+    assess(a.id);
+    assess(b.id, { safety: 2, production: 4, likelihood: 2 });
+    assess(c.id, { safety: 1, production: 2, likelihood: 1 });
+    return { a, b, c, none: asset('Pump') };
+  }
+  const order = (input: Record<string, unknown>) =>
+    createOrder(
+      fixture.db,
+      alice(),
+      orderSchema.parse({ title: 'Inspect', ...input }),
+      fixture.now()
+    );
+
+  it("opens work at its asset's class priority unless one is given", () => {
+    const { a, b, c, none } = assets();
+    expect(
+      [a, b, c, none].map((target) => order({ assetId: target.id }).priority)
+    ).toEqual(['high', 'medium', 'low', 'medium']);
+    expect(order({}).priority).toBe('medium');
+    expect(order({ assetId: a.id, priority: 'low' }).priority).toBe('low');
+    expect(order({ assetId: c.id, priority: 'critical' }).priority).toBe(
+      'critical'
+    );
+  });
+
+  it('runs the service-level clocks of the priority criticality chose', () => {
+    const { a, c } = assets();
+    patchSlaTarget(
+      fixture.db,
+      alice(),
+      'high',
+      { responseHours: 2, resolutionHours: 24, version: 0 },
+      fixture.now()
+    );
+    expect(order({ assetId: a.id }).sla.response).toMatchObject({
+      targetHours: 2,
+      state: 'on_track',
+    });
+    // Low has no targets here, so work on a class C asset is not measured.
+    expect(order({ assetId: c.id }).sla).toEqual({
+      response: null,
+      resolution: null,
+    });
+  });
+
+  it('accepts a request at the more urgent of its urgency and its asset class', () => {
+    const { a, b, c, none } = assets();
+    const actor = { memberId: null, tokenId: null, readsRequests: true };
+    let reported = 0;
+    const accept = (
+      urgency: string,
+      assetId: string | null,
+      input: Record<string, unknown> = {}
+    ) => {
+      const request = createWorkRequest(
+        fixture.db,
+        alice(),
+        actor,
+        workRequestSchema.parse({
+          title: `Noise ${(reported += 1)}`,
+          urgency,
+          assetId,
+        }),
+        fixture.now()
+      );
+      return acceptWorkRequest(
+        fixture.db,
+        alice(),
+        actor,
+        request.id,
+        workRequestAcceptSchema.parse({ version: request.version, ...input }),
+        fixture.now()
+      ).workOrder.priority;
+    };
+    expect(accept('low', a.id)).toBe('high');
+    expect(accept('urgent', c.id)).toBe('high');
+    expect(accept('normal', c.id)).toBe('medium');
+    expect(accept('low', b.id)).toBe('medium');
+    expect(accept('low', none.id)).toBe('low');
+    expect(accept('low', null)).toBe('low');
+    // The triager's choice wins, and an asset chosen at triage sets the class.
+    expect(accept('low', a.id, { priority: 'low' })).toBe('low');
+    expect(accept('low', c.id, { assetId: a.id })).toBe('high');
+    expect(accept('normal', a.id, { assetId: null })).toBe('medium');
   });
 });
