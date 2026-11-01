@@ -22785,6 +22785,171 @@
         "x-required-scope": "work-orders:read",
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
+    },
+    "/api/v1/planning/capacity": {
+      "get": {
+        "operationId": "get_planning_capacity",
+        "summary": "Maintenance capacity against scheduled work, by week",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "weeks",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "default": 4
+            },
+            "required": false,
+            "description": "Weeks to report, from the current ISO week."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CapacityReport"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "For each ISO week from the current one, the hours available to each craft, each technician and the whole crew against the estimated hours of open and in-progress work scheduled that week, plus the backlog (open work with no week, or a week that has ended) in crew-weeks, work scheduled later and warnings. Weeks are counted in UTC and every week counts in full.",
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
     }
   },
   "components": {
@@ -30159,6 +30324,302 @@
         "type": "string",
         "pattern": "^\\d{4}-W\\d{2}$",
         "description": "An ISO 8601 week such as 2026-W46 (Monday to Sunday, UTC)."
+      },
+      "CapacityCell": {
+        "type": "object",
+        "properties": {
+          "week": {
+            "$ref": "#/components/schemas/IsoWeek"
+          },
+          "availableHours": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "Hours available that week; null for work that names no craft, which anyone in the crew can do."
+          },
+          "plannedHours": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Estimated hours of open and in-progress work scheduled that week; work without an estimate counts as 0."
+          },
+          "orders": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "overloaded": {
+            "type": "boolean",
+            "description": "plannedHours exceeds availableHours."
+          }
+        },
+        "required": [
+          "week",
+          "availableHours",
+          "plannedHours",
+          "orders",
+          "overloaded"
+        ],
+        "additionalProperties": false
+      },
+      "CapacityWarning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "craft_unstaffed",
+              "assignee_inactive",
+              "unestimated",
+              "past_week",
+              "crew_overloaded",
+              "craft_overloaded",
+              "technician_overloaded"
+            ]
+          },
+          "week": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoWeek"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "technicianId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "week", "craft", "technicianId", "message"],
+        "additionalProperties": false
+      },
+      "CapacityReport": {
+        "type": "object",
+        "properties": {
+          "weeks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "week": {
+                  "$ref": "#/components/schemas/IsoWeek"
+                },
+                "startsOn": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "The Monday the week starts on (UTC)."
+                }
+              },
+              "required": ["week", "startsOn"],
+              "additionalProperties": false
+            }
+          },
+          "totals": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "$ref": "#/components/schemas/CapacityCell"
+            },
+            "description": "The whole crew: every active technician's weekly hours against all work scheduled that week."
+          },
+          "crafts": {
+            "type": "array",
+            "maxItems": 51,
+            "description": "Active crafts, retired crafts that still have work or hours, and work that names no craft (craft null, last), by name.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "craft": {
+                  "type": ["string", "null"],
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "technicians": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Active technicians who hold the craft (for craft null, every active technician)."
+                },
+                "load": {
+                  "type": "array",
+                  "maxItems": 12,
+                  "items": {
+                    "$ref": "#/components/schemas/CapacityCell"
+                  },
+                  "description": "One cell per week. A technician's hours are shared equally among the active crafts they hold."
+                }
+              },
+              "required": ["craft", "active", "technicians", "load"],
+              "additionalProperties": false
+            }
+          },
+          "technicians": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "Active technicians, and inactive ones with work scheduled in the horizon (with 0 hours available), by name.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "weeklyHours": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 168
+                },
+                "crafts": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  }
+                },
+                "load": {
+                  "type": "array",
+                  "maxItems": 12,
+                  "items": {
+                    "$ref": "#/components/schemas/CapacityCell"
+                  },
+                  "description": "One cell per week of the horizon."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "active",
+                "weeklyHours",
+                "crafts",
+                "load"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "backlog": {
+            "type": "object",
+            "properties": {
+              "orders": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "estimatedHours": {
+                "type": "number",
+                "minimum": 0
+              },
+              "unestimated": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Backlog orders without an estimate."
+              },
+              "pastWeek": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Backlog orders still scheduled in a week that has ended."
+              },
+              "crewWeeks": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "description": "Weeks the whole crew needs to clear the backlog's estimated hours; null without capacity."
+              },
+              "crafts": {
+                "type": "array",
+                "maxItems": 51,
+                "description": "By craft name, work that names no craft last.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "craft": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "orders": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "estimatedHours": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "crewWeeks": {
+                      "type": ["number", "null"],
+                      "minimum": 0,
+                      "description": "Weeks of the craft's capacity (the crew's for craft null) the backlog takes."
+                    }
+                  },
+                  "required": [
+                    "craft",
+                    "orders",
+                    "estimatedHours",
+                    "crewWeeks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "orders",
+              "estimatedHours",
+              "unestimated",
+              "pastWeek",
+              "crewWeeks",
+              "crafts"
+            ],
+            "additionalProperties": false
+          },
+          "later": {
+            "type": "object",
+            "properties": {
+              "orders": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "estimatedHours": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": ["orders", "estimatedHours"],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapacityWarning"
+            },
+            "description": "Work that cannot be planned as it stands, then each week's crew, craft and technician overloads."
+          }
+        },
+        "required": [
+          "weeks",
+          "totals",
+          "crafts",
+          "technicians",
+          "backlog",
+          "later",
+          "warnings"
+        ],
+        "additionalProperties": false
       }
     }
   }

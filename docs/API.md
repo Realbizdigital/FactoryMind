@@ -84,6 +84,7 @@ All paths below have the `/api/v1` prefix.
 | GET/POST         | /technicians                                             | Owner                   | Pagination, active, craft / memberId or name, crafts, hours |
 | GET/PATCH        | /technicians/{id}                                        | Owner                   | UUID / version, name, crafts, weeklyHours, active           |
 | GET              | /my-work                                                 | Owner                   | limit, offset; the caller's open assigned work              |
+| GET              | /planning/capacity                                       | Owner                   | weeks (1-12); load by week, craft and technician            |
 | GET/POST         | /maintenance-schedules                                   | Session                 | limit, offset, assetId, active / schedule fields            |
 | POST             | /maintenance-schedules/run                               | Session                 | No body; opens due work orders                              |
 | GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner                   | UUID / version and changed fields / version                 |
@@ -282,6 +283,15 @@ GET `/my-work` (work-orders:read) is the caller's own queue: the open and in-pro
 
 Work orders carry `scheduledWeek`, the ISO 8601 week the work is planned for, such as `2026-W46` (Monday to Sunday, counted in UTC like every server time), or null while the order waits in the backlog. POST `/work-orders` and PATCH `/work-orders/{id}` (work-orders:write) set it; on PATCH, omitting it keeps the week and `null` clears it. Weeks that do not exist, such as `2025-W53`, return 400. The week stays on completed and cancelled orders as a record of when the work was planned, and can still be corrected. Changes are audited as `work_order.scheduled` (with `week` and `previousWeek`) or `work_order.unscheduled` (with `previousWeek`). GET `/work-orders?scheduledWeek=2026-W46` lists one week's orders.
 
+GET `/planning/capacity` (work-orders:read, every role) sets the hours the crew has against the work scheduled each week, for `weeks` weeks (1-12, default 4) from the current one. `weeks` lists each week with the Monday it `startsOn`; `totals`, each row of `crafts` and each row of `technicians` carry one `load` cell per week with `availableHours`, `plannedHours` (the estimated hours of open and in-progress orders scheduled that week), `orders` and `overloaded` (planned above available).
+
+- A technician's weekly hours are shared equally among the active crafts they hold, so the crafts add up to the crew and someone who holds two crafts is never counted twice. Inactive technicians and retired crafts have no hours. `totals` is every active technician's hours against all scheduled work.
+- Work that names no craft can be done by anyone, so it has a row with `craft: null` and `availableHours: null`, bounded only by `totals`.
+- Every week counts in full, the current one included. Work without an estimate counts as 0 hours.
+- `technicians` lists active technicians and inactive ones that still have work in the horizon, with 0 hours available.
+- `backlog` is the open work with no week, or a week that has already ended (`pastWeek`): `orders`, `estimatedHours`, `unestimated` and `crewWeeks`, the weeks the whole crew needs to clear it (null without capacity), also per craft in `backlog.crafts`, where each craft's backlog is measured in weeks of that craft's capacity. `later` counts work scheduled after the horizon.
+- `warnings` lists, each with a `code` and a plain `message`: `craft_unstaffed` (work needs a craft no active technician has hours for), `assignee_inactive`, `unestimated` and `past_week` counts, then each week's `crew_overloaded`, `craft_overloaded` (with `craft`) and `technician_overloaded` (with `technicianId`).
+
 ## Capacity planning
 
 POST /planning/calculate requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff. Ranges and formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner uses the same pure calculation locally without authentication.
@@ -336,7 +346,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | telemetry:write    | Ingest telemetry                                                         |
 | reports:read       | List/get/export reports                                                  |
 | reports:write      | Create/import/edit/delete reports                                        |
-| work-orders:read   | Work orders, work requests, schedules, reliability, costs, technicians   |
+| work-orders:read   | Work orders, requests, schedules, reliability, costs, crew, capacity     |
 | work-orders:write  | Work orders, schedules, run; labor entries; accept/decline work requests |
 | planning:calculate | POST /planning/calculate and /planning/line                              |
 | summary:read       | GET /summary                                                             |
@@ -436,7 +446,7 @@ POST `/maintenance-schedules` creates a recurring plan: `title` (1-160), optiona
 
 POST `/maintenance-schedules/run` opens work orders and returns `generated` (`scheduleId`, `workOrderId`, `dueAt`), `skippedOccurrences`, `skippedRetiredAssets` and `limited`. For each active schedule whose `nextDueAt` minus `leadDays` has arrived:
 
-- The pending occurrence becomes an open work order with the schedule's title, description, priority, type, asset, craft and estimate, `dueAt` equal to the occurrence and `scheduleId` set. The order is unassigned.
+- The pending occurrence becomes an open work order with the schedule's title, description, priority, type, asset, craft and estimate, `dueAt` equal to the occurrence and `scheduleId` set. The order is unassigned and has no scheduled week, so its estimate joins the backlog that GET `/planning/capacity` reports until it is planned.
 - Later occurrences that are already in the past are skipped and counted rather than flooding the backlog, so a long-idle schedule yields one overdue order. If the next future occurrence is within the lead time it is opened too.
 - `nextDueAt` advances past everything generated or skipped, and `lastGeneratedAt` records the run.
 - Schedules for retired assets do not run and keep their dates. Generation stops with `limited: true` at the account work-order limit.

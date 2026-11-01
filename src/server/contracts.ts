@@ -420,6 +420,10 @@ export const technicianFiltersSchema = paginationSchema
     craft: craftNameSchema.optional(),
   })
   .strict();
+/** How many weeks, from the current one, capacity planning looks at. */
+export const capacityFiltersSchema = z
+  .object({ weeks: z.coerce.number().int().min(1).max(12).default(4) })
+  .strict();
 export type WorkRequestInput = z.infer<typeof workRequestSchema>;
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
 export type AssetInput = z.infer<typeof assetSchema>;
