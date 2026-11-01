@@ -28,10 +28,12 @@ import {
 } from './technicians';
 import {
   assertReclassifiable,
+  assertReprioritizable,
   clocksAfterChange,
   recordSlaBreaches,
   slaDueTimes,
   slaFromRow,
+  stoppedClocks,
   storedClocks,
   type StoredClocks,
   type WorkOrderSla,
@@ -409,6 +411,7 @@ function auditReclassification(
   now: number
 ) {
   if (type.from === type.to) return;
+  const stopped = stoppedClocks(clocks.before, clocks.after);
   audit(
     db,
     userId,
@@ -417,12 +420,41 @@ function auditReclassification(
     {
       maintenanceType: type.to,
       previousMaintenanceType: type.from,
-      responseClockStopped:
-        clocks.before.responseDueAt !== null &&
-        clocks.after.responseDueAt === null,
-      resolutionClockStopped:
-        clocks.before.resolutionDueAt !== null &&
-        clocks.after.resolutionDueAt === null,
+      responseClockStopped: stopped.response,
+      resolutionClockStopped: stopped.resolution,
+    },
+    now
+  );
+}
+
+/**
+ * Record a change of priority, after the change it belongs to, with the due times it left
+ * on both clocks: re-timed, started or stopped, or kept where a clock had already settled.
+ */
+function auditReprioritization(
+  db: DatabaseSync,
+  userId: string,
+  id: string,
+  priority: { from: string; to: string },
+  clocks: { before: StoredClocks; after: StoredClocks },
+  now: number
+) {
+  if (priority.from === priority.to) return;
+  const stopped = stoppedClocks(clocks.before, clocks.after);
+  audit(
+    db,
+    userId,
+    'work_order.reprioritized',
+    id,
+    {
+      priority: priority.to,
+      previousPriority: priority.from,
+      responseDueAt: clocks.after.responseDueAt,
+      previousResponseDueAt: clocks.before.responseDueAt,
+      resolutionDueAt: clocks.after.resolutionDueAt,
+      previousResolutionDueAt: clocks.before.resolutionDueAt,
+      responseClockStopped: stopped.response,
+      resolutionClockStopped: stopped.resolution,
     },
     now
   );
@@ -598,6 +630,8 @@ export function patchOrder(
       },
       now
     );
+    if (priority !== old.priority)
+      assertReprioritizable(old.sla, stoppedClocks(before, clocks));
     if (status === 'cancelled' && old.status !== 'cancelled')
       cancelOrderPermit(db, userId, id, now);
     db.prepare(
@@ -643,6 +677,14 @@ export function patchOrder(
       userId,
       id,
       { from: old.maintenanceType, to: maintenanceType },
+      { before, after: clocks },
+      now
+    );
+    auditReprioritization(
+      db,
+      userId,
+      id,
+      { from: old.priority, to: priority },
       { before, after: clocks },
       now
     );

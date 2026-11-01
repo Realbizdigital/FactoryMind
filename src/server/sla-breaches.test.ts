@@ -205,6 +205,7 @@ describe('recording breaches', () => {
 
   it('never fires a breach again or takes it back', async () => {
     targets(fixture.alice.id, 'critical', 1, 4);
+    targets(fixture.alice.id, 'low', 24, 72);
     const order = await open({ priority: 'critical' });
     fixture.advance(2 * HOUR);
     await read(order);

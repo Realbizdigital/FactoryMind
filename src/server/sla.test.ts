@@ -387,6 +387,90 @@ describe('clocks on work orders', () => {
     });
   });
 
+  it('audits each priority change with the due times it left on both clocks', () => {
+    setTargets('critical', 1, 4);
+    setTargets('medium', 8, 48);
+    const order = open({ priority: 'medium' });
+    const opened = Date.parse(order.createdAt);
+    const due = (hours: number) => iso(opened + hours * HOUR);
+    fixture.advance(0.5 * HOUR);
+    patch(order, { priority: 'critical' });
+    patch(order, { priority: 'low' });
+    patch(order, { priority: 'medium' });
+    expect(events('work_order.reprioritized')).toEqual([
+      {
+        priority: 'critical',
+        previousPriority: 'medium',
+        responseDueAt: due(1),
+        previousResponseDueAt: due(8),
+        resolutionDueAt: due(4),
+        previousResolutionDueAt: due(48),
+        responseClockStopped: false,
+        resolutionClockStopped: false,
+      },
+      // A priority without targets stops both clocks, and the log says so.
+      {
+        priority: 'low',
+        previousPriority: 'critical',
+        responseDueAt: null,
+        previousResponseDueAt: due(1),
+        resolutionDueAt: null,
+        previousResolutionDueAt: due(4),
+        responseClockStopped: true,
+        resolutionClockStopped: true,
+      },
+      {
+        priority: 'medium',
+        previousPriority: 'low',
+        responseDueAt: due(8),
+        previousResponseDueAt: null,
+        resolutionDueAt: due(48),
+        previousResolutionDueAt: null,
+        responseClockStopped: false,
+        resolutionClockStopped: false,
+      },
+    ]);
+    // An edit that keeps the priority records no change of it.
+    patch(order, { title: 'Pump leaking badly', priority: 'medium' });
+    expect(events('work_order.reprioritized')).toHaveLength(3);
+  });
+
+  it('refuses to stop the clocks of late work by changing its priority, cancelled or not', () => {
+    setTargets('high', 2, 24);
+    setTargets('medium', 8, null);
+    setTargets('critical', 1, 4);
+    const late = open({ priority: 'high', title: 'Late' });
+    const met = open({ priority: 'high', title: 'Started in time' });
+    fixture.advance(HOUR);
+    patch(met, { status: 'in_progress' });
+    fixture.advance(2 * HOUR);
+    // No targets at all, or none for the clock still running: both would hide it.
+    for (const priority of ['low', 'medium'])
+      expect(code(() => patch(late, { priority }))).toBe('SLA_BREACHED');
+    patch(late, { status: 'cancelled' });
+    expect(code(() => patch(late, { priority: 'low' }))).toBe('SLA_BREACHED');
+    // A priority that keeps measuring the running clock is still allowed, and re-times it.
+    expect(patch(late, { priority: 'critical' }).sla).toMatchObject({
+      response: { targetHours: 2, state: 'breached' },
+      resolution: { targetHours: 4 },
+    });
+    // Work that has missed nothing may still move to a priority without targets.
+    expect(patch(met, { priority: 'low' }).sla).toMatchObject({
+      response: { state: 'met' },
+      resolution: null,
+    });
+    expect(
+      events('work_order.reprioritized').map((event) => [
+        event.priority,
+        event.responseClockStopped,
+        event.resolutionClockStopped,
+      ])
+    ).toEqual([
+      ['critical', false, false],
+      ['low', false, true],
+    ]);
+  });
+
   it('stops measuring work that becomes planned and starts when it becomes corrective', () => {
     setTargets('high', 2, 24);
     const order = open({ priority: 'high' });

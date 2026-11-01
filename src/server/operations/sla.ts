@@ -184,6 +184,35 @@ export function assertReclassifiable(
     );
 }
 
+/** Which running clocks a change stopped: those that had a due time and no longer have one. */
+export function stoppedClocks(before: StoredClocks, after: StoredClocks) {
+  return {
+    response: before.responseDueAt !== null && after.responseDueAt === null,
+    resolution:
+      before.resolutionDueAt !== null && after.resolutionDueAt === null,
+  };
+}
+
+/**
+ * Refuse a priority change that stops a running clock on work that has already missed a
+ * target. A priority without targets measures nothing, so moving late work there would
+ * stop its remaining clock as surely as making it planned work.
+ */
+export function assertReprioritizable(
+  sla: WorkOrderSla,
+  stopped: ReturnType<typeof stoppedClocks>
+) {
+  if (
+    (stopped.response || stopped.resolution) &&
+    (sla.response?.state === 'breached' || sla.resolution?.state === 'breached')
+  )
+    throw new ApiError(
+      409,
+      'SLA_BREACHED',
+      'This work already missed a service-level target, so it cannot move to a priority that stops measuring it.'
+    );
+}
+
 /**
  * When the clocks of an order opened at `openedAt` fall due under the workspace's current
  * targets for its priority. Planned work runs no clocks.
