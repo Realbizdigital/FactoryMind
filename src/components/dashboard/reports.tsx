@@ -2,30 +2,19 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import {
   filterHistory,
-  historyCsv,
   HISTORY_EVENT,
   HISTORY_KEY,
-  kindLabels,
   readHistory,
   writeHistory,
   type AnalysisRecord,
 } from '@/lib/analysis-history';
-const selectStyle = 'h-10 w-full rounded-md border bg-background px-3 text-sm';
+import { downloadReportsCsv } from './reports-export';
+import { ReportsDeleteDialog } from './reports-delete-dialog';
+import { ReportCard } from './report-card';
+import { emptyFilters, ReportFilters } from './reports-filters';
 function samples(): AnalysisRecord[] {
   return [
     {
@@ -80,13 +69,7 @@ export function Reports() {
   const [sampleRecords, setRecords] = useState<AnalysisRecord[]>([]);
   const [mutationError, setError] = useState('');
   const [demo, setDemo] = useState(false);
-  const [filters, setFilters] = useState({
-    kind: '',
-    status: '',
-    search: '',
-    since: '',
-    until: '',
-  });
+  const [filters, setFilters] = useState(emptyFilters);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const snapshot = useSyncExternalStore(
     subscribeHistory,
@@ -162,22 +145,15 @@ export function Reports() {
         <Button
           disabled={!visible.length}
           onClick={() => {
-            try {
-              const url = URL.createObjectURL(
-                new Blob(['\uFEFF' + historyCsv(visible)], {
-                  type: 'text/csv;charset=utf-8;',
-                })
-              );
-              const anchor = document.createElement('a');
-              anchor.href = url;
-              anchor.download = demo
-                ? 'factorymind-sample-reports.csv'
-                : 'factorymind-reports.csv';
-              anchor.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            } catch {
+            if (
+              !downloadReportsCsv(
+                visible,
+                demo
+                  ? 'factorymind-sample-reports.csv'
+                  : 'factorymind-reports.csv'
+              )
+            )
               setError('The report could not be downloaded in this browser.');
-            }
           }}
         >
           Export filtered CSV
@@ -225,88 +201,7 @@ export function Reports() {
         production outcomes. The ergonomics average includes {ergonomics.length}{' '}
         matching scored reports; other analysis types are excluded.
       </p>
-      <div className="grid gap-4 md:grid-cols-3">
-        <div>
-          <Label htmlFor="report-search">Search reports</Label>
-          <Input
-            id="report-search"
-            value={filters.search}
-            onChange={(event) =>
-              setFilters({ ...filters, search: event.target.value })
-            }
-          />
-        </div>
-        <div>
-          <Label htmlFor="report-type">Analysis type</Label>
-          <select
-            id="report-type"
-            className={selectStyle}
-            value={filters.kind}
-            onChange={(event) =>
-              setFilters({ ...filters, kind: event.target.value })
-            }
-          >
-            <option value="">All types</option>
-            {Object.entries(kindLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <Label htmlFor="report-status">Review status</Label>
-          <select
-            id="report-status"
-            className={selectStyle}
-            value={filters.status}
-            onChange={(event) =>
-              setFilters({ ...filters, status: event.target.value })
-            }
-          >
-            <option value="">All statuses</option>
-            <option value="new">Awaiting review</option>
-            <option value="reviewed">Reviewed</option>
-          </select>
-        </div>
-        <div>
-          <Label htmlFor="report-from">From date (UTC)</Label>
-          <Input
-            id="report-from"
-            type="date"
-            value={filters.since}
-            onChange={(event) =>
-              setFilters({ ...filters, since: event.target.value })
-            }
-          />
-        </div>
-        <div>
-          <Label htmlFor="report-to">Through date (UTC)</Label>
-          <Input
-            id="report-to"
-            type="date"
-            value={filters.until}
-            onChange={(event) =>
-              setFilters({ ...filters, until: event.target.value })
-            }
-          />
-        </div>
-        <Button
-          variant="ghost"
-          className="self-end"
-          onClick={() =>
-            setFilters({
-              kind: '',
-              status: '',
-              search: '',
-              since: '',
-              until: '',
-            })
-          }
-        >
-          Reset filters
-        </Button>
-      </div>
+      <ReportFilters filters={filters} onChange={setFilters} />
       {invalidDates && (
         <p role="alert" className="text-destructive">
           The from date must be on or before the through date.
@@ -333,117 +228,40 @@ export function Reports() {
       )}
       <div className="space-y-4">
         {visible.map((record) => (
-          <Card key={record.id}>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="text-lg">{record.title}</CardTitle>
-                <span className="text-sm">
-                  {record.status === 'reviewed'
-                    ? 'Reviewed'
-                    : 'Awaiting review'}
-                </span>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {kindLabels[record.kind]} -{' '}
-                <time dateTime={record.createdAt}>
-                  {new Date(record.createdAt).toLocaleString()}
-                </time>
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="whitespace-pre-wrap break-words text-sm">
-                {record.summary}
-              </p>
-              <dl className="flex flex-wrap gap-4 text-sm">
-                {Object.entries(record.metrics).map(([key, value]) => (
-                  <div key={key}>
-                    <dt className="text-muted-foreground">
-                      {
-                        {
-                          throughput: 'Predicted throughput',
-                          energy: 'Energy (kWh)',
-                          ergonomics: 'Ergonomics / 100',
-                          confidence: 'Confidence (%)',
-                          goodUnits: 'Planned good units',
-                          dailyCost: 'Planned daily cost',
-                        }[key]
+          <ReportCard
+            key={record.id}
+            record={record}
+            readOnly={demo}
+            onToggleReview={() =>
+              mutate((current) =>
+                current.map((item) =>
+                  item.id === record.id
+                    ? {
+                        ...item,
+                        status: item.status === 'new' ? 'reviewed' : 'new',
                       }
-                    </dt>
-                    <dd className="font-medium">{value?.toLocaleString()}</dd>
-                  </div>
-                ))}
-              </dl>
-              {!demo && (
-                <div className="flex gap-3">
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      mutate((current) =>
-                        current.map((item) =>
-                          item.id === record.id
-                            ? {
-                                ...item,
-                                status:
-                                  item.status === 'new' ? 'reviewed' : 'new',
-                              }
-                            : item
-                        )
-                      )
-                    }
-                  >
-                    {record.status === 'new'
-                      ? 'Mark reviewed'
-                      : 'Reopen review'}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => setPendingDelete(record.id)}
-                  >
-                    Delete report
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                    : item
+                )
+              )
+            }
+            onDelete={() => setPendingDelete(record.id)}
+          />
         ))}
       </div>
-      <AlertDialog
-        open={pendingDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
+      <ReportsDeleteDialog
+        pending={pendingDelete}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={(target) => {
+          mutate(
+            (current) =>
+              target === 'all'
+                ? []
+                : current.filter((record) => record.id !== target),
+            target === 'all'
+          );
+          setPendingDelete(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {pendingDelete === 'all'
-                ? 'Clear all saved reports?'
-                : 'Delete this report?'}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              This removes browser-stored summaries permanently. Export reports
-              first if you need a copy.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                mutate(
-                  (current) =>
-                    pendingDelete === 'all'
-                      ? []
-                      : current.filter((record) => record.id !== pendingDelete),
-                  pendingDelete === 'all'
-                );
-                setPendingDelete(null);
-              }}
-            >
-              Confirm deletion
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </div>
   );
 }

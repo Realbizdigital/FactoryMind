@@ -139,6 +139,11 @@ export const telemetryFiltersSchema = paginationSchema
       Date.parse(data.since) <= Date.parse(data.until),
     'Invalid date range.'
   );
+export const maintenanceTypeSchema = z.enum([
+  'corrective',
+  'preventive',
+  'inspection',
+]);
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -146,6 +151,7 @@ export const orderSchema = z
     description: z.string().max(4000).default(''),
     priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
     dueAt: z.string().datetime({ offset: true }).nullable().optional(),
+    maintenanceType: maintenanceTypeSchema.nullable().optional(),
   })
   .strict();
 export const orderPatchSchema = orderSchema
@@ -172,6 +178,7 @@ export const orderFiltersSchema = paginationSchema
     assetId: idSchema.optional(),
     dueBefore: z.string().datetime({ offset: true }).optional(),
     sort: z.enum(['newest', 'due']).default('newest'),
+    maintenanceType: maintenanceTypeSchema.optional(),
     status: z
       .enum(['open', 'in_progress', 'completed', 'cancelled'])
       .optional(),
@@ -189,3 +196,184 @@ export const telemetrySummarySchema = z
     until: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
+
+const alertOperator = z.enum(['gt', 'gte', 'lt', 'lte']);
+const alertSeverity = z.enum(['warning', 'critical']);
+const metricName = z.string().trim().min(1).max(64);
+export const alertRuleSchema = z
+  .object({
+    assetId: idSchema,
+    name: z.string().trim().min(1).max(120),
+    metric: metricName,
+    operator: alertOperator,
+    threshold: z.number().finite().min(-1e12).max(1e12),
+    severity: alertSeverity.default('warning'),
+    enabled: z.boolean().default(true),
+    createWorkOrder: z.boolean().default(false),
+  })
+  .strict();
+export const alertRulePatchSchema = alertRuleSchema
+  .omit({ assetId: true })
+  .partial()
+  .extend({
+    severity: alertSeverity.optional(),
+    enabled: z.boolean().optional(),
+    createWorkOrder: z.boolean().optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const alertRuleFiltersSchema = paginationSchema
+  .extend({ assetId: idSchema.optional() })
+  .strict();
+export const alertFiltersSchema = paginationSchema
+  .extend({
+    status: z.enum(['open', 'acknowledged', 'resolved', 'active']).optional(),
+    severity: alertSeverity.optional(),
+    assetId: idSchema.optional(),
+  })
+  .strict();
+export const alertPatchSchema = z
+  .object({
+    status: z.enum(['open', 'acknowledged', 'resolved']),
+    version: z.number().int().positive(),
+  })
+  .strict();
+export type AlertRuleInput = z.infer<typeof alertRuleSchema>;
+export const telemetryAnomalySchema = z
+  .object({
+    metric: metricName,
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    cutoff: z.coerce.number().min(2).max(10).default(3.5),
+    projectTo: z.coerce.number().finite().min(-1e12).max(1e12).optional(),
+  })
+  .strict();
+export const reliabilityFiltersSchema = z
+  .object({
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    assetId: idSchema.optional(),
+  })
+  .strict();
+const priorityLevel = z.enum(['low', 'medium', 'high', 'critical']);
+const plannedType = z.enum(['preventive', 'inspection']);
+const leadBeforeInterval = (data: {
+  leadDays?: number;
+  intervalDays?: number;
+}) =>
+  data.leadDays === undefined ||
+  data.intervalDays === undefined ||
+  data.leadDays < data.intervalDays;
+export const scheduleSchema = z
+  .object({
+    assetId: idSchema.nullable().optional(),
+    title: z.string().trim().min(1).max(160),
+    description: z.string().max(4000).default(''),
+    priority: priorityLevel.default('medium'),
+    maintenanceType: plannedType.default('preventive'),
+    intervalDays: z.number().int().min(1).max(3650),
+    leadDays: z.number().int().min(0).max(365).default(0),
+    firstDueAt: z.string().datetime({ offset: true }),
+    active: z.boolean().default(true),
+  })
+  .strict()
+  .refine(leadBeforeInterval, {
+    message: 'leadDays must be shorter than intervalDays.',
+    path: ['leadDays'],
+  });
+export const schedulePatchSchema = z
+  .object({
+    assetId: idSchema.nullable().optional(),
+    title: z.string().trim().min(1).max(160).optional(),
+    description: z.string().max(4000).optional(),
+    priority: priorityLevel.optional(),
+    maintenanceType: plannedType.optional(),
+    intervalDays: z.number().int().min(1).max(3650).optional(),
+    leadDays: z.number().int().min(0).max(365).optional(),
+    nextDueAt: z.string().datetime({ offset: true }).optional(),
+    active: z.boolean().optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const scheduleFiltersSchema = paginationSchema
+  .extend({
+    assetId: idSchema.optional(),
+    active: z.enum(['true', 'false']).optional(),
+  })
+  .strict();
+export type ScheduleInput = z.infer<typeof scheduleSchema>;
+const downtimeReasonSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(80),
+    minutes: z.number().finite().min(0).max(10080),
+  })
+  .strict();
+const runFields = {
+  assetId: idSchema,
+  startedAt: z.string().datetime({ offset: true }),
+  endedAt: z.string().datetime({ offset: true }),
+  plannedMinutes: z.number().finite().positive().max(10080),
+  downtimeMinutes: z.number().finite().min(0).max(10080),
+  downtimeReasons: z
+    .array(downtimeReasonSchema)
+    .max(50)
+    .refine(
+      (items) =>
+        new Set(items.map((item) => item.reason.toLowerCase())).size ===
+        items.length,
+      'List each downtime reason once.'
+    ),
+  idealCycleSeconds: z.number().finite().min(0.001).max(86400),
+  totalCount: z.number().int().min(0).max(1e9),
+  goodCount: z.number().int().min(0).max(1e9),
+  notes: z.string().max(2000),
+};
+export const productionRunSchema = z
+  .object({
+    ...runFields,
+    downtimeMinutes: runFields.downtimeMinutes.default(0),
+    downtimeReasons: runFields.downtimeReasons.default([]),
+    notes: runFields.notes.default(''),
+  })
+  .strict();
+export const productionRunPatchSchema = z
+  .object(runFields)
+  .partial()
+  .extend({ version: z.number().int().positive() })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const productionRunFiltersSchema = paginationSchema
+  .extend({
+    assetId: idSchema.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+export const oeeFiltersSchema = z
+  .object({
+    assetId: idSchema.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+export type ProductionRunInput = z.infer<typeof productionRunSchema>;

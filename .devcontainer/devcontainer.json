@@ -1,0 +1,24 @@
+{
+  "name": "FactoryMind",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:1-22-bookworm",
+  "forwardPorts": [9002],
+  "portsAttributes": {
+    "9002": { "label": "FactoryMind dev server", "onAutoForward": "notify" }
+  },
+  "containerEnv": {
+    "NEXT_TELEMETRY_DISABLED": "1",
+    "FACTORYMIND_DB_PATH": "${containerWorkspaceFolder}/data/factorymind.sqlite"
+  },
+  "postCreateCommand": "npm ci && node -e \"const fs=require('node:fs');if(!fs.existsSync('.env.local'))fs.copyFileSync('.env.example','.env.local')\" && npm run db:migrate",
+  "postAttachCommand": "echo 'Run npm run dev, then open http://localhost:9002 (keep that exact origin).'",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "vitest.explorer",
+        "ms-playwright.playwright"
+      ]
+    }
+  }
+}

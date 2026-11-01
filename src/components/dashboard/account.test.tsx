@@ -61,6 +61,11 @@ it('shows authentication errors without discarding the form', async () => {
 it('signs out and removes the integration controls', async () => {
   vi.mocked(apiRequest).mockResolvedValue({ user, registrationEnabled: true });
   render(<AccountPanel />);
+  expect(
+    await screen.findByRole('link', {
+      name: 'Download all my account data (JSON)',
+    })
+  ).toHaveAttribute('href', '/api/v1/account/export');
   fireEvent.click(
     await screen.findByRole('button', { name: 'Sign out all sessions' })
   );

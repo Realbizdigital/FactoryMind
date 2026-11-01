@@ -4,7 +4,7 @@
 
 Use Node.js 22.13 or newer (CI covers Node 22 and 24). Install with npm ci and follow the README environment configuration. Use an isolated database for experiments. Never copy production credentials or private records into a test fixture.
 
-Before submitting a change:
+Before submitting a change, run `npm run test:all` (all offline checks, build and production smoke), or the individual steps:
 
 ```sh
 npm run lint
@@ -23,6 +23,10 @@ The smoke runner creates a disposable database, starts a production server, exer
 ## Change scope
 
 Keep each fix or feature in a focused commit with its behavioral regression tests. Explain the user-visible problem, resulting behavior, checks performed and remaining limitations. Avoid mixing formatting changes into unrelated features. Preserve real authorship and history. Use branches and pull requests for review when working with other contributors.
+
+## Dependency constraints
+
+package.json overrides minimatch to 11.x because the denial-of-service advisory GHSA-g3hv-75wg-m249 has no fix for 3.x. Some rules in eslint-plugin-import, eslint-plugin-jsx-a11y and eslint-plugin-react still call the minimatch 3 function export and crash on 11.x (for example import/order, jsx-a11y/label-has-associated-control and react/jsx-pascal-case). `src/test/lint-minimatch.test.ts` fails if the lint configuration enables any of them. Drop the override once those plugins move to minimatch 11.
 
 ## Contracts and data
 

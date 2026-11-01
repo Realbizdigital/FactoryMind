@@ -10,6 +10,8 @@ Copy .env.example to .env.local for npm-based development. The default Docker Co
 | FACTORYMIND_REGISTRATION_TOKEN_FILE  | unset                          | Alternative UTF-8 file-mounted invitation; never combine with a direct token               |
 | SESSION_HOURS                        | 8                              | Session lifetime, integer 1-168                                                            |
 | LOG_LEVEL                            | info                           | Pino fatal/error/warn/info/debug/trace; invalid values fall back to info                   |
+| FACTORYMIND_METRICS_TOKEN            | empty                          | Opt-in Prometheus scrape secret, 32-256 characters; blank leaves /api/metrics at 404       |
+| FACTORYMIND_METRICS_TOKEN_FILE       | unset                          | Alternative file-mounted scrape secret; never combine with a direct token                  |
 | PORT                                 | runtime-managed                | Standalone HTTP port; container listens on 3000                                            |
 | HOSTNAME                             | runtime-managed                | Bind address; container uses 0.0.0.0                                                       |
 | FACTORYMIND_PORT                     | 9002                           | Compose host port; update APP_ORIGIN if changing it                                        |

@@ -32,6 +32,45 @@ CREATE TABLE telemetry_batches (user_id TEXT NOT NULL REFERENCES users(id), asse
 CREATE INDEX telemetry_batches_expiry ON telemetry_batches(created_ms);
 `,
   },
+  {
+    version: 3,
+    sql: `
+CREATE TABLE alert_rules (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), name TEXT NOT NULL, metric TEXT NOT NULL, operator TEXT NOT NULL CHECK(operator IN ('gt','gte','lt','lte')), threshold REAL NOT NULL, severity TEXT NOT NULL CHECK(severity IN ('warning','critical')), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), create_work_order INTEGER NOT NULL CHECK(create_work_order IN (0,1)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX alert_rules_owner ON alert_rules(user_id, created_at DESC, id DESC);
+CREATE INDEX alert_rules_asset ON alert_rules(user_id, asset_id, enabled);
+CREATE TABLE alerts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), rule_id TEXT REFERENCES alert_rules(id) ON DELETE SET NULL, asset_id TEXT NOT NULL REFERENCES assets(id), work_order_id TEXT REFERENCES work_orders(id), rule_name TEXT NOT NULL, metric TEXT NOT NULL, operator TEXT NOT NULL CHECK(operator IN ('gt','gte','lt','lte')), threshold REAL NOT NULL, severity TEXT NOT NULL CHECK(severity IN ('warning','critical')), status TEXT NOT NULL CHECK(status IN ('open','acknowledged','resolved')), first_value REAL NOT NULL, last_value REAL NOT NULL, peak_value REAL NOT NULL, occurrences INTEGER NOT NULL CHECK(occurrences > 0), first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, cleared_at TEXT, acknowledged_at TEXT, resolved_at TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX alerts_owner_seen ON alerts(user_id, status, last_seen_at DESC, id DESC);
+CREATE UNIQUE INDEX alerts_active_rule ON alerts(rule_id) WHERE status != 'resolved';
+`,
+  },
+  {
+    version: 4,
+    sql: `
+ALTER TABLE work_orders ADD COLUMN maintenance_type TEXT CHECK(maintenance_type IS NULL OR maintenance_type IN ('corrective','preventive','inspection'));
+ALTER TABLE work_orders ADD COLUMN started_at TEXT;
+ALTER TABLE work_orders ADD COLUMN completed_at TEXT;
+CREATE INDEX work_orders_completed ON work_orders(user_id, completed_at);
+CREATE INDEX work_orders_asset_created ON work_orders(user_id, asset_id, created_at);
+`,
+  },
+  {
+    version: 5,
+    sql: `
+CREATE TABLE maintenance_schedules (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT REFERENCES assets(id), title TEXT NOT NULL, description TEXT NOT NULL, priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), maintenance_type TEXT NOT NULL CHECK(maintenance_type IN ('preventive','inspection')), interval_days INTEGER NOT NULL CHECK(interval_days BETWEEN 1 AND 3650), lead_days INTEGER NOT NULL CHECK(lead_days >= 0 AND lead_days < interval_days), next_due_at TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), last_generated_at TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX maintenance_schedules_owner ON maintenance_schedules(user_id, created_at DESC, id DESC);
+CREATE INDEX maintenance_schedules_due ON maintenance_schedules(user_id, active, next_due_at);
+ALTER TABLE work_orders ADD COLUMN schedule_id TEXT REFERENCES maintenance_schedules(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX work_orders_schedule_due ON work_orders(schedule_id, due_at) WHERE schedule_id IS NOT NULL;
+`,
+  },
+  {
+    version: 6,
+    sql: `
+CREATE TABLE production_runs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), started_at TEXT NOT NULL, ended_at TEXT NOT NULL, planned_minutes REAL NOT NULL CHECK(planned_minutes > 0), downtime_minutes REAL NOT NULL CHECK(downtime_minutes >= 0 AND downtime_minutes <= planned_minutes), ideal_cycle_seconds REAL NOT NULL CHECK(ideal_cycle_seconds > 0), total_count INTEGER NOT NULL CHECK(total_count >= 0), good_count INTEGER NOT NULL CHECK(good_count >= 0 AND good_count <= total_count), downtime_json TEXT NOT NULL CHECK(json_valid(downtime_json)), notes TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK(ended_at > started_at)) STRICT;
+CREATE INDEX production_runs_owner_start ON production_runs(user_id, started_at DESC, id DESC);
+CREATE INDEX production_runs_asset_start ON production_runs(user_id, asset_id, started_at);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -130,6 +169,13 @@ export function pruneDatabase(
     audit: Number(
       db
         .prepare('DELETE FROM audit_events WHERE created_at < ?')
+        .run(new Date(now - retentionDays * 86400000).toISOString()).changes
+    ),
+    resolvedAlerts: Number(
+      db
+        .prepare(
+          "DELETE FROM alerts WHERE status = 'resolved' AND resolved_at < ?"
+        )
         .run(new Date(now - retentionDays * 86400000).toISOString()).changes
     ),
   }));

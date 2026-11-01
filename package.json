@@ -21,6 +21,7 @@
     "audit": "npm audit --audit-level=low",
     "test:coverage-gate": "node scripts/check-coverage-gate.mjs",
     "test:artifact": "node scripts/check-artifact.mjs",
+    "test:all": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run test:coverage-gate && npm run build && npm run test:artifact && npm run test:smoke",
     "postbuild": "node scripts/build-database-cli.mjs"
   },
   "dependencies": {
@@ -87,5 +88,8 @@
   "engines": {
     "node": ">=22.13.0"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "minimatch": "^11.0.3"
+  }
 }

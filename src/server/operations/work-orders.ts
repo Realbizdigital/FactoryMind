@@ -18,6 +18,10 @@ export type WorkOrder = {
   priority: string;
   status: string;
   dueAt: string | null;
+  maintenanceType: 'corrective' | 'preventive' | 'inspection' | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  scheduleId: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -31,6 +35,13 @@ function order(row: Record<string, unknown>): WorkOrder {
     priority: String(row.priority),
     status: String(row.status),
     dueAt: row.due_at === null ? null : String(row.due_at),
+    maintenanceType:
+      row.maintenance_type === null
+        ? null
+        : (String(row.maintenance_type) as WorkOrder['maintenanceType']),
+    startedAt: row.started_at === null ? null : String(row.started_at),
+    completedAt: row.completed_at === null ? null : String(row.completed_at),
+    scheduleId: row.schedule_id === null ? null : String(row.schedule_id),
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -54,6 +65,7 @@ export function listOrders(
     ['status', filters.status],
     ['priority', filters.priority],
     ['asset_id', filters.assetId],
+    ['maintenance_type', filters.maintenanceType],
   ] as const) {
     if (value) {
       where.push(column + ' = ?');
@@ -89,6 +101,45 @@ export function listOrders(
     offset: filters.offset,
   };
 }
+export const WORK_ORDER_LIMIT = 5000;
+export function countOrders(db: DatabaseSync, userId: string) {
+  return Number(
+    db
+      .prepare('SELECT count(*) AS total FROM work_orders WHERE user_id = ?')
+      .get(userId)!.total
+  );
+}
+/** Insert an open work order inside the caller's transaction. Ownership and limits are the caller's responsibility. */
+export function insertOrder(
+  db: DatabaseSync,
+  userId: string,
+  input: Pick<OrderInput, 'title' | 'description' | 'priority'> & {
+    assetId?: string | null;
+    dueAt?: string | null;
+    maintenanceType?: OrderInput['maintenanceType'];
+    scheduleId?: string | null;
+  },
+  now: number
+) {
+  const id = randomUUID();
+  const stamp = new Date(now).toISOString();
+  db.prepare(
+    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 1, ?, ?)"
+  ).run(
+    id,
+    userId,
+    input.assetId || null,
+    input.title,
+    input.description,
+    input.priority,
+    input.dueAt ? new Date(input.dueAt).toISOString() : null,
+    input.maintenanceType ?? null,
+    input.scheduleId ?? null,
+    stamp,
+    stamp
+  );
+  return id;
+}
 export function createOrder(
   db: DatabaseSync,
   userId: string,
@@ -97,36 +148,13 @@ export function createOrder(
 ) {
   return transaction(db, () => {
     if (input.assetId) getAsset(db, userId, input.assetId);
-    if (
-      Number(
-        db
-          .prepare(
-            'SELECT count(*) AS total FROM work_orders WHERE user_id = ?'
-          )
-          .get(userId)!.total
-      ) >= 5000
-    )
+    if (countOrders(db, userId) >= WORK_ORDER_LIMIT)
       throw new ApiError(
         409,
         'STORAGE_LIMIT',
         'The work order account limit was reached.'
       );
-    const id = randomUUID();
-    const stamp = new Date(now).toISOString();
-    db.prepare(
-      'INSERT INTO work_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
-    ).run(
-      id,
-      userId,
-      input.assetId || null,
-      input.title,
-      input.description,
-      input.priority,
-      'open',
-      input.dueAt ? new Date(input.dueAt).toISOString() : null,
-      stamp,
-      stamp
-    );
+    const id = insertOrder(db, userId, input, now);
     audit(db, userId, 'work_order.created', id, {}, now);
     return getOrder(db, userId, id);
   });
@@ -169,16 +197,38 @@ export function patchOrder(
         : input.dueAt
           ? new Date(input.dueAt).toISOString()
           : null;
+    const status = input.status ?? old.status;
+    const stamp = new Date(now).toISOString();
+    // Lifecycle times: starting records startedAt, completing records completedAt,
+    // reopening clears both so repair-time metrics only count finished work.
+    const changed = status !== old.status;
+    const startedAt =
+      changed && status === 'in_progress'
+        ? stamp
+        : changed && status === 'open'
+          ? null
+          : old.startedAt;
+    const completedAt =
+      changed && status === 'completed'
+        ? stamp
+        : changed
+          ? null
+          : old.completedAt;
     db.prepare(
-      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.assetId === undefined ? old.assetId : input.assetId,
       input.title ?? old.title,
       input.description ?? old.description,
       input.priority ?? old.priority,
-      input.status ?? old.status,
+      status,
       dueAt,
-      new Date(now).toISOString(),
+      input.maintenanceType === undefined
+        ? old.maintenanceType
+        : input.maintenanceType,
+      startedAt,
+      completedAt,
+      stamp,
       id,
       userId
     );

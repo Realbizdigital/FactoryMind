@@ -41,6 +41,7 @@ export function OrdersSection({
                   description: data.get('description'),
                   assetId: data.get('assetId') || null,
                   priority: data.get('priority'),
+                  maintenanceType: data.get('maintenanceType') || null,
                   dueAt: data.get('dueAt')
                     ? new Date(String(data.get('dueAt'))).toISOString()
                     : null,
@@ -79,6 +80,20 @@ export function OrdersSection({
             </select>
           </div>
           <div>
+            <Label htmlFor="order-type">Maintenance type</Label>
+            <select
+              id="order-type"
+              name="maintenanceType"
+              className={selectClass}
+              defaultValue=""
+            >
+              <option value="">Unclassified</option>
+              <option value="corrective">Corrective (repair a failure)</option>
+              <option value="preventive">Preventive (planned)</option>
+              <option value="inspection">Inspection</option>
+            </select>
+          </div>
+          <div>
             <Label htmlFor="order-due">Due date and time (your timezone)</Label>
             <Input id="order-due" name="dueAt" type="datetime-local" />
           </div>
@@ -98,6 +113,7 @@ export function OrdersSection({
               <p className="font-medium">{order.title}</p>
               <p className="text-sm">
                 {order.priority} priority - {order.status}
+                {order.maintenanceType ? ` - ${order.maintenanceType}` : ''}
               </p>
               <p className="break-words text-sm text-muted-foreground">
                 {order.description}
