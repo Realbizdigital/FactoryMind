@@ -81,6 +81,27 @@ it('returns every workspace list with the same content as the individual endpoin
     { name: 'Foreign', equipmentType: 'X' },
     fixture.bob.cookie
   );
+  await fixture.request(`/assets/${asset.id}/isolation-procedure`, {
+    method: 'PATCH',
+    body: {
+      points: [
+        {
+          energyType: 'electrical',
+          location: 'Main isolator',
+          method: 'Lock off',
+          verification: 'Try start',
+        },
+      ],
+      version: 0,
+    },
+  });
+  const isolated = await post('/work-orders', {
+    title: 'Change tooling',
+    assetId: asset.id,
+  });
+  const closed = await post('/permits', { workOrderId: isolated.id });
+  await post(`/permits/${closed.id}/close`, { version: 1 });
+  const inForce = await post('/permits', { workOrderId: isolated.id });
   // No order here is critical, so no clock runs on the background dispatcher's time.
   await fixture.request('/sla/targets/critical', {
     method: 'PATCH',
@@ -126,6 +147,12 @@ it('returns every workspace list with the same content as the individual endpoin
     priority: 'critical',
     responseHours: 1,
   });
+  expect(snapshot.permits).toEqual(
+    await single('/permits?status=issued&limit=100')
+  );
+  expect(snapshot.permits.items.map((item: { id: string }) => item.id)).toEqual(
+    [inForce.id]
+  );
   expect(snapshot.summary).toEqual(await single('/summary'));
   expect(snapshot.audit.limit).toBe(20);
   expect(

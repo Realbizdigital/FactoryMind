@@ -330,6 +330,92 @@ it("exports each priority's targets and each order's clocks", async () => {
   }
 });
 
+it('exports isolation procedures, permits and their isolation records', async () => {
+  const restore = configureWebhookDispatch({ automatic: false });
+  try {
+    const press = await post('/assets', {
+      name: 'Press 4',
+      equipmentType: 'Press',
+    });
+    const points = [
+      {
+        energyType: 'electrical',
+        location: 'MCC-3, bucket 12',
+        method: 'Open the breaker, fit a lock and tag',
+        verification: 'Press start; nothing moves',
+      },
+      {
+        energyType: 'hydraulic',
+        location: 'Valve HV-2',
+        method: 'Close the valve and bleed to tank',
+        verification: 'Gauge PI-2 reads 0 bar',
+      },
+    ];
+    const procedure = (
+      await (
+        await fixture.request(`/assets/${press.id}/isolation-procedure`, {
+          method: 'PATCH',
+          body: { points, version: 0 },
+        })
+      ).json()
+    ).data;
+    const order = await post('/work-orders', {
+      title: 'Replace die',
+      assetId: press.id,
+    });
+    const first = await post('/permits', { workOrderId: order.id });
+    await post(`/permits/${first.id}/close`, { version: 1 });
+    const second = await post('/permits', { workOrderId: order.id });
+    await post(`/permits/${second.id}/steps`, {
+      position: 1,
+      step: 'applied',
+      by: 'Ana Ruiz',
+      version: 1,
+    });
+    // Bob's own workspace stays out of Alice's export.
+    const foreign = await post(
+      '/assets',
+      { name: 'Foreign', equipmentType: 'Press' },
+      fixture.bob.cookie
+    );
+    await fixture.request(`/assets/${foreign.id}/isolation-procedure`, {
+      method: 'PATCH',
+      cookie: fixture.bob.cookie,
+      body: { points, version: 0 },
+    });
+    const document = await (await fixture.request('/account/export')).json();
+    expect(document.isolationProcedures).toEqual([procedure]);
+    const current = (
+      await (await fixture.request('/permits/' + second.id)).json()
+    ).data;
+    const { isolations, ...record } = current;
+    expect(document.permits).toEqual([
+      expect.objectContaining({ id: first.id, status: 'closed' }),
+      record,
+    ]);
+    expect(document.permits[0]).not.toHaveProperty('isolations');
+    expect(document.permitIsolations).toEqual({
+      truncated: false,
+      items: [
+        ...isolations.map((item: object) => ({
+          permitId: second.id,
+          ...item,
+        })),
+        ...first.isolations.map((item: object) => ({
+          permitId: first.id,
+          ...item,
+        })),
+      ],
+    });
+    expect(document.permitIsolations.items[0].applied).toMatchObject({
+      by: 'Ana Ruiz',
+      recordedBy: 'alice',
+    });
+  } finally {
+    restore();
+  }
+});
+
 it('bounds large histories and limits repeated exports', async () => {
   const asset = await post('/assets', { name: 'Fan', equipmentType: 'Fan' });
   const stamp = new Date(fixture.now()).toISOString();

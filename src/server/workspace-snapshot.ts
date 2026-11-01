@@ -114,6 +114,12 @@ export function workspaceSnapshot(
       now
     ),
     slaTargets: operations.listSlaTargets(db, userId),
+    // Permits in force, newest first: the equipment isolated for work right now.
+    permits: operations.listPermits(
+      db,
+      userId,
+      contract.permitFiltersSchema.parse({ ...page, status: 'issued' })
+    ),
   };
 }
 export type WorkspaceSnapshot = ReturnType<typeof workspaceSnapshot>;

@@ -179,8 +179,24 @@ export function patchIsolationProcedure(
   });
 }
 
-const SELECT_PERMIT =
-  'SELECT m.*, w.title AS work_order_title, a.name AS asset_name, issuer.name AS issued_by_name, closer.name AS closed_by_name FROM permits m JOIN work_orders w ON w.id = m.work_order_id AND w.user_id = m.user_id JOIN assets a ON a.id = m.asset_id AND a.user_id = m.user_id JOIN users issuer ON issuer.id = m.issued_by LEFT JOIN users closer ON closer.id = m.closed_by';
+/** Counts over the isolation records of a permit `m`, built from fixed SQL only. */
+const count = (condition: string) =>
+  `(SELECT count(*) FROM permit_isolations i WHERE i.permit_id = m.id AND i.user_id = m.user_id${condition})`;
+const POINTS = count('');
+const PENDING = count(
+  ' AND (i.verified_at IS NULL OR i.removed_at IS NOT NULL)'
+);
+const APPLIED = count(' AND i.applied_at IS NOT NULL AND i.removed_at IS NULL');
+/** Whether a permit row with those counts isolates its asset, and whether it is restored. */
+const progress = (row: Record<string, unknown>) => ({
+  isolated:
+    row.status === 'issued' &&
+    Number(row.points) > 0 &&
+    Number(row.pending) === 0,
+  restored: Number(row.applied) === 0,
+});
+
+const SELECT_PERMIT = `SELECT m.*, ${POINTS} AS points, ${PENDING} AS pending, ${APPLIED} AS applied, w.title AS work_order_title, a.name AS asset_name, issuer.name AS issued_by_name, closer.name AS closed_by_name FROM permits m JOIN work_orders w ON w.id = m.work_order_id AND w.user_id = m.user_id JOIN assets a ON a.id = m.asset_id AND a.user_id = m.user_id JOIN users issuer ON issuer.id = m.issued_by LEFT JOIN users closer ON closer.id = m.closed_by`;
 const SELECT_ISOLATIONS =
   'SELECT i.*, ua.name AS applied_recorder_name, uv.name AS verified_recorder_name, ur.name AS removed_recorder_name FROM permit_isolations i LEFT JOIN users ua ON ua.id = i.applied_recorder LEFT JOIN users uv ON uv.id = i.verified_recorder LEFT JOIN users ur ON ur.id = i.removed_recorder WHERE i.user_id = ? AND i.permit_id = ? ORDER BY i.position';
 /** Fixed column names per step, so no request text ever reaches the SQL. */
@@ -207,7 +223,8 @@ function step(
   };
 }
 
-function isolation(row: Record<string, unknown>): PermitIsolation {
+/** One isolation record, from a row with the recorders' names joined. */
+export function permitIsolation(row: Record<string, unknown>): PermitIsolation {
   return {
     position: Number(row.position),
     energyType: String(row.energy_type) as EnergyType,
@@ -220,12 +237,8 @@ function isolation(row: Record<string, unknown>): PermitIsolation {
   };
 }
 
-function permit(db: DatabaseSync, row: Record<string, unknown>): Permit {
-  const isolations = db
-    .prepare(SELECT_ISOLATIONS)
-    .all(String(row.user_id), String(row.id))
-    .map(isolation);
-  const status = String(row.status) as PermitStatus;
+export type PermitRecord = Omit<Permit, 'isolations'>;
+function permitRecord(row: Record<string, unknown>): PermitRecord {
   return {
     id: String(row.id),
     number: permitNumber(Number(row.number)),
@@ -234,21 +247,26 @@ function permit(db: DatabaseSync, row: Record<string, unknown>): Permit {
     assetId: String(row.asset_id),
     assetName: String(row.asset_name),
     procedureVersion: Number(row.procedure_version),
-    status,
+    status: String(row.status) as PermitStatus,
     note: String(row.note),
     issuedAt: String(row.created_at),
     issuedByName: String(row.issued_by_name),
     closedAt: row.closed_at === null ? null : String(row.closed_at),
     closedByName:
       row.closed_by_name == null ? null : String(row.closed_by_name),
-    isolations,
-    isolated:
-      status === 'issued' &&
-      isolations.length > 0 &&
-      isolations.every((point) => point.verified && !point.removed),
-    restored: isolations.every((point) => !point.applied || point.removed),
+    ...progress(row),
     version: Number(row.version),
     updatedAt: String(row.updated_at),
+  };
+}
+
+function permit(db: DatabaseSync, row: Record<string, unknown>): Permit {
+  return {
+    ...permitRecord(row),
+    isolations: db
+      .prepare(SELECT_ISOLATIONS)
+      .all(String(row.user_id), String(row.id))
+      .map(permitIsolation),
   };
 }
 
@@ -293,6 +311,14 @@ export function listPermits(
     limit: filters.limit,
     offset: filters.offset,
   };
+}
+
+/** Every permit of the account, oldest first, without isolation records; bounded by the permit limit. */
+export function allPermits(db: DatabaseSync, userId: string) {
+  return db
+    .prepare(SELECT_PERMIT + ' WHERE m.user_id = ? ORDER BY m.number')
+    .all(userId)
+    .map(permitRecord);
 }
 
 /**
@@ -548,8 +574,7 @@ export function closePermit(
  * A work order's isolation, for queries over `work_orders w`: how many points its asset's
  * procedure has, and its newest permit with the points not yet isolated and still applied.
  */
-export const ORDER_ISOLATION_COLUMNS =
-  "(SELECT json_array_length(p.points_json) FROM isolation_procedures p WHERE p.asset_id = w.asset_id AND p.user_id = w.user_id) AS isolation_points, (SELECT json_object('id', m.id, 'number', m.number, 'status', m.status, 'pending', (SELECT count(*) FROM permit_isolations i WHERE i.permit_id = m.id AND i.user_id = m.user_id AND (i.verified_at IS NULL OR i.removed_at IS NOT NULL)), 'applied', (SELECT count(*) FROM permit_isolations i WHERE i.permit_id = m.id AND i.user_id = m.user_id AND i.applied_at IS NOT NULL AND i.removed_at IS NULL)) FROM permits m WHERE m.work_order_id = w.id AND m.user_id = w.user_id ORDER BY m.number DESC LIMIT 1) AS permit_json";
+export const ORDER_ISOLATION_COLUMNS = `(SELECT json_array_length(p.points_json) FROM isolation_procedures p WHERE p.asset_id = w.asset_id AND p.user_id = w.user_id) AS isolation_points, (SELECT json_object('id', m.id, 'number', m.number, 'status', m.status, 'points', ${POINTS}, 'pending', ${PENDING}, 'applied', ${APPLIED}) FROM permits m WHERE m.work_order_id = w.id AND m.user_id = w.user_id ORDER BY m.number DESC LIMIT 1) AS permit_json`;
 export type OrderIsolation = {
   /** The asset has an isolation procedure, so starting the work needs an isolated permit. */
   required: boolean;
@@ -570,8 +595,7 @@ export function orderIsolation(row: Record<string, unknown>): OrderIsolation {
       id: String(latest.id),
       number: permitNumber(Number(latest.number)),
       status: String(latest.status) as PermitStatus,
-      isolated: latest.status === 'issued' && Number(latest.pending) === 0,
-      restored: Number(latest.applied) === 0,
+      ...progress(latest),
     },
   };
 }
@@ -580,7 +604,7 @@ export function orderIsolation(row: Record<string, unknown>): OrderIsolation {
 function orderPermit(db: DatabaseSync, userId: string, orderId: string) {
   const row = db
     .prepare(
-      "SELECT m.id, m.number, (SELECT count(*) FROM permit_isolations i WHERE i.permit_id = m.id AND i.user_id = m.user_id) AS points, (SELECT count(*) FROM permit_isolations i WHERE i.permit_id = m.id AND i.user_id = m.user_id AND (i.verified_at IS NULL OR i.removed_at IS NOT NULL)) AS pending, (SELECT count(*) FROM permit_isolations i WHERE i.permit_id = m.id AND i.user_id = m.user_id AND i.applied_at IS NOT NULL AND i.removed_at IS NULL) AS applied FROM permits m WHERE m.user_id = ? AND m.work_order_id = ? AND m.status = 'issued'"
+      `SELECT m.id, m.number, ${POINTS} AS points, ${PENDING} AS pending, ${APPLIED} AS applied FROM permits m WHERE m.user_id = ? AND m.work_order_id = ? AND m.status = 'issued'`
     )
     .get(userId, orderId);
   return row

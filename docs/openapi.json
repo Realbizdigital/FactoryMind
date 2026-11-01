@@ -8914,6 +8914,124 @@
                         "$ref": "#/components/schemas/SlaTarget"
                       },
                       "description": "Service-level targets of every priority."
+                    },
+                    "isolationProcedures": {
+                      "type": "array",
+                      "maxItems": 1000,
+                      "items": {
+                        "$ref": "#/components/schemas/IsolationProcedure"
+                      },
+                      "description": "Every saved isolation procedure, emptied ones included."
+                    },
+                    "permits": {
+                      "type": "array",
+                      "maxItems": 10000,
+                      "items": {
+                        "$ref": "#/components/schemas/PermitRecord"
+                      },
+                      "description": "Every permit, oldest first, without isolation records."
+                    },
+                    "permitIsolations": {
+                      "type": "object",
+                      "properties": {
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "maxItems": 20000,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "permitId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "position": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 30,
+                                "description": "Order in the procedure: applied first to last, removed last to first."
+                              },
+                              "energyType": {
+                                "type": "string",
+                                "enum": [
+                                  "electrical",
+                                  "pneumatic",
+                                  "hydraulic",
+                                  "thermal",
+                                  "chemical",
+                                  "mechanical",
+                                  "gravity"
+                                ]
+                              },
+                              "location": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "description": "Where the isolation device is, such as \"MCC-3, bucket 12\"."
+                              },
+                              "method": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300,
+                                "description": "How to isolate the energy."
+                              },
+                              "verification": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300,
+                                "description": "How to prove the energy is isolated."
+                              },
+                              "applied": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/IsolationStep"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "verified": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/IsolationStep"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "removed": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/IsolationStep"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "permitId",
+                              "position",
+                              "energyType",
+                              "location",
+                              "method",
+                              "verification",
+                              "applied",
+                              "verified",
+                              "removed"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["truncated", "items"],
+                      "additionalProperties": false,
+                      "description": "Isolation records of the newest permits first, by position."
                     }
                   }
                 }
@@ -29181,6 +29299,10 @@
           "slaTargets": {
             "$ref": "#/components/schemas/SlaTargetList",
             "description": "GET /sla/targets: every priority, most urgent first."
+          },
+          "permits": {
+            "$ref": "#/components/schemas/PermitPage",
+            "description": "GET /permits?status=issued: up to 100 permits in force, newest first."
           }
         },
         "required": [
@@ -29203,7 +29325,8 @@
           "myWork",
           "people",
           "capacity",
-          "slaTargets"
+          "slaTargets",
+          "permits"
         ],
         "additionalProperties": false
       },
@@ -33615,6 +33738,100 @@
         },
         "required": ["position", "step", "by", "version"],
         "additionalProperties": false
+      },
+      "PermitRecord": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^PTW-\\d{6,}$",
+            "description": "Allocated per account in issue order."
+          },
+          "workOrderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workOrderTitle": {
+            "type": "string"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetName": {
+            "type": "string"
+          },
+          "procedureVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The version of the asset's procedure the permit copied."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["issued", "closed", "cancelled"],
+            "description": "issued while in force; cancelled when its work order was cancelled."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issuedByName": {
+            "type": "string"
+          },
+          "closedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "closedByName": {
+            "type": ["string", "null"]
+          },
+          "isolated": {
+            "type": "boolean",
+            "description": "In force with every point applied and verified and none removed: the work may start."
+          },
+          "restored": {
+            "type": "boolean",
+            "description": "No point is applied without having been removed: the permit may close."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "workOrderId",
+          "workOrderTitle",
+          "assetId",
+          "assetName",
+          "procedureVersion",
+          "status",
+          "note",
+          "issuedAt",
+          "issuedByName",
+          "closedAt",
+          "closedByName",
+          "isolated",
+          "restored",
+          "version",
+          "updatedAt"
+        ],
+        "additionalProperties": false,
+        "description": "A permit without its isolation records."
       }
     }
   }
