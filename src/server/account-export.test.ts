@@ -133,3 +133,38 @@ it('requires a browser session', async () => {
   expect(response.status).toBe(403);
   expect((await response.json()).error.code).toBe('SESSION_REQUIRED');
 });
+
+it('refuses exports started from another site without spending the budget', async () => {
+  for (const site of ['cross-site', 'same-site'])
+    expect(
+      (
+        await fixture.request('/account/export', {
+          headers: { 'sec-fetch-site': site },
+        })
+      ).status
+    ).toBe(403);
+  for (const site of ['same-origin', 'none'])
+    expect(
+      (
+        await fixture.request('/account/export', {
+          headers: { 'sec-fetch-site': site },
+        })
+      ).status
+    ).toBe(200);
+  for (let attempt = 0; attempt < 3; attempt += 1)
+    expect((await fixture.request('/account/export')).status).toBe(200);
+  expect((await fixture.request('/account/export')).status).toBe(429);
+});
+
+it('reads every table inside one transaction', async () => {
+  const statements: string[] = [];
+  const exec = fixture.db.exec.bind(fixture.db);
+  vi.spyOn(fixture.db, 'exec').mockImplementation((sql: string) => {
+    statements.push(sql);
+    return exec(sql);
+  });
+  expect((await fixture.request('/account/export')).status).toBe(200);
+  // The API request budget, the export budget, then one snapshot with its audit event.
+  expect(statements.filter((sql) => sql.startsWith('BEGIN'))).toHaveLength(3);
+  expect(statements.at(-1)).toBe('COMMIT');
+});
