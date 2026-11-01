@@ -2,10 +2,23 @@
 
 ## Unreleased
 
-- Encrypt TOTP seeds and webhook signing secrets at rest with AES-256-GCM under an operator key (`FACTORYMIND_ENCRYPTION_KEY` or `_FILE`), each bound to its record. `npm run db:encrypt-secrets` seals existing values and re-keys them during rotation with `FACTORYMIND_ENCRYPTION_PREVIOUS_KEY`; startup logs report unencrypted values or a missing key.
-- Make the audit log tamper-evident: every account's events form a SHA-256 hash chain, GET /audit/verify and `npm run db:verify-audit` recompute it and name the first missing, altered or relinked event, and pruning keeps an anchor so retention is not mistaken for deletion. Exports carry each event's sequence and hash. Migration 16 adds the chain columns and audit_anchors.
-- Add usage-based maintenance: plans open a work order when a telemetry counter such as run hours or cycles reaches the next service point (less a lead), evaluated during ingestion. Late readings never move a counter back, a reset counter keeps the remaining distance, and missed service points are skipped and audited instead of flooding the backlog. Migration 15 adds meter_plans and links generated work orders.
+## 0.7.0 - 2026-11-01
+
+Reliability engineering and evidence. Maintenance teams can code what failed and why, rank failure modes, service equipment by usage instead of the calendar, prove the audit trail is intact and keep server-readable secrets encrypted on disk.
+
+### Reliability
+
 - Add failure reporting and Pareto analysis: work orders record problem, cause and remedy codes from a catalogue of standard ISO 14224-style codes plus the workspace's own, and the production downtime lost. GET /reliability/pareto ranks failure modes, causes, remedies or bad-actor assets with downtime, cost, cumulative share, the vital few that cause 80% of failures, and how much of the data is coded. Migration 14 adds failure_codes and the work-order failure columns.
+- Add usage-based maintenance: plans open a work order when a telemetry counter such as run hours or cycles reaches the next service point (less a lead), evaluated during ingestion. Late readings never move a counter back, a reset counter keeps the remaining distance, and missed service points are skipped and audited instead of flooding the backlog. Migration 15 adds meter_plans and links generated work orders.
+
+### Security and evidence
+
+- Make the audit log tamper-evident: every account's events form a SHA-256 hash chain, GET /audit/verify and `npm run db:verify-audit` recompute it and name the first missing, altered or relinked event, and pruning keeps an anchor so retention is not mistaken for deletion. Exports carry each event's sequence and hash. Migration 16 adds the chain columns and audit_anchors.
+- Encrypt TOTP seeds and webhook signing secrets at rest with AES-256-GCM under an operator key (`FACTORYMIND_ENCRYPTION_KEY` or `_FILE`), each bound to its record. `npm run db:encrypt-secrets` seals existing values and re-keys them during rotation with `FACTORYMIND_ENCRYPTION_PREVIOUS_KEY`; startup logs report unencrypted values or a missing key.
+
+### Quality
+
+- Add browser coverage for the 0.7 workflows: a usage-based plan opening work from telemetry, a coded failure report and the Pareto ranking, with an accessibility audit of the resulting workspace.
 
 ## 0.6.0 - 2026-11-01
 
