@@ -15,6 +15,7 @@ vi.mock('@/lib/api-client', async (original) => ({
 vi.mock('./integration-tokens', () => ({
   IntegrationTokens: () => <p>Integration settings</p>,
 }));
+vi.mock('./webhooks', () => ({ Webhooks: () => <p>Webhook settings</p> }));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();

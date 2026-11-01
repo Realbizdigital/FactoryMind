@@ -14,56 +14,62 @@ All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{da
 
 All paths below have the `/api/v1` prefix.
 
-| Method           | Path                                 | Auth             | Body/query                                            |
-| ---------------- | ------------------------------------ | ---------------- | ----------------------------------------------------- |
-| POST             | /auth/register                       | Invitation       | email, name, password, registrationToken              |
-| POST             | /auth/login                          | Public           | email, password                                       |
-| GET              | /auth/me                             | Optional session | Returns nullable user, registrationEnabled            |
-| POST             | /auth/logout                         | Session          | No body required                                      |
-| POST             | /auth/logout-all                     | Session          | No body required                                      |
-| POST             | /auth/password                       | Session          | currentPassword, newPassword                          |
-| GET              | /account/export                      | Session          | JSON download of all owned records                    |
-| GET              | /account/workspace                   | Session          | Workspace snapshot in one request                     |
-| GET              | /reports                             | Session          | limit, offset, kind, status, search, since, until     |
-| POST             | /reports                             | Session          | kind, title, summary, metrics, optional clientId      |
-| GET              | /reports/{id}                        | Owner            | UUID                                                  |
-| PATCH            | /reports/{id}                        | Owner            | version and title/summary/status changes              |
-| DELETE           | /reports/{id}                        | Owner            | version                                               |
-| POST             | /reports/import                      | Session          | records: 1-200 browser-format records                 |
-| GET              | /reports/export                      | Session          | Report filters; pagination ignored for export         |
-| GET/POST         | /assets                              | Session          | Pagination, parentId / asset fields, parentId         |
-| GET/PATCH        | /assets/{id}                         | Owner            | UUID / version and changed metadata                   |
-| GET              | /assets/{id}/hierarchy               | Owner            | UUID; not for asset-bound tokens                      |
-| GET/POST         | /assets/{id}/telemetry               | Owner            | Pagination/date-time filters / samples batch          |
-| GET              | /assets/{id}/telemetry/summary       | Owner            | metric, bucket, since, until                          |
-| GET              | /assets/{id}/telemetry/anomalies     | Owner            | metric, since, until, cutoff, projectTo               |
-| GET/POST         | /work-orders                         | Session          | Pagination/status filter / work-order fields          |
-| GET/PATCH        | /work-orders/{id}                    | Owner            | UUID / version and changed fields/status              |
-| POST             | /work-orders/{id}/parts              | Owner            | partId, quantity, kind issue/return, note             |
-| POST             | /work-orders/{id}/labor              | Owner            | technician, hours, hourlyRate, performedAt, note      |
-| DELETE           | /work-orders/{id}/labor/{entryId}    | Owner            | UUIDs                                                 |
-| GET              | /work-orders/{id}/costs              | Owner            | UUID                                                  |
-| GET/POST         | /work-orders/{id}/checklist          | Owner            | UUID / description, required                          |
-| PATCH/DELETE     | /work-orders/{id}/checklist/{itemId} | Owner            | done, note / UUIDs                                    |
-| GET              | /maintenance-costs                   | Session          | since, until, assetId                                 |
-| GET              | /reliability                         | Session          | since, until, assetId                                 |
-| GET/POST         | /maintenance-schedules               | Session          | limit, offset, assetId, active / schedule fields      |
-| POST             | /maintenance-schedules/run           | Session          | No body; opens due work orders                        |
-| GET/PATCH/DELETE | /maintenance-schedules/{id}          | Owner            | UUID / version and changed fields / version           |
-| GET/POST         | /production-runs                     | Session          | limit, offset, assetId, since, until / run fields     |
-| GET/PATCH/DELETE | /production-runs/{id}                | Owner            | UUID / version and changed fields / version           |
-| GET              | /oee                                 | Session          | since, until, assetId                                 |
-| GET/POST         | /parts                               | Session          | limit, offset, search, lowStock, active / part fields |
-| GET/PATCH        | /parts/{id}                          | Owner            | UUID / version and changed fields                     |
-| GET/POST         | /parts/{id}/transactions             | Owner            | limit, offset / receive or adjust movement            |
-| POST             | /planning/calculate                  | Session          | Full capacity plan input                              |
-| POST             | /planning/line                       | Session          | hours, stations, optional demand                      |
-| GET              | /summary                             | Session          | Account totals                                        |
-| GET              | /audit                               | Session          | limit, offset                                         |
-| GET/POST         | /alert-rules                         | Session          | limit, offset, assetId / rule fields                  |
-| GET/PATCH/DELETE | /alert-rules/{id}                    | Owner            | UUID / version and changed fields / version           |
-| GET              | /alerts                              | Session          | limit, offset, status, severity, assetId              |
-| GET/PATCH        | /alerts/{id}                         | Owner            | UUID / status and version                             |
+| Method           | Path                                                     | Auth             | Body/query                                                  |
+| ---------------- | -------------------------------------------------------- | ---------------- | ----------------------------------------------------------- |
+| POST             | /auth/register                                           | Invitation       | email, name, password, registrationToken                    |
+| POST             | /auth/login                                              | Public           | email, password                                             |
+| GET              | /auth/me                                                 | Optional session | Returns nullable user, registrationEnabled                  |
+| POST             | /auth/logout                                             | Session          | No body required                                            |
+| POST             | /auth/logout-all                                         | Session          | No body required                                            |
+| POST             | /auth/password                                           | Session          | currentPassword, newPassword                                |
+| GET              | /account/export                                          | Session          | JSON download of all owned records                          |
+| GET              | /account/workspace                                       | Session          | Workspace snapshot in one request                           |
+| GET/POST         | /account/webhooks                                        | Session          | name, url, events, password                                 |
+| GET/PATCH/DELETE | /account/webhooks/{id}                                   | Session          | version and name/url/events/enabled; password to change url |
+| POST             | /account/webhooks/{id}/rotate-secret                     | Session          | password, version                                           |
+| POST             | /account/webhooks/{id}/test                              | Session          | No body; delivers a webhook.test event now                  |
+| GET              | /account/webhooks/{id}/deliveries                        | Session          | limit (1-100), status                                       |
+| POST             | /account/webhooks/{id}/deliveries/{deliveryId}/redeliver | Session          | No body                                                     |
+| GET              | /reports                                                 | Session          | limit, offset, kind, status, search, since, until           |
+| POST             | /reports                                                 | Session          | kind, title, summary, metrics, optional clientId            |
+| GET              | /reports/{id}                                            | Owner            | UUID                                                        |
+| PATCH            | /reports/{id}                                            | Owner            | version and title/summary/status changes                    |
+| DELETE           | /reports/{id}                                            | Owner            | version                                                     |
+| POST             | /reports/import                                          | Session          | records: 1-200 browser-format records                       |
+| GET              | /reports/export                                          | Session          | Report filters; pagination ignored for export               |
+| GET/POST         | /assets                                                  | Session          | Pagination, parentId / asset fields, parentId               |
+| GET/PATCH        | /assets/{id}                                             | Owner            | UUID / version and changed metadata                         |
+| GET              | /assets/{id}/hierarchy                                   | Owner            | UUID; not for asset-bound tokens                            |
+| GET/POST         | /assets/{id}/telemetry                                   | Owner            | Pagination/date-time filters / samples batch                |
+| GET              | /assets/{id}/telemetry/summary                           | Owner            | metric, bucket, since, until                                |
+| GET              | /assets/{id}/telemetry/anomalies                         | Owner            | metric, since, until, cutoff, projectTo                     |
+| GET/POST         | /work-orders                                             | Session          | Pagination/status filter / work-order fields                |
+| GET/PATCH        | /work-orders/{id}                                        | Owner            | UUID / version and changed fields/status                    |
+| POST             | /work-orders/{id}/parts                                  | Owner            | partId, quantity, kind issue/return, note                   |
+| POST             | /work-orders/{id}/labor                                  | Owner            | technician, hours, hourlyRate, performedAt, note            |
+| DELETE           | /work-orders/{id}/labor/{entryId}                        | Owner            | UUIDs                                                       |
+| GET              | /work-orders/{id}/costs                                  | Owner            | UUID                                                        |
+| GET/POST         | /work-orders/{id}/checklist                              | Owner            | UUID / description, required                                |
+| PATCH/DELETE     | /work-orders/{id}/checklist/{itemId}                     | Owner            | done, note / UUIDs                                          |
+| GET              | /maintenance-costs                                       | Session          | since, until, assetId                                       |
+| GET              | /reliability                                             | Session          | since, until, assetId                                       |
+| GET/POST         | /maintenance-schedules                                   | Session          | limit, offset, assetId, active / schedule fields            |
+| POST             | /maintenance-schedules/run                               | Session          | No body; opens due work orders                              |
+| GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner            | UUID / version and changed fields / version                 |
+| GET/POST         | /production-runs                                         | Session          | limit, offset, assetId, since, until / run fields           |
+| GET/PATCH/DELETE | /production-runs/{id}                                    | Owner            | UUID / version and changed fields / version                 |
+| GET              | /oee                                                     | Session          | since, until, assetId                                       |
+| GET/POST         | /parts                                                   | Session          | limit, offset, search, lowStock, active / part fields       |
+| GET/PATCH        | /parts/{id}                                              | Owner            | UUID / version and changed fields                           |
+| GET/POST         | /parts/{id}/transactions                                 | Owner            | limit, offset / receive or adjust movement                  |
+| POST             | /planning/calculate                                      | Session          | Full capacity plan input                                    |
+| POST             | /planning/line                                           | Session          | hours, stations, optional demand                            |
+| GET              | /summary                                                 | Session          | Account totals                                              |
+| GET              | /audit                                                   | Session          | limit, offset                                               |
+| GET/POST         | /alert-rules                                             | Session          | limit, offset, assetId / rule fields                        |
+| GET/PATCH/DELETE | /alert-rules/{id}                                        | Owner            | UUID / version and changed fields / version                 |
+| GET              | /alerts                                                  | Session          | limit, offset, status, severity, assetId                    |
+| GET/PATCH        | /alerts/{id}                                             | Owner            | UUID / status and version                                   |
 
 Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). GET /api/metrics serves Prometheus metrics only to a scraper presenting the operator's FACTORYMIND_METRICS_TOKEN and answers 404 when none is configured. Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
@@ -208,7 +214,7 @@ Private API traffic also uses a 120/minute account cap. Login, registration and 
 
 ## Integration cautions
 
-Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no webhook callbacks, push notifications or real-time subscriptions; poll `/alerts?status=active` to observe condition alerts. Do not infer these capabilities from resource names.
+Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. Signed webhooks (below) push alert, work-order and stock events; there are no push notifications or real-time subscriptions. Webhook delivery is at least once, so receivers must deduplicate on `X-FactoryMind-Delivery`, and polling `/alerts?status=active` remains the authoritative view of open conditions. Do not infer other capabilities from resource names.
 
 ## Integration API tokens
 
@@ -355,7 +361,7 @@ GET `/account/workspace` (browser session only) returns everything the server wo
 
 ## Account data export
 
-GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report, production run, spare part and API-token metadata entry in the same shapes as the API. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events; `partTransactions`, `laborEntries` and `checklistItems` each hold up to 20,000 rows. Every bounded list has a `truncated` flag. Password hashes, session tokens and token secrets or hashes are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
+GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report, production run, spare part, API-token and webhook metadata entry in the same shapes as the API. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events; `partTransactions`, `laborEntries` and `checklistItems` each hold up to 20,000 rows. Every bounded list has a `truncated` flag. Password hashes, session tokens, token secrets or hashes and webhook signing secrets are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
 
 ## Production runs and measured OEE
 
@@ -401,3 +407,33 @@ Maintenance schedules accept a `checklist` template (`[{description, required}]`
 Assets can be nested up to six levels (for example site, area, line, cell, machine, component). Send `parentId` when creating an asset, or PATCH `/assets/{id}` with `parentId` to move it and everything below it; `null` moves it to the top level. A parent the account does not own returns 404. Placing an asset under itself or one of its descendants returns 409 ASSET_CYCLE, and a move that would push any asset below the sixth level returns 409 HIERARCHY_TOO_DEEP. Moves are audited as `asset.updated` with `moved: true`.
 
 GET `/assets?parentId={id}` lists direct children. GET `/assets/{id}/hierarchy` (assets:read) returns the `asset`, its `ancestors` from the top of the tree down to the parent, every `descendant` with its `depth` below the asset, and `totals` with the subtree's asset count and counts by status. GET `/work-orders?assetId={id}&includeDescendants=true` lists work orders for the asset and everything below it, so a line's backlog includes its machines. Asset-bound tokens can still read their own asset (including its `parentId`) but receive 403 ASSET_BOUND_TOKEN from the hierarchy endpoint and the `parentId` filter, which would reveal other assets.
+
+## Webhooks
+
+Webhooks post JSON to an HTTPS endpoint when subscribed events happen. They are managed with a browser session only (API tokens receive 403 SESSION_REQUIRED) because they send account data off-site. Creating a webhook, changing its `url` and replacing its secret require the current password; the `whsec_` signing secret is returned only by create and `rotate-secret`. An account can have 10 webhooks.
+
+Events: `alert.opened`, `alert.reopened` (a new breach after recovery, or an operator returning an acknowledged alert to open), `alert.acknowledged`, `alert.resolved`, `work_order.created`, `work_order.completed` and `part.reorder_needed` (on-hand stock fell to or below the reorder point; staying below does not repeat it). Each request body is `{ "id", "event", "createdAt", "data" }` where `data` holds the `alert`, `workOrder` or `part` in its API shape at the moment of the event. Deliveries are queued in the same database transaction as the change, so a rejected change sends nothing.
+
+Headers: `X-FactoryMind-Event`, `X-FactoryMind-Delivery` (the delivery ID, also `id` in the body; use it to deduplicate) and `X-FactoryMind-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` keyed with the signing secret. Verify the raw bytes before parsing and reject old timestamps:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+function verify(secret, header, rawBody, toleranceSeconds = 300) {
+  const parts = Object.fromEntries(
+    header.split(',').map((part) => part.split('='))
+  );
+  const expected = createHmac('sha256', secret)
+    .update(`${parts.t}.${rawBody}`)
+    .digest();
+  const given = Buffer.from(parts.v1 ?? '', 'hex');
+  return (
+    Math.abs(Date.now() / 1000 - Number(parts.t)) <= toleranceSeconds &&
+    given.length === expected.length &&
+    timingSafeEqual(given, expected)
+  );
+}
+```
+
+Any 2xx response within 10 seconds is a success; redirects are not followed. Otherwise the delivery is retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 6 hours (six attempts), then marked `failed`. Five consecutive failed deliveries disable the webhook (audited as `webhook.disabled`); disabling fails its queued deliveries, and enabling it again resets the count. At most 500 deliveries queue per webhook; later events are recorded as failed. POST `/test` sends a `webhook.test` event immediately (10 per 10 minutes), and `redeliver` queues a finished delivery again under a new ID. Finished deliveries are pruned with other history by `npm run db:prune`.
+
+Targets must be public: URLs need `https://`, port 443 or 1024 and above, no credentials, and no IP literal or host name for loopback, private, link-local, shared, documentation, multicast or reserved ranges (including cloud metadata addresses and `.local`/`.internal` names). Every address a host resolves to is checked again at each attempt and the connection uses that vetted address, so DNS changes cannot redirect deliveries into the server's network. Delivery runs inside the application process: it starts after each queued event, resumes pending work when the server starts, and wakes for retries. Run one application instance per database so deliveries are not attempted twice.

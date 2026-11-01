@@ -223,7 +223,7 @@ it('upgrades a populated database from every earlier schema version', async () =
     const stamp = '2026-01-01T00:00:00.000Z';
     db.exec(
       `INSERT INTO users VALUES ('u1', 'legacy@example.test', 'Legacy', 'hash', '${stamp}');
-       INSERT INTO assets VALUES ('a1', 'u1', 'Mixer', 'Mixer', '', 'active', 1, '${stamp}', '${stamp}');
+       INSERT INTO assets (id, user_id, name, equipment_type, location, status, version, created_at, updated_at) VALUES ('a1', 'u1', 'Mixer', 'Mixer', '', 'active', 1, '${stamp}', '${stamp}');
        INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, version, created_at, updated_at) VALUES ('w1', 'u1', 'a1', 'Legacy', '', 'high', 'open', NULL, 1, '${stamp}', '${stamp}');`
     );
     migrateDatabase(db);

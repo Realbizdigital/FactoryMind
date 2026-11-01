@@ -231,6 +231,21 @@ export function postMovement(
     { quantity: change.quantity, balance },
     now
   );
+  // Announce the crossing once; staying below the point does not repeat it.
+  if (
+    current.active &&
+    current.reorderPoint > 0 &&
+    current.onHand > current.reorderPoint &&
+    balance <= current.reorderPoint
+  )
+    audit(
+      db,
+      userId,
+      'part.reorder_needed',
+      current.id,
+      { balance, reorderPoint: current.reorderPoint },
+      now
+    );
   return movement(
     db.prepare('SELECT * FROM part_transactions WHERE id = ?').get(id)!
   );

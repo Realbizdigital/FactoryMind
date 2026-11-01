@@ -13,6 +13,7 @@ import {
   getProductionRun,
   getSchedule,
   laborRow,
+  listWebhooks,
 } from './operations';
 import { consumeLimits } from './rate-limit';
 import { getReport } from './reports';
@@ -116,6 +117,8 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
         })
       ),
       apiTokens: listTokens(db, user.id),
+      // Signing secrets are never exported.
+      webhooks: listWebhooks(db, user.id).items,
       telemetry: {
         truncated: telemetryRows.length > EXPORT_TELEMETRY_LIMIT,
         items: telemetryRows.slice(0, EXPORT_TELEMETRY_LIMIT).map((row) => ({

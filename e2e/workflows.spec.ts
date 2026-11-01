@@ -241,6 +241,24 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await page.getByRole('button', { name: 'Revoke all API tokens' }).click();
   await page.getByRole('button', { name: 'Confirm revocation' }).click();
   await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
+  await page.getByLabel('Webhook name').fill('Browser receiver');
+  await page
+    .getByLabel('Endpoint URL')
+    .fill('https://factorymind-browser.invalid/hook');
+  await page.getByLabel('Work order completed').check();
+  await page.getByLabel('Current password for webhooks').fill(password);
+  await page.getByRole('button', { name: 'Create webhook' }).click();
+  await expect(page.getByLabel('Webhook signing secret')).toHaveValue(
+    /^whsec_/
+  );
+  await page
+    .getByRole('button', { name: 'Send test event to Browser receiver' })
+    .click();
+  // The .invalid host never resolves, so the attempt is reported and retried later.
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Test event not delivered' })
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Forget displayed secret' }).click();
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
