@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix alert recovery tracking: a late breach recorded before a newer recovery no longer clears `clearedAt`, the earliest recovery after the latest breach is kept, and an acknowledged alert that recovers and then breaches again returns to open. Alert evaluation prepares its statements once per ingestion instead of once per rule and sample.
 - Add production runs and measured OEE: validated run records (times, planned time, downtime with reasons, ideal cycle time, total and good counts) with per-run availability, performance, quality and OEE; GET /oee combining runs overall, per asset and per day with a time-loss breakdown and a downtime Pareto; production:read/production:write scopes; workspace recording and analysis panels; runs included in the account export. Migration 6 adds production_runs.
 - Update dependencies within their declared ranges (Radix UI primitives, tailwind-merge, TypeScript 5.9 and others) and resolve the moderate minimatch denial-of-service advisory (GHSA-g3hv-75wg-m249) in the ESLint toolchain by overriding minimatch to 11.0.x, which has no patched 3.x or 10.x release. A test fails if the lint configuration enables a plugin rule that still calls the minimatch 3 function export, which crashes on 11.x. The blocking dependency audit reports no known vulnerabilities again. Dependabot groups minor and patch updates.
 - Add `npm run test:all` for every offline check, build and production smoke run from a fresh clone, and a Node.js 22 development container that installs dependencies and migrates a local database.

@@ -286,3 +286,63 @@ describe('integration access and retention', () => {
     expect((await alerts('?status=open')).items[0].ruleId).toBe(created.id);
   });
 });
+
+describe('recovery and late samples', () => {
+  const HOUR = 3600000;
+  it('never lets a late, older breach undo a newer recovery', async () => {
+    const value = await asset();
+    await rule(value.id);
+    await ingest(value.id, [[-3 * HOUR, { temperature: 90 }]]);
+    await ingest(value.id, [[-1 * HOUR, { temperature: 70 }]]);
+    await ingest(value.id, [[-2 * HOUR, { temperature: 95 }]]);
+    expect((await alerts()).items[0]).toMatchObject({
+      status: 'open',
+      occurrences: 2,
+      lastValue: 95,
+      peakValue: 95,
+      lastSeenAt: at(-2 * HOUR),
+      clearedAt: at(-1 * HOUR),
+    });
+  });
+
+  it('keeps the earliest recovery after the latest breach', async () => {
+    const value = await asset();
+    await rule(value.id);
+    await ingest(value.id, [[-3 * HOUR, { temperature: 90 }]]);
+    await ingest(value.id, [[-1 * HOUR, { temperature: 70 }]]);
+    await ingest(value.id, [[-2 * HOUR, { temperature: 60 }]]);
+    await ingest(value.id, [[-4 * HOUR, { temperature: 50 }]]);
+    expect((await alerts()).items[0].clearedAt).toBe(at(-2 * HOUR));
+  });
+
+  it('returns an acknowledged alert to open only when it breaches again after recovering', async () => {
+    const value = await asset();
+    await rule(value.id);
+    await ingest(value.id, [[-3 * HOUR, { temperature: 90 }]]);
+    const opened = (await alerts()).items[0];
+    await fixture.request('/alerts/' + opened.id, {
+      method: 'PATCH',
+      body: { status: 'acknowledged', version: 1 },
+    });
+    await ingest(value.id, [[-2.5 * HOUR, { temperature: 91 }]]);
+    expect((await alerts()).items[0]).toMatchObject({
+      status: 'acknowledged',
+      version: 2,
+    });
+    await ingest(value.id, [[-2 * HOUR, { temperature: 70 }]]);
+    await ingest(value.id, [[-1 * HOUR, { temperature: 99 }]]);
+    const reopened = (await alerts()).items[0];
+    expect(reopened).toMatchObject({
+      status: 'open',
+      acknowledgedAt: null,
+      clearedAt: null,
+      version: 3,
+      occurrences: 3,
+    });
+    const events = (await data(fixture.request('/audit'))).items.map(
+      (item: { event: string }) => item.event
+    );
+    expect(events).toContain('alert.reopened');
+    expect((await data(fixture.request('/summary'))).alerts.open).toBe(1);
+  });
+});
