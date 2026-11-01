@@ -2,7 +2,9 @@ export class BackendRequestError extends Error {
   constructor(
     message: string,
     public status: number,
-    public requestId?: string
+    public requestId?: string,
+    /** The API error code, such as MFA_REQUIRED. */
+    public code?: string
   ) {
     super(message);
   }
@@ -26,7 +28,8 @@ export async function apiRequest<T>(
     throw new BackendRequestError(
       payload.error?.message || 'The server request failed.',
       response.status,
-      payload.requestId
+      payload.requestId,
+      payload.error?.code
     );
   return payload.data as T;
 }

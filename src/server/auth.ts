@@ -5,6 +5,7 @@ import { ApiError } from './errors';
 import { audit } from './audit';
 import { transaction } from './database';
 import { consumeLimits } from './rate-limit';
+import { consumeSecondFactor, mfaEnabled } from './mfa';
 import {
   digest,
   equalSecret,
@@ -24,11 +25,21 @@ export function userByToken(
   now = Date.now()
 ): User | null {
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  const hash = digest(token);
   const row = db
     .prepare(
-      'SELECT u.id, u.email, u.name, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_ms > ?'
+      'SELECT u.id, u.email, u.name, u.created_at, s.last_seen_ms FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_ms > ?'
     )
-    .get(digest(token), now);
+    .get(hash, now);
+  // Record activity for the session list, at most every five minutes.
+  if (
+    row &&
+    (row.last_seen_ms === null || Number(row.last_seen_ms) < now - 300000)
+  )
+    db.prepare('UPDATE sessions SET last_seen_ms = ? WHERE token_hash = ?').run(
+      now,
+      hash
+    );
   return row
     ? {
         id: String(row.id),
@@ -73,7 +84,9 @@ export async function register(
         'ACCOUNT_EXISTS',
         'This account cannot be created.'
       );
-    db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?)').run(
+    db.prepare(
+      'INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(
       id,
       input.email,
       input.name,
@@ -92,8 +105,9 @@ export async function register(
 export async function login(
   db: DatabaseSync,
   config: BackendConfig,
-  input: { email: string; password: string },
-  now = Date.now()
+  input: { email: string; password: string; code?: string },
+  now = Date.now(),
+  userAgent = ''
 ) {
   consumeLimits(
     db,
@@ -120,6 +134,13 @@ export async function login(
       'INVALID_CREDENTIALS',
       'Email or password is incorrect.'
     );
+  // Only a correct password reveals that a second factor is needed.
+  if (mfaEnabled(db, String(row.id)) && !input.code)
+    throw new ApiError(
+      401,
+      'MFA_REQUIRED',
+      'Enter the code from your authenticator app or a recovery code.'
+    );
   return transaction(db, () => {
     const current = db
       .prepare('SELECT password_hash FROM users WHERE id = ?')
@@ -130,18 +151,34 @@ export async function login(
         'INVALID_CREDENTIALS',
         'Email or password is incorrect.'
       );
+    const factor =
+      input.code === undefined
+        ? 'none'
+        : consumeSecondFactor(db, String(row.id), input.code, now);
     const token = randomBytes(32).toString('base64url');
     db.prepare('DELETE FROM sessions WHERE expires_ms <= ?').run(now);
-    db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(
+    db.prepare(
+      'INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms, id, user_agent, last_seen_ms) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(
       digest(token),
       String(row.id),
       now,
-      now + config.sessionHours * 3600000
+      now + config.sessionHours * 3600000,
+      randomUUID(),
+      userAgent.slice(0, 200),
+      now
     );
     db.prepare(
       'DELETE FROM sessions WHERE user_id = ? AND token_hash NOT IN (SELECT token_hash FROM sessions WHERE user_id = ? ORDER BY created_ms DESC, rowid DESC LIMIT 10)'
     ).run(String(row.id), String(row.id));
-    audit(db, String(row.id), 'session.created', null, {}, now);
+    audit(
+      db,
+      String(row.id),
+      'session.created',
+      null,
+      factor === 'none' ? {} : { secondFactor: factor },
+      now
+    );
     return { token, user: userByToken(db, token, now)! };
   });
 }
@@ -173,7 +210,8 @@ export async function changePassword(
   user: User,
   current: string,
   replacement: string,
-  now = Date.now()
+  now = Date.now(),
+  code?: string
 ) {
   consumeLimits(
     db,
@@ -191,8 +229,17 @@ export async function changePassword(
       'INVALID_CREDENTIALS',
       'Current password is incorrect.'
     );
+  // With two-factor authentication on, a stolen session and password are not enough.
+  if (mfaEnabled(db, user.id) && !code)
+    throw new ApiError(
+      401,
+      'MFA_REQUIRED',
+      'Enter the code from your authenticator app or a recovery code.'
+    );
   const nextHash = await hashPassword(replacement);
   transaction(db, () => {
+    if (code !== undefined && mfaEnabled(db, user.id))
+      consumeSecondFactor(db, user.id, code, now);
     const update = db
       .prepare(
         'UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?'
