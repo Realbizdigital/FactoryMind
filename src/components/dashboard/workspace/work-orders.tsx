@@ -1,7 +1,14 @@
 'use client';
 import { useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
-import type { Asset, Part, WorkOrder, FailureCode } from '@/server/operations';
+import type {
+  Asset,
+  Craft,
+  FailureCode,
+  Part,
+  Technician,
+  WorkOrder,
+} from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,12 +19,19 @@ import type { Perform } from './types';
 import { OrderCostsPanel } from './order-costs';
 import { OrderChecklistPanel } from './order-checklist';
 import { FailureReportPanel } from './failure-report';
+import {
+  AssignmentPanel,
+  assignmentSummary,
+  technicianLabel,
+} from './assignment';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 export function OrdersSection({
   assets,
   orders,
   parts = [],
   failureCodes = [],
+  technicians = [],
+  crafts = [],
   busy,
   perform,
 }: {
@@ -25,6 +39,8 @@ export function OrdersSection({
   orders: WorkOrder[];
   parts?: Part[];
   failureCodes?: FailureCode[];
+  technicians?: Technician[];
+  crafts?: Craft[];
   busy: boolean;
   perform: Perform;
 }) {
@@ -40,6 +56,7 @@ export function OrdersSection({
             event.preventDefault();
             const form = event.currentTarget;
             const data = new FormData(form);
+            const estimate = String(data.get('estimatedHours') ?? '');
             void perform(async () => {
               await apiRequest('/work-orders', {
                 method: 'POST',
@@ -52,6 +69,9 @@ export function OrdersSection({
                   dueAt: data.get('dueAt')
                     ? new Date(String(data.get('dueAt'))).toISOString()
                     : null,
+                  assigneeId: data.get('assigneeId') || null,
+                  craft: data.get('craft') || null,
+                  estimatedHours: estimate === '' ? null : Number(estimate),
                 }),
               });
               form.reset();
@@ -105,6 +125,51 @@ export function OrdersSection({
             <Input id="order-due" name="dueAt" type="datetime-local" />
           </div>
           <div>
+            <Label htmlFor="order-assignee">Assign to</Label>
+            <select
+              id="order-assignee"
+              name="assigneeId"
+              className={selectClass}
+              defaultValue=""
+            >
+              <option value="">Unassigned</option>
+              {technicians
+                .filter((technician) => technician.active)
+                .map((technician) => (
+                  <option key={technician.id} value={technician.id}>
+                    {technicianLabel(technician)}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="order-craft">Craft needed</Label>
+            <select
+              id="order-craft"
+              name="craft"
+              className={selectClass}
+              defaultValue=""
+            >
+              <option value="">No particular craft</option>
+              {crafts
+                .filter((craft) => craft.active)
+                .map((craft) => (
+                  <option key={craft.id}>{craft.name}</option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="order-estimate">Estimated hours</Label>
+            <Input
+              id="order-estimate"
+              name="estimatedHours"
+              type="number"
+              min={0.01}
+              max={10000}
+              step="any"
+            />
+          </div>
+          <div>
             <Label htmlFor="order-description">Description</Label>
             <Textarea
               id="order-description"
@@ -122,6 +187,7 @@ export function OrdersSection({
                 {order.priority} priority - {order.status}
                 {order.maintenanceType ? ` - ${order.maintenanceType}` : ''}
               </p>
+              <p className="text-sm">{assignmentSummary(order)}</p>
               <p className="break-words text-sm text-muted-foreground">
                 {order.description}
               </p>
@@ -173,6 +239,13 @@ export function OrdersSection({
                   </Button>
                 ))}
               </div>
+              <AssignmentPanel
+                order={order}
+                technicians={technicians}
+                crafts={crafts}
+                busy={busy}
+                perform={perform}
+              />
               {order.checklist && (
                 <OrderChecklistPanel
                   order={order}

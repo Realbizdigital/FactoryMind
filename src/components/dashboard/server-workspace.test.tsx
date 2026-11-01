@@ -266,6 +266,66 @@ it('shows crafts and technicians from the snapshot and lets planners manage them
   ).not.toBeInTheDocument();
   expect(screen.queryByLabelText('New craft')).not.toBeInTheDocument();
 });
+it("shows the member's own work and lets only roles that edit work orders start it", async () => {
+  const assigned = {
+    id: 'order-mine',
+    assetId: null,
+    title: 'Lubricate chain',
+    description: '',
+    priority: 'medium',
+    status: 'open',
+    dueAt: null,
+    maintenanceType: null,
+    assigneeId: 'technician-me',
+    assigneeName: 'Bob',
+    craft: null,
+    estimatedHours: 1,
+    version: 1,
+  };
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) =>
+      path === '/account/workspace'
+        ? ({
+            ...snapshot,
+            workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+            myWork: {
+              ...empty,
+              technician: {
+                id: 'technician-me',
+                kind: 'member',
+                memberId: 'bob',
+                name: 'Bob',
+                crafts: [],
+                weeklyHours: 40,
+                active: true,
+                openOrders: 1,
+                openEstimatedHours: 1,
+                version: 1,
+              },
+              items: [assigned],
+              total: 1,
+            },
+          } as never)
+        : (empty as never)
+    );
+  as('technician');
+  render(<ServerWorkspace />);
+  expect(
+    await screen.findByText(
+      '1 open work order assigned to you, 1 h estimated. Most urgent first.'
+    )
+  ).toBeVisible();
+  expect(
+    screen.getByRole('button', { name: 'Start Lubricate chain' })
+  ).toBeVisible();
+  cleanup();
+  as('viewer');
+  render(<ServerWorkspace />);
+  expect(await screen.findByText('Lubricate chain')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: 'Start Lubricate chain' })
+  ).not.toBeInTheDocument();
+});
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {
   vi.mocked(apiRequest).mockRejectedValue(
     new BackendRequestError('Sign in again.', 401)

@@ -18,6 +18,7 @@ import { FailureParetoSection } from './workspace/failure-pareto';
 import { MeterPlansSection } from './workspace/meter-plans';
 import { WeibullSection } from './workspace/weibull';
 import { TechniciansSection } from './workspace/technicians';
+import { MyWorkSection } from './workspace/my-work';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -75,6 +76,9 @@ export function ServerWorkspace() {
   const [crafts, setCrafts] = useState<Craft[]>([]);
   const [technicians, setTechnicians] = useState<Technician[]>([]);
   const [people, setPeople] = useState<WorkspaceSnapshot['people']>([]);
+  const [myWork, setMyWork] = useState<WorkspaceSnapshot['myWork'] | null>(
+    null
+  );
   const [summary, setSummary] = useState<Summary | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
@@ -105,6 +109,7 @@ export function ServerWorkspace() {
     setCrafts(snapshot.crafts?.items ?? []);
     setTechnicians(snapshot.technicians?.items ?? []);
     setPeople(snapshot.people ?? []);
+    setMyWork(snapshot.myWork ?? null);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -269,6 +274,14 @@ export function ServerWorkspace() {
               records and do not establish machine safety or connectivity.
             </p>
           )}
+          <MyWorkSection
+            work={myWork}
+            assets={assets}
+            // Viewers read their queue; starting and completing needs work-orders:write.
+            canWork={workspace?.role !== 'viewer'}
+            busy={busy}
+            perform={perform}
+          />
           <AssetsSection assets={assets} busy={busy} perform={perform} />
           <WorkRequestsSection
             assets={assets}
@@ -283,6 +296,8 @@ export function ServerWorkspace() {
             orders={orders}
             parts={parts}
             failureCodes={failureCodes}
+            technicians={technicians}
+            crafts={crafts}
             busy={busy}
             perform={perform}
           />
