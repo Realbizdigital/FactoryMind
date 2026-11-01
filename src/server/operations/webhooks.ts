@@ -27,8 +27,12 @@ export const WEBHOOK_BACKOFF_MS = [60000, 300000, 1800000, 7200000, 21600000];
 export const WEBHOOK_MAX_ATTEMPTS = WEBHOOK_BACKOFF_MS.length + 1;
 /** Consecutive deliveries that exhaust their retries before a webhook is disabled. */
 export const WEBHOOK_DISABLE_AFTER = 5;
+// A claimed delivery is not picked again for this long. The transport's overall deadline
+// (10 s) must stay well inside it so a slow endpoint is never sent the same delivery twice.
 const LEASE_MS = 60000;
 const BATCH = 20;
+/** Deliveries per webhook in one batch, so one slow receiver cannot crowd out the rest. */
+const PER_WEBHOOK = 2;
 
 const urlSchema = z
   .string()
@@ -442,6 +446,13 @@ export function redeliver(
   deliveryId: string,
   now = Date.now()
 ) {
+  // Each redelivery is a real outbound request, so it has its own budget.
+  consumeLimits(
+    db,
+    userId,
+    [{ scope: 'webhook-redeliver', maximum: 30, windowMs: 600000 }],
+    now
+  );
   const result = transaction(db, () => {
     const hook = getWebhook(db, userId, webhookId);
     if (!hook.enabled)
@@ -664,24 +675,41 @@ async function deliverOne(db: DatabaseSync, id: string, now: number) {
     transaction(db, () => {
       const stamp = new Date(Math.max(finished, now)).toISOString();
       const hookId = String(row.webhook_id);
+      // A delivery cancelled meanwhile (webhook disabled or deleted) records nothing.
+      const update = (sql: string, ...values: (string | number | null)[]) =>
+        Number(db.prepare(sql).run(...values, id).changes) === 1;
       if (!error) {
-        db.prepare(
-          "UPDATE webhook_deliveries SET status = 'delivered', next_attempt_ms = NULL, response_status = ?, error = NULL, completed_at = ? WHERE id = ? AND status = 'pending'"
-        ).run(status, stamp, id);
+        if (
+          !update(
+            "UPDATE webhook_deliveries SET status = 'delivered', next_attempt_ms = NULL, response_status = ?, error = NULL, completed_at = ? WHERE id = ? AND status = 'pending'",
+            status,
+            stamp
+          )
+        )
+          return;
         db.prepare(
           "UPDATE webhooks SET last_delivery_at = ?, last_status = 'delivered', failure_streak = 0 WHERE id = ?"
         ).run(stamp, hookId);
         return;
       }
       if (attempts < WEBHOOK_MAX_ATTEMPTS) {
-        db.prepare(
-          "UPDATE webhook_deliveries SET next_attempt_ms = ?, response_status = ?, error = ? WHERE id = ? AND status = 'pending'"
-        ).run(now + WEBHOOK_BACKOFF_MS[attempts - 1], status, error, id);
+        update(
+          "UPDATE webhook_deliveries SET next_attempt_ms = ?, response_status = ?, error = ? WHERE id = ? AND status = 'pending'",
+          now + WEBHOOK_BACKOFF_MS[attempts - 1],
+          status,
+          error
+        );
         return;
       }
-      db.prepare(
-        "UPDATE webhook_deliveries SET status = 'failed', next_attempt_ms = NULL, response_status = ?, error = ?, completed_at = ? WHERE id = ? AND status = 'pending'"
-      ).run(status, error, stamp, id);
+      if (
+        !update(
+          "UPDATE webhook_deliveries SET status = 'failed', next_attempt_ms = NULL, response_status = ?, error = ?, completed_at = ? WHERE id = ? AND status = 'pending'",
+          status,
+          error,
+          stamp
+        )
+      )
+        return;
       db.prepare(
         "UPDATE webhooks SET last_delivery_at = ?, last_status = 'failed', failure_streak = failure_streak + 1 WHERE id = ?"
       ).run(stamp, hookId);
@@ -690,10 +718,17 @@ async function deliverOne(db: DatabaseSync, id: string, now: number) {
           .prepare('SELECT failure_streak FROM webhooks WHERE id = ?')
           .get(hookId)?.failure_streak ?? 0
       );
-      if (streak >= WEBHOOK_DISABLE_AFTER && Number(row.enabled) === 1) {
-        db.prepare(
-          'UPDATE webhooks SET enabled = 0, version = version + 1, updated_at = ? WHERE id = ?'
-        ).run(stamp, hookId);
+      // Read the current state: another delivery or the owner may have disabled it already.
+      if (
+        streak >= WEBHOOK_DISABLE_AFTER &&
+        Number(
+          db
+            .prepare(
+              'UPDATE webhooks SET enabled = 0, version = version + 1, updated_at = ? WHERE id = ? AND enabled = 1'
+            )
+            .run(stamp, hookId).changes
+        ) === 1
+      ) {
         abandonPending(
           db,
           hookId,
@@ -719,13 +754,20 @@ async function deliverOne(db: DatabaseSync, id: string, now: number) {
   }
 }
 
-/** Deliver up to one batch of due deliveries. Returns how many were attempted. */
+/**
+ * Deliver one batch of due deliveries, taking at most two per webhook and the oldest
+ * first from each, so every receiver gets a turn. Returns how many were attempted.
+ */
 export async function dispatchWebhooks(db: DatabaseSync, now = Date.now()) {
   const due = db
     .prepare(
-      "SELECT id FROM webhook_deliveries WHERE status = 'pending' AND next_attempt_ms <= ? ORDER BY next_attempt_ms, created_at LIMIT ?"
+      `SELECT id FROM (
+         SELECT id, next_attempt_ms, created_at,
+           row_number() OVER (PARTITION BY webhook_id ORDER BY next_attempt_ms, created_at, id) AS turn
+         FROM webhook_deliveries WHERE status = 'pending' AND next_attempt_ms <= ?)
+       WHERE turn <= ? ORDER BY turn, next_attempt_ms, created_at LIMIT ?`
     )
-    .all(now, BATCH)
+    .all(now, PER_WEBHOOK, BATCH)
     .map((row) => String(row.id));
   await Promise.all(due.map((id) => deliverOne(db, id, now)));
   return due.length;
@@ -760,7 +802,8 @@ export function scheduleWebhookDispatch(db: DatabaseSync) {
     try {
       do {
         active.again = false;
-        while ((await dispatchWebhooks(db)) === BATCH);
+        // Each attempted delivery finishes or moves at least a lease into the future.
+        while ((await dispatchWebhooks(db)) > 0);
       } while (active.again);
       const due = nextDue(db);
       if (active.timer) clearTimeout(active.timer);

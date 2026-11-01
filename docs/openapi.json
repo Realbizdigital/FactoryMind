@@ -14406,7 +14406,7 @@
             "sessionCookie": []
           }
         ],
-        "description": "409 DELIVERY_PENDING while the original is queued; 409 WEBHOOK_DISABLED for disabled webhooks."
+        "description": "30 per 10 minutes per account. 409 DELIVERY_PENDING while the original is queued; 409 WEBHOOK_DISABLED for disabled webhooks."
       }
     }
   },
