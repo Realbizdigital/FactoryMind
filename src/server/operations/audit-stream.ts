@@ -4,6 +4,13 @@ import { transaction } from '../database';
 import type { AuditView } from '../teams';
 import { auditEventMatches } from './summary';
 
+/**
+ * Pages per minute for each caller, an API token or a signed-in person, so a member who
+ * polls the stream cannot hold up the owner's collector. A page is one indexed read of at
+ * most 1000 positions; at this rate a collector catches up 30,000 events a minute.
+ */
+export const AUDIT_STREAM_RATE = { maximum: 30, windowMs: 60000 };
+
 /** An audit event with every field its hash covers. */
 export type AuditStreamEvent = {
   seq: number;

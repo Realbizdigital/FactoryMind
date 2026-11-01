@@ -1,11 +1,18 @@
 import { calculatePlan, planSchema } from '@/lib/capacity-plan';
+import manifest from '../../../package.json';
 import { analyzeLine, lineSchema } from '@/lib/line-balance';
 import * as contract from '../contracts';
 import { json } from '../http';
 import * as operations from '../operations';
 import { summarizeTelemetry } from '../telemetry-summary';
 import { analyzeTelemetry } from '../telemetry-anomalies';
-import { body, search, type Route, type RouteContext } from '../routing';
+import {
+  body,
+  search,
+  type AuthenticatedContext,
+  type Route,
+  type RouteContext,
+} from '../routing';
 import { ApiError } from '../errors';
 import { auditView } from '../teams';
 import { verifyAuditChainInBackground } from '../audit';
@@ -19,6 +26,36 @@ function refuseBoundTree(context: RouteContext) {
       'ASSET_BOUND_TOKEN',
       'Asset-bound API tokens cannot read the asset hierarchy.'
     );
+}
+
+/** A page of the audit stream, with its cursor in headers so line formats carry it too. */
+function auditStreamResponse(
+  context: AuthenticatedContext,
+  page: operations.AuditStreamPage,
+  format: 'json' | 'ndjson' | 'cef'
+) {
+  const response =
+    format === 'json'
+      ? json(page, context.requestId)
+      : new Response(
+          format === 'ndjson'
+            ? operations.auditStreamNdjson(page)
+            : operations.auditStreamCef(page, {
+                accountId: context.user.id,
+                version: manifest.version,
+              }),
+          {
+            headers: {
+              'Content-Type':
+                format === 'ndjson'
+                  ? 'application/x-ndjson; charset=utf-8'
+                  : 'text/plain; charset=utf-8',
+            },
+          }
+        );
+  response.headers.set('X-Audit-Next', String(page.next));
+  response.headers.set('X-Audit-Head', String(page.head));
+  return response;
 }
 
 export const operationRoutes: Route[] = [
@@ -318,6 +355,33 @@ export const operationRoutes: Route[] = [
           return json(
             await verifyAuditChainInBackground(db, user.id),
             requestId
+          );
+        },
+      },
+    },
+  },
+  {
+    pattern: 'audit/stream',
+    operations: {
+      GET: {
+        access: 'audit:read',
+        handle: (context) => {
+          const input = search(context, contract.auditStreamSchema);
+          consumeLimits(
+            context.db,
+            context.access?.credential.id ?? context.actor.id,
+            [{ scope: 'audit-stream', ...operations.AUDIT_STREAM_RATE }],
+            context.now
+          );
+          return auditStreamResponse(
+            context,
+            operations.readAuditStream(
+              context.db,
+              context.user.id,
+              input,
+              auditView(context.role)
+            ),
+            input.format
           );
         },
       },

@@ -22910,6 +22910,223 @@
         "x-required-scope": "telemetry:read",
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
+    },
+    "/api/v1/audit/stream": {
+      "get": {
+        "operationId": "get_audit_stream",
+        "summary": "Read the audit chain in order from a cursor",
+        "tags": ["Operations"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "default": 0
+            },
+            "required": false,
+            "description": "The last position already read (next of the previous page); 0 from the start."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "required": false,
+            "description": "Stored positions to read."
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "type": "string",
+              "enum": ["json", "ndjson", "cef"],
+              "default": "json"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the chain in the chosen format.",
+            "headers": {
+              "X-Audit-Next": {
+                "description": "The page's next cursor, in every format.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "X-Audit-Head": {
+                "description": "The chain's head position, in every format.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AuditStreamPage"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "format=ndjson: one AuditStreamEvent or AuditStreamGap per line."
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "format=cef: one CEF line per event or gap."
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Returns the events after position after in chain order, with every field the hash covers, so a collector can pull incrementally and verify the chain itself. Every position up to next is covered once, by an event or a gap; a position skipped without a gap was deleted. Workspace members (planners and admins) get the events GET /audit shows them, with the owner's account, API-token, two-factor, session and webhook events as withheld gaps and no hashes. Events recorded before the 0.7 chain are not streamed. Each API token or signed-in person can read 30 pages a minute (429 RATE_LIMITED with Retry-After); malformed parameters are refused first and not counted.",
+        "x-required-scope": "audit:read",
+        "x-workspace-roles": ["admin", "planner"]
+      }
     }
   },
   "components": {
@@ -31412,6 +31629,141 @@
           "weekly",
           "interpretation"
         ],
+        "additionalProperties": false
+      },
+      "AuditStreamEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Position in the account chain."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The workspace owner whose log this is; part of the hash."
+          },
+          "event": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": ["string", "null"]
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "metadataJson": {
+            "type": "string",
+            "description": "The metadata exactly as hashed. Hash this text, not metadata serialised again."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "As stored, to the millisecond; part of the hash."
+          },
+          "actorId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The workspace member who acted; null when the owner did or nobody did."
+          },
+          "actorName": {
+            "type": ["string", "null"],
+            "description": "The member's current name; not part of the hash."
+          },
+          "prevHash": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The hash of the position before; null for workspace members."
+          },
+          "hash": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 over prevHash, a line break and the JSON array [seq, accountId, event, resourceId, metadataJson, createdAt, actorId]; null for workspace members."
+          }
+        },
+        "required": [
+          "seq",
+          "id",
+          "accountId",
+          "event",
+          "resourceId",
+          "metadata",
+          "metadataJson",
+          "createdAt",
+          "actorId",
+          "actorName",
+          "prevHash",
+          "hash"
+        ],
+        "additionalProperties": false
+      },
+      "AuditStreamGap": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "throughSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The last position the gap covers."
+          },
+          "gap": {
+            "type": "string",
+            "enum": ["pruned", "withheld"],
+            "description": "pruned: removed by retention up to the anchor. withheld: events of the owner a workspace member may not see."
+          },
+          "hash": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The hash of throughSeq (the anchor of a pruned gap); null for workspace members."
+          }
+        },
+        "required": ["seq", "throughSeq", "gap", "hash"],
+        "additionalProperties": false
+      },
+      "AuditStreamPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 1001,
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AuditStreamEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/AuditStreamGap"
+                }
+              ]
+            },
+            "description": "Events and gaps covering every position from after + 1 to next exactly once, in order."
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The last position this page covers; send it as after. Equals after when nothing is new."
+          },
+          "head": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The newest position of the chain (the anchor when every event was pruned, 0 for none)."
+          }
+        },
+        "required": ["items", "next", "head"],
         "additionalProperties": false
       }
     }
