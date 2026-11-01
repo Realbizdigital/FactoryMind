@@ -24,6 +24,10 @@ The smoke runner creates a disposable database, starts a production server, exer
 
 Keep each fix or feature in a focused commit with its behavioral regression tests. Explain the user-visible problem, resulting behavior, checks performed and remaining limitations. Avoid mixing formatting changes into unrelated features. Preserve real authorship and history. Use branches and pull requests for review when working with other contributors.
 
+## Dependency constraints
+
+package.json overrides minimatch to 11.x because the denial-of-service advisory GHSA-g3hv-75wg-m249 has no fix for 3.x. Some rules in eslint-plugin-import, eslint-plugin-jsx-a11y and eslint-plugin-react still call the minimatch 3 function export and crash on 11.x (for example import/order, jsx-a11y/label-has-associated-control and react/jsx-pascal-case). `src/test/lint-minimatch.test.ts` fails if the lint configuration enables any of them. Drop the override once those plugins move to minimatch 11.
+
 ## Contracts and data
 
 Validate all external input and enforce account ownership in the service layer. Never trust client-side role, asset or account IDs. Update docs/API.md and docs/openapi.json together with endpoint changes. API responses use data/requestId or error/requestId envelopes. Preserve compatibility with persisted report data.
