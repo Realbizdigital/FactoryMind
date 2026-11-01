@@ -22209,6 +22209,461 @@
         "x-required-scope": "inventory:write",
         "x-workspace-roles": ["admin", "planner", "technician"]
       }
+    },
+    "/api/v1/inventory/optimisation": {
+      "get": {
+        "operationId": "get_inventory_optimisation",
+        "summary": "Spare-parts stock optimisation: ABC/XYZ classes, reorder points and order quantities",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "type": "string",
+              "enum": ["week", "month"],
+              "default": "month"
+            },
+            "required": false,
+            "description": "Length of a demand period: 7 days, or a month of 30.4375 days (a twelfth of a year)."
+          },
+          {
+            "in": "query",
+            "name": "periods",
+            "schema": {
+              "type": "integer",
+              "minimum": 6,
+              "maximum": 156
+            },
+            "required": false,
+            "description": "Whole periods analysed: 6-156 weeks or 6-36 months; default 52 weeks or 12 months."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "End of the last period. Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "leadTimeDays",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 14
+            },
+            "required": false,
+            "description": "Supplier lead time."
+          },
+          {
+            "in": "query",
+            "name": "serviceLevel",
+            "schema": {
+              "type": "number",
+              "minimum": 0.8,
+              "maximum": 0.999,
+              "default": 0.95
+            },
+            "required": false,
+            "description": "Cycle service level: the chance that a replenishment arrives before stock runs out."
+          },
+          {
+            "in": "query",
+            "name": "orderingCost",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000,
+              "default": 50
+            },
+            "required": false,
+            "description": "Cost of placing one order, in the currency of unit costs."
+          },
+          {
+            "in": "query",
+            "name": "holdingRate",
+            "schema": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1,
+              "default": 0.25
+            },
+            "required": false,
+            "description": "Yearly cost of holding a part, as a fraction of its unit cost."
+          },
+          {
+            "in": "query",
+            "name": "abc",
+            "schema": {
+              "type": "string",
+              "enum": ["A", "B", "C"]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "xyz",
+            "schema": {
+              "type": "string",
+              "enum": ["X", "Y", "Z"]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "changed",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
+            },
+            "required": false,
+            "description": "Only parts whose recommendation would change a setting, or only the others."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StockOptimisation"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Analyses every active part's demand in the stock ledger over whole weeks or months ending at until: a work order's issues less its returns, dated by its first issue. Returns demand per period with its mean and variability, ABC classes by annual usage value and XYZ classes by variability, and a recommended reorder point (mean lead-time demand plus safety stock at the cycle service level, normal or Poisson for slow movers) and economic order quantity beside the current settings. Items are ranked by annual usage value and paged; the summary covers every active part. Nothing is stored.",
+        "x-required-scope": "inventory:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/inventory/optimisation/apply": {
+      "post": {
+        "operationId": "post_inventory_optimisation_apply",
+        "summary": "Write reviewed stock recommendations to parts",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StockOptimisationApplied"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Works each recommendation out again from the parameters and writes the chosen settings in one transaction, all or nothing. 409 VERSION_CONFLICT when a part changed after the analysis, NO_RECOMMENDATION for a part without one, PART_INACTIVE for a deactivated part. Parts already at their recommendation are listed as unchanged. Audited as part.updated with source optimisation per part and inventory.optimisation_applied; parts the new settings make need ordering are announced as part.reorder_needed.",
+        "x-required-scope": "inventory:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockOptimisationApply"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
     }
   },
   "components": {
@@ -29548,6 +30003,627 @@
           "issues",
           "planHash"
         ],
+        "additionalProperties": false
+      },
+      "StockOptimisationParameters": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": ["week", "month"],
+            "description": "Length of a demand period: 7 days, or a month of 30.4375 days (a twelfth of a year)."
+          },
+          "periods": {
+            "type": "integer",
+            "minimum": 6,
+            "maximum": 156,
+            "description": "Whole periods analysed, ending at until: 6-156 weeks or 6-36 months."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "leadTimeDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "Supplier lead time."
+          },
+          "serviceLevel": {
+            "type": "number",
+            "minimum": 0.8,
+            "maximum": 0.999,
+            "description": "Cycle service level: the chance that a replenishment arrives before stock runs out."
+          },
+          "orderingCost": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "Cost of placing one order, in the currency of unit costs."
+          },
+          "holdingRate": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1,
+            "description": "Yearly cost of holding a part, as a fraction of its unit cost."
+          }
+        },
+        "required": [
+          "period",
+          "periods",
+          "until",
+          "leadTimeDays",
+          "serviceLevel",
+          "orderingCost",
+          "holdingRate"
+        ],
+        "additionalProperties": false
+      },
+      "PartOptimisation": {
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "unitCost": {
+            "type": "number",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Send it back to apply the recommendation."
+          },
+          "onHand": {
+            "type": "number",
+            "minimum": 0
+          },
+          "onOrder": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Position by annual usage value, 1 for the highest."
+          },
+          "abc": {
+            "type": "string",
+            "enum": ["A", "B", "C"],
+            "description": "A while the parts ranked above hold less than 80% of the annual usage value, B below 95%, C after."
+          },
+          "xyz": {
+            "type": ["string", "null"],
+            "enum": ["X", "Y", "Z", null],
+            "description": "By coefficient of variation of demand per period: X up to 0.5, Y up to 1, Z above. Null without a recommendation."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["recommended", "no-demand", "short-history"],
+            "description": "short-history: fewer than 6 whole periods since the part was created; no-demand: none in the periods analysed."
+          },
+          "note": {
+            "type": ["string", "null"],
+            "description": "Why there is no recommendation."
+          },
+          "demand": {
+            "type": "object",
+            "properties": {
+              "periods": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 156,
+                "description": "Whole periods since the part was created, up to the periods analysed."
+              },
+              "values": {
+                "type": "array",
+                "maxItems": 156,
+                "items": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "description": "Net demand in each period, oldest first."
+              },
+              "mean": {
+                "type": "number",
+                "minimum": 0
+              },
+              "standardDeviation": {
+                "type": "number",
+                "minimum": 0
+              },
+              "coefficientOfVariation": {
+                "type": ["number", "null"],
+                "minimum": 0
+              },
+              "annual": {
+                "type": "number",
+                "minimum": 0
+              },
+              "annualUsageValue": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Value issued per period at the ledger costs, annualised."
+              },
+              "wholeUnits": {
+                "type": "boolean",
+                "description": "Every issue and return was a whole number of units."
+              }
+            },
+            "required": [
+              "periods",
+              "values",
+              "mean",
+              "standardDeviation",
+              "coefficientOfVariation",
+              "annual",
+              "annualUsageValue",
+              "wholeUnits"
+            ],
+            "additionalProperties": false
+          },
+          "leadTimeDemand": {
+            "type": ["object", "null"],
+            "properties": {
+              "model": {
+                "type": "string",
+                "enum": ["normal", "poisson"],
+                "description": "Poisson for whole-unit slow movers (mean below 10) whose demand passes the index-of-dispersion test."
+              },
+              "mean": {
+                "type": "number",
+                "minimum": 0
+              },
+              "standardDeviation": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": ["model", "mean", "standardDeviation"],
+            "additionalProperties": false
+          },
+          "current": {
+            "type": "object",
+            "properties": {
+              "reorderPoint": {
+                "type": "number",
+                "minimum": 0
+              },
+              "reorderQuantity": {
+                "type": "number",
+                "minimum": 0
+              },
+              "serviceLevel": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "maximum": 1,
+                "description": "What the current reorder point achieves under the model; null without a recommendation or with reordering off."
+              },
+              "reorderNeeded": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "reorderPoint",
+              "reorderQuantity",
+              "serviceLevel",
+              "reorderNeeded"
+            ],
+            "additionalProperties": false
+          },
+          "recommended": {
+            "type": ["object", "null"],
+            "properties": {
+              "reorderPoint": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000,
+                "description": "Mean lead-time demand plus safety stock, rounded up; at least 1 unit."
+              },
+              "safetyStock": {
+                "type": "number",
+                "description": "The reorder point less the mean lead-time demand."
+              },
+              "reorderQuantity": {
+                "type": ["number", "null"],
+                "minimum": 0.001,
+                "maximum": 1000000000,
+                "description": "Economic order quantity; null for a part without a unit cost."
+              },
+              "serviceLevel": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "reorderNeeded": {
+                "type": "boolean",
+                "description": "With both recommended settings, by the reorder rule net of open orders."
+              },
+              "suggestedOrderQuantity": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "reorderPoint",
+              "safetyStock",
+              "reorderQuantity",
+              "serviceLevel",
+              "reorderNeeded",
+              "suggestedOrderQuantity"
+            ],
+            "additionalProperties": false
+          },
+          "changes": {
+            "type": "boolean",
+            "description": "Applying the recommendation would change a setting."
+          }
+        },
+        "required": [
+          "partId",
+          "sku",
+          "name",
+          "unit",
+          "unitCost",
+          "version",
+          "onHand",
+          "onOrder",
+          "rank",
+          "abc",
+          "xyz",
+          "status",
+          "note",
+          "demand",
+          "leadTimeDemand",
+          "current",
+          "recommended",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "StockOptimisation": {
+        "type": "object",
+        "properties": {
+          "parameters": {
+            "$ref": "#/components/schemas/StockOptimisationParameters"
+          },
+          "window": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "periodDays": {
+                "type": "number",
+                "enum": [7, 30.4375]
+              }
+            },
+            "required": ["since", "until", "periodDays"],
+            "additionalProperties": false
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "parts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "recommended": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "noDemand": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "shortHistory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "changes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "annualUsageValue": {
+                "type": "number",
+                "minimum": 0
+              },
+              "classes": {
+                "type": "object",
+                "properties": {
+                  "A": {
+                    "type": "object",
+                    "properties": {
+                      "parts": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "annualUsageValue": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["parts", "annualUsageValue"],
+                    "additionalProperties": false
+                  },
+                  "B": {
+                    "type": "object",
+                    "properties": {
+                      "parts": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "annualUsageValue": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["parts", "annualUsageValue"],
+                    "additionalProperties": false
+                  },
+                  "C": {
+                    "type": "object",
+                    "properties": {
+                      "parts": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "annualUsageValue": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["parts", "annualUsageValue"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["A", "B", "C"],
+                "additionalProperties": false
+              },
+              "matrix": {
+                "type": "object",
+                "properties": {
+                  "AX": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "AY": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "AZ": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "BX": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "BY": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "BZ": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "CX": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "CY": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "CZ": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "AX",
+                  "AY",
+                  "AZ",
+                  "BX",
+                  "BY",
+                  "BZ",
+                  "CX",
+                  "CY",
+                  "CZ"
+                ],
+                "additionalProperties": false,
+                "description": "Parts by ABC and XYZ class together; parts without an XYZ class are left out."
+              },
+              "reorderNeeded": {
+                "type": "object",
+                "properties": {
+                  "current": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5000
+                  },
+                  "recommended": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5000,
+                    "description": "With every recommendation applied."
+                  }
+                },
+                "required": ["current", "recommended"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "parts",
+              "recommended",
+              "noDemand",
+              "shortHistory",
+              "changes",
+              "annualUsageValue",
+              "classes",
+              "matrix",
+              "reorderNeeded"
+            ],
+            "additionalProperties": false
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/PartOptimisation"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "parameters",
+          "window",
+          "summary",
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "additionalProperties": false
+      },
+      "StockOptimisationApply": {
+        "type": "object",
+        "properties": {
+          "parameters": {
+            "$ref": "#/components/schemas/StockOptimisationParameters",
+            "description": "The report's parameters as returned; the recommendations are worked out again from them."
+          },
+          "settings": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["reorderPoint", "reorderQuantity"]
+            },
+            "default": ["reorderPoint", "reorderQuantity"]
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "partId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["partId", "version"],
+              "additionalProperties": false
+            },
+            "description": "Each part once, at the version the analysis read."
+          }
+        },
+        "required": ["parameters", "parts"],
+        "additionalProperties": false
+      },
+      "StockOptimisationApplied": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "previous": {
+                  "type": "object",
+                  "properties": {
+                    "reorderPoint": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "reorderQuantity": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["reorderPoint", "reorderQuantity"],
+                  "additionalProperties": false
+                },
+                "part": {
+                  "$ref": "#/components/schemas/Part"
+                }
+              },
+              "required": ["previous", "part"],
+              "additionalProperties": false
+            }
+          },
+          "unchanged": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "partId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sku": {
+                  "type": "string"
+                }
+              },
+              "required": ["partId", "sku"],
+              "additionalProperties": false
+            },
+            "description": "Parts already at their recommendation; nothing was written."
+          },
+          "reorderNeeded": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "Changed parts that now need ordering."
+          }
+        },
+        "required": ["changed", "unchanged", "reorderNeeded"],
         "additionalProperties": false
       }
     }
