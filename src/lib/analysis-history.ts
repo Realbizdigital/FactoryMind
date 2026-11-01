@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { csvText } from './csv';
 
 export const HISTORY_KEY = 'factorymind.history.v1';
 export const HISTORY_EVENT = 'factorymind:history';
@@ -112,12 +113,6 @@ export function filterHistory(
           .includes(filters.search.toLowerCase()))
   );
 }
-function csvCell(value: unknown) {
-  let text = value == null ? '' : String(value);
-  // Spreadsheet applications can execute formulas even inside quoted CSV fields.
-  if (/^[\s]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
-  return '"' + text.replaceAll('"', '""') + '"';
-}
 export function historyCsv(records: AnalysisRecord[]) {
   const headers = [
     'id',
@@ -133,7 +128,7 @@ export function historyCsv(records: AnalysisRecord[]) {
     'planned_good_units',
     'planned_daily_cost',
   ];
-  return [
+  return csvText([
     headers,
     ...records.map((record) => [
       record.id,
@@ -149,7 +144,5 @@ export function historyCsv(records: AnalysisRecord[]) {
       record.metrics.goodUnits,
       record.metrics.dailyCost,
     ]),
-  ]
-    .map((row) => row.map(csvCell).join(','))
-    .join('\r\n');
+  ]);
 }
