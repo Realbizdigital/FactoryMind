@@ -299,8 +299,8 @@ Work orders accept an optional `maintenanceType` of `corrective`, `preventive` o
 
 GET `/reliability` (work-orders:read) accepts ISO `since`/`until` (default the 90 days before now; up to 366 days, ending no more than five minutes ahead) and an optional owned `assetId`. It returns:
 
-- `corrective.failures`: corrective work orders linked to an asset and created in the window.
-- `corrective.mttrHours` and `medianRepairHours`: start-to-completion hours of corrective orders completed in the window (`repairsCompleted`).
+- `corrective.failures`: corrective work orders linked to an asset, created in the window and not cancelled (cancel false alarms to exclude them).
+- `corrective.mttrHours` and `medianRepairHours`: start-to-completion hours of asset-linked corrective orders completed in the window (`repairsCompleted`).
 - `corrective.mtbfHours`: observed asset hours divided by failures. Observed hours run from the later of the window start and asset registration to the window end; retired assets without failures in the window are left out. `availabilityPercent` is MTBF / (MTBF + MTTR) x 100.
 - `preventive`: completed preventive orders, how many had a deadline and how many finished by it (`compliancePercent`).
 - `plannedWorkPercent`: preventive share of completed preventive and corrective orders. `unclassifiedCompleted` counts completed orders without a type, which are excluded.

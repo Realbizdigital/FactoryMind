@@ -69,8 +69,9 @@ function availability(mtbf: number | null, mttr: number | null) {
 /**
  * Maintenance reliability indicators from recorded work orders.
  *
- * A failure is a corrective work order linked to an asset and created in the window. Repair
- * time runs from startedAt to completedAt of corrective orders completed in the window.
+ * A failure is a corrective work order linked to an asset, created in the window and not
+ * cancelled, so dismissed false alarms do not count. Repair time runs from startedAt to
+ * completedAt of asset-linked corrective orders completed in the window.
  * MTBF divides observed asset hours by failures, assuming assets operate throughout their
  * observed hours (from the later of the window start and asset registration to the window
  * end); it is not derived from machine runtime.
@@ -112,7 +113,7 @@ export function reliabilityReport(
   const repairs = durations(
     'SELECT (julianday(completed_at) - julianday(started_at)) * 24 AS hours FROM work_orders WHERE user_id = ?' +
       scope +
-      " AND maintenance_type = 'corrective' AND status = 'completed' AND started_at IS NOT NULL AND completed_at >= ? AND completed_at <= ?",
+      " AND asset_id IS NOT NULL AND maintenance_type = 'corrective' AND status = 'completed' AND started_at IS NOT NULL AND completed_at >= ? AND completed_at <= ?",
     first,
     last
   );
@@ -143,7 +144,7 @@ export function reliabilityReport(
   // Per-asset failures and observed hours.
   const assetRows = db
     .prepare(
-      "SELECT a.id, a.name, a.status, a.created_at, (SELECT count(*) FROM work_orders w WHERE w.user_id = a.user_id AND w.asset_id = a.id AND w.maintenance_type = 'corrective' AND w.created_at >= ? AND w.created_at <= ?) AS failures FROM assets a WHERE a.user_id = ?" +
+      "SELECT a.id, a.name, a.status, a.created_at, (SELECT count(*) FROM work_orders w WHERE w.user_id = a.user_id AND w.asset_id = a.id AND w.maintenance_type = 'corrective' AND w.status != 'cancelled' AND w.created_at >= ? AND w.created_at <= ?) AS failures FROM assets a WHERE a.user_id = ?" +
         (filters.assetId ? ' AND a.id = ?' : '') +
         ' AND a.created_at <= ?'
     )

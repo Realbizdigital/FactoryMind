@@ -108,9 +108,8 @@ it('creates a work order and exposes only valid transitions', async () => {
   expect(JSON.parse(String(posted?.[1]?.body)).dueAt).toBe(
     new Date('2026-11-10T09:30').toISOString()
   );
-  expect(JSON.parse(String(posted?.[1]?.body)).maintenanceType).toBe(
-    'corrective'
-  );
+  // Classification is an explicit choice so reliability figures stay meaningful.
+  expect(JSON.parse(String(posted?.[1]?.body)).maintenanceType).toBeNull();
   expect(screen.getByText('No deadline scheduled')).toBeInTheDocument();
   expect(
     screen.getByText('high priority - open - inspection')
