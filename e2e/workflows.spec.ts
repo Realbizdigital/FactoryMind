@@ -273,6 +273,91 @@ test('account workspace registers assets, stores telemetry and manages work orde
     .analyze();
   expect(results.violations).toEqual([]);
 });
+test('usage-based plans open work from telemetry and coded failures reach the Pareto', async ({
+  page,
+  request,
+}) => {
+  const email = `reliability-${randomUUID()}@example.test`;
+  const password = 'Browser-test-only-password-2026';
+  const result = await request.post('/api/v1/auth/register', {
+    headers: { Origin: 'http://127.0.0.1:9310' },
+    data: {
+      name: 'Reliability fixture',
+      email,
+      password,
+      registrationToken: 'browser-disposable-invitation-2026',
+    },
+  });
+  expect(result.status()).toBe(201);
+  await page.goto('/dashboard/account');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Open server workspace' }).click();
+  await page.getByLabel('Asset name').fill('Browser compressor');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Compressor');
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(page.getByRole('status')).toContainText('Asset registered.');
+  await page
+    .getByLabel('Metered asset')
+    .selectOption({ label: 'Browser compressor' });
+  await page.getByLabel('Service task').fill('Change compressor oil');
+  await page.getByLabel('Counter reading key').fill('run_hours');
+  await page.getByLabel('Every (counter units)').fill('500');
+  await page.getByLabel('Open early by (units)').fill('20');
+  await page.getByRole('button', { name: 'Create usage-based plan' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Usage-based plan created.'
+  );
+  await page
+    .getByLabel('Telemetry asset')
+    .selectOption({ label: 'Browser compressor' });
+  // Inside the 20-hour lead before the first service at 500 hours.
+  await page
+    .getByLabel('Numeric readings (JSON object)')
+    .fill('{"run_hours":485}');
+  await page.getByRole('button', { name: 'Store sample' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Telemetry sample stored.'
+  );
+  await expect(
+    page.getByText(/next at 1,?000\. Last reading 485/)
+  ).toBeVisible();
+  await expect(
+    page.getByText('Change compressor oil', { exact: true })
+  ).toBeVisible();
+  await page.getByText('Failure report for Change compressor oil').click();
+  const report = page.locator('details').filter({
+    hasText: 'Failure report for Change compressor oil',
+  });
+  await report
+    .getByLabel('Problem', { exact: true })
+    .selectOption({ label: 'LEAK - Leak' });
+  await report
+    .getByLabel('Cause', { exact: true })
+    .selectOption({ label: 'WEAR - Wear' });
+  await report
+    .getByLabel('Remedy', { exact: true })
+    .selectOption({ label: 'REPLACE - Replace' });
+  await report.getByLabel('Downtime (minutes)').fill('45');
+  await report.getByRole('button', { name: 'Save failure report' }).click();
+  await expect(
+    page.getByText(
+      'Failure report for Change compressor oil (LEAK / WEAR / REPLACE, 45 min down)'
+    )
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Start work' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  await page.getByRole('button', { name: 'Rank failures' }).click();
+  const pareto = page.getByRole('table', { name: 'Failures by failure mode' });
+  await expect(pareto).toContainText('LEAK - Leak');
+  await expect(pareto).toContainText('100% (cumulative 100%)');
+  const audit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+});
 for (const route of [
   '/dashboard/line',
   '/dashboard/planning',
