@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { integrationScopes } from '@/lib/integration-contracts';
+import {
+  integrationScopes,
+  type IntegrationScope,
+} from '@/lib/integration-contracts';
 import { backendFixture } from '@/test/backend-fixtures';
 import {
   allowedMethods,
@@ -12,6 +15,7 @@ import {
   type Route,
 } from './routing';
 import { apiRoutes, routeTemplate } from './routes';
+import { workspaceRoles, roleAllows } from './teams';
 
 const ok = () => new Response(null, { status: 204 });
 const route = (pattern: string): Route => ({
@@ -132,6 +136,42 @@ describe('API route table', () => {
       expect(
         document.components.schemas[schema].properties.scopes.items.enum
       ).toEqual([...integrationScopes]);
+  });
+
+  it('documents who in a shared workspace may call each operation', () => {
+    const document = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
+    const shared: string[] = [];
+    for (const value of apiRoutes)
+      for (const method of allowedMethods(value)) {
+        const declared = value.operations[method]!;
+        const operation =
+          document.paths[
+            '/api/v1/' + value.pattern.replace(/:([A-Za-z]+)/g, '{$1}')
+          ][method.toLowerCase()];
+        if (declared.access === 'public') continue;
+        if (declared.access === 'session') {
+          const team = value.pattern.startsWith('auth/')
+            ? 'personal'
+            : (declared.team ?? 'owner');
+          expect(operation['x-workspace-access'], value.pattern).toBe(team);
+          if (team === 'member' || team === 'admin')
+            shared.push(`${method} ${value.pattern} (${team})`);
+        } else
+          expect(operation['x-workspace-roles'], value.pattern).toEqual(
+            workspaceRoles.filter((role) =>
+              roleAllows(role, declared.access as IntegrationScope)
+            )
+          );
+      }
+    // Session operations open to members are a deliberate, reviewed list.
+    expect(shared.sort()).toEqual([
+      'DELETE account/team/invitations/:id (admin)',
+      'DELETE account/team/members/:userId (admin)',
+      'GET account/team (admin)',
+      'GET account/workspace (member)',
+      'PATCH account/team/members/:userId (admin)',
+      'POST account/team/invitations (admin)',
+    ]);
   });
 
   it('lists every route in an API reference table', () => {

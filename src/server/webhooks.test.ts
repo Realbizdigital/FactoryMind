@@ -703,6 +703,63 @@ describe('webhook delivery', () => {
     ).toBe(WEBHOOK_QUEUE_LIMIT);
   });
 
+  it('never attributes background audit entries to the request that woke the dispatcher', async () => {
+    const { webhook: mine } = await create(['work_order.created']);
+    const theirs = await data(
+      fixture.request('/account/webhooks', {
+        method: 'POST',
+        cookie: fixture.bob.cookie,
+        body: {
+          name: 'Bob',
+          url: 'https://bob.example.com/hook',
+          events: ['alert.opened'],
+          password: PASSWORD,
+        },
+      })
+    );
+    fixture.db
+      .prepare('UPDATE webhooks SET failure_streak = ? WHERE id = ?')
+      .run(WEBHOOK_DISABLE_AFTER - 1, theirs.webhook.id);
+    fixture.db
+      .prepare(
+        "INSERT INTO webhook_deliveries (id, user_id, webhook_id, event, payload_json, status, attempts, next_attempt_ms, created_at) VALUES (?, ?, ?, 'alert.opened', '{}', 'pending', ?, 0, ?)"
+      )
+      .run(
+        crypto.randomUUID(),
+        fixture.bob.id,
+        theirs.webhook.id,
+        WEBHOOK_MAX_ATTEMPTS - 1,
+        new Date(fixture.now()).toISOString()
+      );
+    restore();
+    restore = configureWebhookDispatch({
+      automatic: true,
+      transport: async () => ({ status: 500 }),
+    });
+    // Alice's request queues her own event and wakes the shared dispatcher.
+    await data(send('/work-orders', { title: 'Wake the dispatcher' }));
+    await vi.waitFor(async () =>
+      expect(
+        (
+          await data(
+            fixture.request('/account/webhooks/' + theirs.webhook.id, {
+              cookie: fixture.bob.cookie,
+            })
+          )
+        ).enabled
+      ).toBe(false)
+    );
+    const disabled = (
+      await data(
+        fixture.request('/audit?limit=20', { cookie: fixture.bob.cookie })
+      )
+    ).items.find(
+      (item: { event: string }) => item.event === 'webhook.disabled'
+    );
+    expect(disabled).toMatchObject({ actorId: null, actorName: null });
+    expect(mine.id).toBeTruthy();
+  });
+
   it('delivers automatically in the background once enabled', async () => {
     const { webhook } = await create();
     let delivered: () => void = () => {};

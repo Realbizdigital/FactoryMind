@@ -33,6 +33,8 @@ export const tokenCreateSchema = z
         'Duplicate scopes are not allowed.'
       ),
     assetId: z.string().uuid().nullable().optional(),
+    /** Required when the account has two-factor authentication on. */
+    code: z.string().trim().min(6).max(32).optional(),
   })
   .strict()
   .refine(

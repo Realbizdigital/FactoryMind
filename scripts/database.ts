@@ -4,12 +4,17 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { databasePath } from '../src/server/config';
 import { getDatabase, migrations, pruneDatabase } from '../src/server/database';
-config({ path: '.env.local' });
-config();
+import { operatorResetMfa } from '../src/server/mfa';
+config({ path: '.env.local', quiet: true });
+config({ quiet: true });
 const command = process.argv[2] || 'migrate';
 try {
-  if (!['migrate', 'integrity', 'backup', 'prune'].includes(command))
-    throw new Error('Supported commands: migrate, integrity, backup, prune.');
+  const supported =
+    'Supported commands: migrate, integrity, backup, prune, reset-mfa.';
+  if (
+    !['migrate', 'integrity', 'backup', 'prune', 'reset-mfa'].includes(command)
+  )
+    throw new Error(supported);
   const db =
     command === 'integrity'
       ? new DatabaseSync(databasePath(), { readOnly: true })
@@ -44,8 +49,13 @@ try {
     if (!Number.isInteger(days) || days < 1 || days > 3650)
       throw new Error('Retention days must be an integer from 1 to 3650.');
     console.log(JSON.stringify(pruneDatabase(db, Date.now(), days)));
-  } else
-    throw new Error('Supported commands: migrate, integrity, backup, prune.');
+  } else if (command === 'reset-mfa') {
+    if (!process.argv[3])
+      throw new Error(
+        'Provide the account email: npm run db:reset-mfa -- person@example.com'
+      );
+    console.log(JSON.stringify(operatorResetMfa(db, process.argv[3])));
+  } else throw new Error(supported);
   db.close();
 } catch (error) {
   console.error(

@@ -115,6 +115,33 @@ CREATE INDEX webhook_deliveries_due ON webhook_deliveries(status, next_attempt_m
 CREATE INDEX webhook_deliveries_hook ON webhook_deliveries(webhook_id, created_at);
 `,
   },
+  {
+    version: 12,
+    sql: `
+ALTER TABLE users ADD COLUMN totp_secret TEXT;
+ALTER TABLE users ADD COLUMN totp_pending_secret TEXT;
+ALTER TABLE users ADD COLUMN totp_enabled_at TEXT;
+ALTER TABLE users ADD COLUMN totp_last_step INTEGER;
+CREATE TABLE recovery_codes (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT, PRIMARY KEY(user_id, code_hash)) STRICT;
+ALTER TABLE sessions ADD COLUMN id TEXT;
+ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN last_seen_ms INTEGER;
+UPDATE sessions SET id = (SELECT lower(substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-4' || substr(h, 14, 3) || '-8' || substr(h, 18, 3) || '-' || substr(h, 21, 12)) FROM (SELECT hex(randomblob(16)) AS h WHERE sessions.token_hash IS NOT NULL)) WHERE id IS NULL;
+CREATE UNIQUE INDEX sessions_public_id ON sessions(id);
+`,
+  },
+  {
+    version: 13,
+    sql: `
+CREATE TABLE workspace_invitations (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL CHECK(role IN ('admin','planner','technician','viewer')), code_hash TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, expires_ms INTEGER NOT NULL, accepted_by TEXT REFERENCES users(id), accepted_at TEXT, revoked_at TEXT) STRICT;
+CREATE INDEX workspace_invitations_owner ON workspace_invitations(workspace_id, created_at);
+CREATE TABLE workspace_members (workspace_id TEXT NOT NULL REFERENCES users(id), user_id TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL CHECK(role IN ('admin','planner','technician','viewer')), invitation_id TEXT REFERENCES workspace_invitations(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(workspace_id, user_id), CHECK(workspace_id <> user_id)) STRICT;
+CREATE INDEX workspace_members_user ON workspace_members(user_id);
+ALTER TABLE sessions ADD COLUMN workspace_id TEXT REFERENCES users(id);
+ALTER TABLE audit_events ADD COLUMN actor_id TEXT;
+ALTER TABLE users ADD COLUMN team_requires_mfa INTEGER NOT NULL DEFAULT 0 CHECK(team_requires_mfa IN (0,1));
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

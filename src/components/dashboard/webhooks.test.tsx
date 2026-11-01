@@ -133,7 +133,6 @@ it('tests, disables, deletes and redelivers', async () => {
     .getByText('Recent deliveries and signing secret for Pager')
     .closest('details')!;
   summary.open = true;
-  fireEvent(summary, new Event('toggle'));
   expect(
     await screen.findByText(/alert.opened: failed \(HTTP 500\), 2 attempts/)
   ).toBeInTheDocument();

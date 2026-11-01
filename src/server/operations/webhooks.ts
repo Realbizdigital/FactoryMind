@@ -2,12 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { webhookEvents, type WebhookEvent } from '@/lib/webhook-events';
-import { audit, onAudit } from '../audit';
+import { audit, onAudit, withoutActor } from '../audit';
 import { transaction } from '../database';
 import { ApiError, notFound } from '../errors';
 import { logger, type ServiceLog } from '../logger';
 import { consumeLimits } from '../rate-limit';
 import { verifyPassword } from '../security';
+import { consumeSecondFactor, requireSecondFactor } from '../mfa';
 import {
   createWebhookTransport,
   signPayload,
@@ -51,6 +52,8 @@ const eventsSchema = z
     'Duplicate events are not allowed.'
   );
 const password = z.string().min(1).max(128);
+/** Required with the password when the account has two-factor authentication on. */
+const code = z.string().trim().min(6).max(32).optional();
 const version = z.number().int().positive();
 export const webhookCreateSchema = z
   .object({
@@ -58,6 +61,7 @@ export const webhookCreateSchema = z
     url: urlSchema,
     events: eventsSchema,
     password,
+    code,
   })
   .strict();
 export const webhookPatchSchema = z
@@ -67,6 +71,7 @@ export const webhookPatchSchema = z
     events: eventsSchema.optional(),
     enabled: z.boolean().optional(),
     password: password.optional(),
+    code,
     version,
   })
   .strict()
@@ -82,7 +87,9 @@ export const webhookPatchSchema = z
     path: ['password'],
   });
 export const webhookVersionSchema = z.object({ version }).strict();
-export const webhookRotateSchema = z.object({ password, version }).strict();
+export const webhookRotateSchema = z
+  .object({ password, code, version })
+  .strict();
 export const deliveryFiltersSchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -225,8 +232,10 @@ export async function createWebhook(
   now = Date.now()
 ) {
   const hash = await confirmPassword(db, user, input.password, now);
+  const stepUp = requireSecondFactor(db, user.id, input.code, now);
   return transaction(db, () => {
     samePassword(db, user, hash);
+    if (stepUp) consumeSecondFactor(db, user.id, input.code!, now);
     const count = Number(
       db
         .prepare('SELECT count(*) AS total FROM webhooks WHERE user_id = ?')
@@ -297,8 +306,12 @@ export async function patchWebhook(
     input.password === undefined
       ? null
       : await confirmPassword(db, user, input.password, now);
+  // Changing where events go is as sensitive as creating the webhook.
+  const stepUp =
+    hash !== null && requireSecondFactor(db, user.id, input.code, now);
   return transaction(db, () => {
     if (hash) samePassword(db, user, hash);
+    if (stepUp) consumeSecondFactor(db, user.id, input.code!, now);
     const old = current(db, user.id, id, input.version);
     const enabled = input.enabled ?? old.enabled;
     db.prepare(
@@ -342,8 +355,10 @@ export async function rotateWebhookSecret(
 ) {
   getWebhook(db, user.id, id);
   const hash = await confirmPassword(db, user, input.password, now);
+  const stepUp = requireSecondFactor(db, user.id, input.code, now);
   return transaction(db, () => {
     samePassword(db, user, hash);
+    if (stepUp) consumeSecondFactor(db, user.id, input.code!, now);
     const old = current(db, user.id, id, input.version);
     const secret = newSecret();
     db.prepare(
@@ -798,35 +813,39 @@ export function scheduleWebhookDispatch(db: DatabaseSync) {
   }
   const active = state;
   active.running = true;
-  setImmediate(async () => {
-    try {
-      do {
-        active.again = false;
-        // Each attempted delivery finishes or moves at least a lease into the future.
-        while ((await dispatchWebhooks(db)) > 0);
-      } while (active.again);
-      const due = nextDue(db);
-      if (active.timer) clearTimeout(active.timer);
-      active.timer = undefined;
-      if (due !== null) {
-        active.timer = setTimeout(
-          () => {
-            active.timer = undefined;
-            scheduleWebhookDispatch(db);
-          },
-          Math.min(Math.max(due - Date.now(), 0) + 50, 2147483647)
-        );
-        active.timer.unref?.();
+  // The loop serves every account; it must not attribute its audit entries to whichever
+  // request happened to start it.
+  withoutActor(() =>
+    setImmediate(async () => {
+      try {
+        do {
+          active.again = false;
+          // Each attempted delivery finishes or moves at least a lease into the future.
+          while ((await dispatchWebhooks(db)) > 0);
+        } while (active.again);
+        const due = nextDue(db);
+        if (active.timer) clearTimeout(active.timer);
+        active.timer = undefined;
+        if (due !== null) {
+          active.timer = setTimeout(
+            () => {
+              active.timer = undefined;
+              scheduleWebhookDispatch(db);
+            },
+            Math.min(Math.max(due - Date.now(), 0) + 50, 2147483647)
+          );
+          active.timer.unref?.();
+        }
+      } catch (cause) {
+        // A closed database (shutdown, tests) ends the loop quietly.
+        if (db.isOpen)
+          (runtime.config.log ?? logger).error({
+            event: 'webhook.dispatch_failed',
+            error: errorMessage(cause),
+          });
+      } finally {
+        active.running = false;
       }
-    } catch (cause) {
-      // A closed database (shutdown, tests) ends the loop quietly.
-      if (db.isOpen)
-        (runtime.config.log ?? logger).error({
-          event: 'webhook.dispatch_failed',
-          error: errorMessage(cause),
-        });
-    } finally {
-      active.running = false;
-    }
-  });
+    })
+  );
 }
