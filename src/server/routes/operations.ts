@@ -206,6 +206,7 @@ export const operationRoutes: Route[] = [
   },
   {
     pattern: 'assets/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'assets:read',
@@ -271,6 +272,7 @@ export const operationRoutes: Route[] = [
   },
   {
     pattern: 'work-orders/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'work-orders:read',
@@ -356,6 +358,7 @@ export const operationRoutes: Route[] = [
   },
   {
     pattern: 'meter-plans/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'work-orders:read',

@@ -31,6 +31,7 @@ export const webhookRoutes: Route[] = [
   },
   {
     pattern: 'account/webhooks/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'session',

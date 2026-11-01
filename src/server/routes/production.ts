@@ -37,6 +37,7 @@ export const productionRoutes: Route[] = [
   },
   {
     pattern: 'production-runs/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'production:read',

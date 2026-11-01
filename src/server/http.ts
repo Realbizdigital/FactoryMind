@@ -23,11 +23,32 @@ export async function readJson(
     )
   )
     throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Use application/json.');
+  const bytes = await readBody(request, maximum);
+  if (!bytes)
+    throw new ApiError(400, 'INVALID_JSON', 'A JSON request body is required.');
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    throw new ApiError(
+      400,
+      'INVALID_JSON',
+      'The request body must contain valid UTF-8 JSON.'
+    );
+  }
+}
+/** Like readJson, but a request without a Content-Type or any bytes has no body. */
+export async function readOptionalJson(request: Request, maximum = 256000) {
+  if (request.headers.has('content-type')) return readJson(request, maximum);
+  if ((await readBody(request, maximum))?.byteLength)
+    throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Use application/json.');
+  return undefined;
+}
+/** The request body, read up to `maximum` bytes whatever Content-Length claims. */
+async function readBody(request: Request, maximum: number) {
   if (Number(request.headers.get('content-length')) > maximum)
     throw new ApiError(413, 'BODY_TOO_LARGE', 'Request body is too large.');
   const reader = request.body?.getReader();
-  if (!reader)
-    throw new ApiError(400, 'INVALID_JSON', 'A JSON request body is required.');
+  if (!reader) return null;
   let length = 0;
   const chunks: Uint8Array[] = [];
   try {
@@ -44,17 +65,7 @@ export async function readJson(
   } finally {
     reader.releaseLock();
   }
-  try {
-    return JSON.parse(
-      new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
-    );
-  } catch {
-    throw new ApiError(
-      400,
-      'INVALID_JSON',
-      'The request body must contain valid UTF-8 JSON.'
-    );
-  }
+  return Buffer.concat(chunks);
 }
 export function query(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -100,6 +111,17 @@ export async function entityTag(response: Response) {
     representations.get(response) ??
     new Uint8Array(await response.clone().arrayBuffer());
   return `"${createHash('sha256').update(representation).digest('hex')}"`;
+}
+/** The version in `If-Match: W/"v<version>"`, the one form versioned records accept. */
+export function ifMatchVersion(ifMatch: string) {
+  const version = Number(/^W\/"v([1-9]\d{0,15})"$/.exec(ifMatch.trim())?.[1]);
+  if (!Number.isSafeInteger(version))
+    throw new ApiError(
+      400,
+      'INVALID_PRECONDITION',
+      'If-Match takes one version tag: W/"v" and the version of the record, such as W/"v3".'
+    );
+  return version;
 }
 /** RFC 9110 weak comparison: If-None-Match names the current tag, or is `*`. */
 export function notModified(ifNoneMatch: string, tag: string) {

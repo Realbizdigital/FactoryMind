@@ -6,7 +6,14 @@ import type { User } from './auth';
 import type { TokenAccess } from './integration-tokens';
 import type { ActingRole } from './teams';
 import { ApiError } from './errors';
-import { entityTag, notModified, query, readJson } from './http';
+import {
+  entityTag,
+  ifMatchVersion,
+  notModified,
+  query,
+  readJson,
+  readOptionalJson,
+} from './http';
 
 export const routeMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
 export type RouteMethod = (typeof routeMethods)[number];
@@ -34,6 +41,8 @@ export type RouteContext = {
   role: ActingRole;
   access: TokenAccess | null;
   sessionToken: string | undefined;
+  /** The version If-Match requires of a versioned record; null without If-Match. */
+  expectedVersion: number | null;
 };
 export type AuthenticatedContext = RouteContext & { user: User; actor: User };
 
@@ -60,6 +69,12 @@ export type RouteOperation =
 export type Route = {
   /** Path below /api/v1 using `:name` segments, for example `assets/:id`. */
   pattern: string;
+  /**
+   * The record keeps an optimistic-concurrency `version`. Its PATCH and DELETE accept
+   * `If-Match: W/"v<version>"` in place of the body's version, and a stale one fails
+   * with 412 PRECONDITION_FAILED instead of 409 VERSION_CONFLICT.
+   */
+  versioned?: boolean;
   operations: Partial<Record<RouteMethod, RouteOperation>>;
 };
 
@@ -131,29 +146,48 @@ const REVALIDATE = {
 };
 
 /**
- * Run an operation under the HTTP conditional request rules (RFC 9110 section 13). A
- * successful GET carries a strong ETag and answers 304 Not Modified, without a body, when
- * If-None-Match already names it. The operation still runs first, so access checks and
- * not-found answers come before any precondition.
+ * Run an operation under the HTTP conditional request rules (RFC 9110 section 13):
+ * - A successful GET carries a strong ETag and answers 304 Not Modified, without a body,
+ *   when If-None-Match already names it.
+ * - PATCH and DELETE of a versioned record take its version from If-Match (see `body`)
+ *   and fail with 412 when it is stale.
+ * The operation still runs, so access checks and not-found answers come before any
+ * precondition, and a tag never reveals whether another account's record changed.
  */
 export async function conditional<C extends RouteContext>(
+  route: Route,
   context: C,
   run: (context: C) => Response | Promise<Response>
 ): Promise<Response> {
   const { request } = context;
   const ifNoneMatch = request.headers.get('if-none-match');
-  if (request.method !== 'GET') {
-    if (ifNoneMatch !== null)
-      throw new ApiError(
-        400,
-        'INVALID_PRECONDITION',
-        'If-None-Match applies to GET requests only.'
-      );
-    return run(context);
+  const ifMatch = request.headers.get('if-match');
+  if (ifNoneMatch !== null && request.method !== 'GET')
+    throw invalidPrecondition('If-None-Match applies to GET requests only.');
+  if (ifMatch === null)
+    return request.method === 'GET'
+      ? revalidate(request, await run(context))
+      : run(context);
+  if (!route.versioned || !['PATCH', 'DELETE'].includes(request.method))
+    throw invalidPrecondition(
+      'If-Match applies to PATCH and DELETE of versioned records only.'
+    );
+  const expectedVersion = ifMatchVersion(ifMatch);
+  try {
+    return await run({ ...context, expectedVersion });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'VERSION_CONFLICT')
+      throw error;
+    const failed = new ApiError(412, 'PRECONDITION_FAILED', error.message);
+    failed.details = error.details;
+    throw failed;
   }
-  const response = await run(context);
+}
+
+async function revalidate(request: Request, response: Response) {
   if (response.status !== 200) return response;
   const tag = await entityTag(response);
+  const ifNoneMatch = request.headers.get('if-none-match');
   if (ifNoneMatch !== null && notModified(ifNoneMatch, tag))
     return new Response(null, {
       status: 304,
@@ -165,12 +199,31 @@ export async function conditional<C extends RouteContext>(
   return response;
 }
 
+const invalidPrecondition = (message: string) =>
+  new ApiError(400, 'INVALID_PRECONDITION', message);
+
+/**
+ * Parse a JSON body. Under If-Match the body is optional and its version comes from the
+ * tag; a version in the body as well must name the same one.
+ */
 export async function body<T extends z.ZodType>(
   context: RouteContext,
   schema: T,
   maximum: number
 ): Promise<z.infer<T>> {
-  return schema.parse(await readJson(context.request, maximum));
+  const expected = context.expectedVersion;
+  if (expected === null)
+    return schema.parse(await readJson(context.request, maximum));
+  const input = (await readOptionalJson(context.request, maximum)) ?? {};
+  if (typeof input !== 'object' || input === null || Array.isArray(input))
+    return schema.parse(input);
+  if ('version' in input && input.version !== expected)
+    throw new ApiError(
+      400,
+      'PRECONDITION_MISMATCH',
+      'If-Match and the body name different versions. Send one, or the same in both.'
+    );
+  return schema.parse({ ...input, version: expected });
 }
 
 export function search<T extends z.ZodType>(

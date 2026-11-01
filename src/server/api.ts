@@ -126,9 +126,10 @@ export function createApi(
       role: 'owner',
       access,
       sessionToken,
+      expectedVersion: null,
     };
     if (operation?.access === 'public')
-      return conditional(context, operation.handle);
+      return conditional(match!.route, context, operation.handle);
     // Public routes answer unsupported methods before authentication.
     if (
       match &&
@@ -164,6 +165,7 @@ export function createApi(
       if (workspace.role !== 'owner') authorizeMember(chosen, workspace.role);
     }
     return conditional(
+      match.route,
       { ...context, user: workspace.owner, actor: user, role: workspace.role },
       (acting) => runAsActor(user.id, () => chosen.handle(acting))
     );
