@@ -2,8 +2,25 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-11-01
+
+First tagged release since 0.3.0. It also contains the work merged as 0.4 and 0.5, which were not tagged separately.
+
+### Teams and sign-in security
+
 - Add shared workspaces: owners invite other accounts with one-time codes as admin, planner, technician or viewer. Each browser session chooses the workspace it acts in; requests run against the owner's records after a role check that reuses the API scope model, and the audit log names the member who acted. Admins manage members below admin, owners can require two-factor authentication for members, removed members are refused on their next request, and OpenAPI lists the roles allowed for every operation. Migration 13 adds workspace_members, workspace_invitations, the session workspace, audit actor and team settings.
 - Add TOTP two-factor authentication: authenticator enrolment with a confirmed code, ten hashed single-use recovery codes, replay protection per 30-second step, second-factor prompts at sign-in and password change, and other sessions signed out on enrolment. Add a session list with last activity and user agent, and remote sign-out of any session. Migration 12 adds the user MFA columns, recovery_codes and session ids, user agents and activity times.
+
+### Platform
+
+- Remove 20 unused generated UI components and the 18 runtime packages only they needed: runtime dependencies drop from 38 to 20.
+- Upgrade lucide-react to 1.x, dotenv to 18 (loaded quietly so it cannot corrupt CLI output or JSON logs), jsdom to 30 and @testing-library/jest-dom to 7, and move CI actions to checkout 7, setup-node 7, setup-python 7, upload-artifact 7 and the current CodeQL v4, still pinned to commit SHAs.
+- Remove hosted-IDE workspace files and a managed-hosting configuration that did not match the supported deployments.
+- Add `npm run db:reset-mfa -- EMAIL` for operator recovery when someone loses both their authenticator and recovery codes.
+- Add architecture decision records in docs/adr for storage, routing and authorization, webhooks, shared workspaces and two-factor authentication.
+
+### Maintenance operations (merged as 0.5)
+
 - Add signed webhooks: account owners subscribe HTTPS endpoints to alert, work-order completion and reorder-point events. Deliveries are queued in the same transaction as the change, signed with HMAC-SHA256, retried with backoff for about nine hours, logged with redelivery, and disabled after five consecutive failures. Targets must be public HTTPS addresses, re-checked at every attempt and pinned to the vetted IP. Migration 11 adds webhooks and webhook_deliveries; `db:prune` removes old finished deliveries. Account exports list webhook settings without signing secrets.
 - Add an asset hierarchy: assets take an optional `parentId` (up to six levels, cycles rejected with 409 ASSET_CYCLE), `/assets/{id}/hierarchy` returns ancestors, descendants and status totals, `/assets?parentId=` lists children, and `/work-orders?assetId=&includeDescendants=true` covers a whole subtree. The registry shows assets as a tree with a parent picker. Migration 10 adds assets.parent_id.
 - Add work-order checklists: ordered steps with required flags, completion times and notes; completing an order with required steps open returns 409 CHECKLIST_INCOMPLETE; work orders report checklist progress; schedules carry checklist templates copied into every generated order. Migration 9 adds work_order_checklist and maintenance_schedules.checklist_json.
@@ -11,6 +28,9 @@
 - Load the server workspace with one GET /account/workspace request instead of nine. Each change refreshed every list separately, so about a dozen actions in a minute exhausted the 120-request account budget and the page stopped updating until the minute ended.
 - Book parts and labor against work orders: issue parts at the average cost, return unused parts at the cost they were issued at, log technician hours and rates, and see each order's parts, labor and total cost. GET /maintenance-costs reports cost by asset and maintenance type. Work orders gain a cost panel and the workspace a maintenance cost report. Migration 8 adds labor_entries.
 - Add a spare parts inventory: parts with unique SKUs, a stock ledger of receipts and count adjustments with running balances, moving average costing, reorder points with suggested order quantities, inventory:read/inventory:write scopes, summary figures, a workspace panel and export of parts and movements. Migration 7 adds parts and part_transactions.
+
+### Condition monitoring, planning and OEE (merged as 0.4)
+
 - Account export reads every table in one transaction for a consistent snapshot, and refuses requests that browsers mark as coming from another site before spending the five-per-hour export budget.
 - Line planner: when a zero-yield station starves every upstream station of good output, the zero-yield station is now named as the bottleneck. Stations that share a name, and anomaly rows with equal timestamps and values, no longer collide as React keys.
 - Reliability no longer counts cancelled corrective orders as failures and computes repair times from the same asset-linked orders as the failure count. The work-order form now defaults to Unclassified, so only orders deliberately marked corrective affect MTBF and availability.
