@@ -50,7 +50,12 @@ const local = (
 
 describe('address policy', () => {
   it('allows public addresses and refuses private, loopback and reserved ranges', () => {
-    for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111'])
+    for (const address of [
+      '8.8.8.8',
+      '1.1.1.1',
+      '::ffff:8.8.8.8',
+      '2606:4700:4700::1111',
+    ])
       expect(isPublicAddress(address), address).toBe(true);
     for (const address of [
       '127.0.0.1',
@@ -71,6 +76,10 @@ describe('address policy', () => {
       'ff02::1',
       '64:ff9b::7f00:1',
       '2002:7f00:1::',
+      '::7f00:1',
+      '::a9fe:a9fe',
+      '::ffff:0:7f00:1',
+      'fec0::1',
       'not-an-ip',
     ])
       expect(isPublicAddress(address), address).toBe(false);
@@ -164,6 +173,51 @@ describe('transport', () => {
       failing({ url: target.url, body: '{}', headers: {} })
     ).rejects.toThrow('ENOTFOUND');
     expect(target.received).toHaveLength(0);
+  });
+
+  it('bounds name resolution and trickled responses by one overall deadline', async () => {
+    const hanging = createWebhookTransport({
+      resolve: () => {},
+      allowAddress: () => true,
+      timeoutMs: 100,
+    });
+    const started = Date.now();
+    await expect(
+      hanging({ url: 'http://receiver.test/hook', body: '{}', headers: {} })
+    ).rejects.toThrow('No response within 100 ms.');
+    expect(Date.now() - started).toBeLessThan(1000);
+    // A server that never finishes its status line cannot keep the idle timer alive.
+    server = createServer((request) => {
+      request.resume();
+      request.on('end', () => {
+        const socket = request.socket;
+        const line = 'HTTP/1.1 200 OK\r\n';
+        let index = 0;
+        const drip = setInterval(() => {
+          if (socket.destroyed || index >= line.length)
+            return clearInterval(drip);
+          socket.write(line[index++]);
+        }, 30);
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server!.listen(0, '127.0.0.1', resolve)
+    );
+    const { port } = server.address() as AddressInfo;
+    const slow = createWebhookTransport({
+      resolve: local,
+      allowAddress: () => true,
+      timeoutMs: 200,
+    });
+    const begun = Date.now();
+    await expect(
+      slow({
+        url: `http://receiver.test:${port}/hook`,
+        body: '{}',
+        headers: {},
+      })
+    ).rejects.toThrow('No response within 200 ms.');
+    expect(Date.now() - begun).toBeLessThan(450);
   });
 
   it('gives up on endpoints that do not answer in time', async () => {
