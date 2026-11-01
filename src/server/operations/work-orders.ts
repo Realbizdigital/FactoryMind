@@ -10,6 +10,7 @@ import { ApiError, notFound } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset, SUBTREE_IDS } from './assets';
+import { assertFailureCodes } from './failures';
 export type WorkOrder = {
   id: string;
   assetId: string | null;
@@ -22,7 +23,17 @@ export type WorkOrder = {
   startedAt: string | null;
   completedAt: string | null;
   scheduleId: string | null;
+  /** Set when a usage-based plan opened the order, with the counter value it was due at. */
+  meterPlanId: string | null;
+  meterDue: number | null;
   checklist: { total: number; done: number; requiredOpen: number };
+  /** Failure report for corrective work: catalogue codes and production time lost. */
+  failure: {
+    problemCode: string | null;
+    causeCode: string | null;
+    remedyCode: string | null;
+    downtimeMinutes: number | null;
+  };
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -46,10 +57,19 @@ function order(row: Record<string, unknown>): WorkOrder {
     startedAt: row.started_at === null ? null : String(row.started_at),
     completedAt: row.completed_at === null ? null : String(row.completed_at),
     scheduleId: row.schedule_id === null ? null : String(row.schedule_id),
+    meterPlanId: row.meter_plan_id == null ? null : String(row.meter_plan_id),
+    meterDue: row.meter_due == null ? null : Number(row.meter_due),
     checklist: {
       total: Number(row.checklist_total ?? 0),
       done: Number(row.checklist_done ?? 0),
       requiredOpen: Number(row.checklist_required_open ?? 0),
+    },
+    failure: {
+      problemCode: row.problem_code == null ? null : String(row.problem_code),
+      causeCode: row.cause_code == null ? null : String(row.cause_code),
+      remedyCode: row.remedy_code == null ? null : String(row.remedy_code),
+      downtimeMinutes:
+        row.downtime_minutes == null ? null : Number(row.downtime_minutes),
     },
     version: Number(row.version),
     createdAt: String(row.created_at),
@@ -138,13 +158,17 @@ export function insertOrder(
     dueAt?: string | null;
     maintenanceType?: OrderInput['maintenanceType'];
     scheduleId?: string | null;
+    problemCode?: string | null;
+    causeCode?: string | null;
+    remedyCode?: string | null;
+    downtimeMinutes?: number | null;
   },
   now: number
 ) {
   const id = randomUUID();
   const stamp = new Date(now).toISOString();
   db.prepare(
-    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 1, ?, ?)"
+    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
   ).run(
     id,
     userId,
@@ -155,6 +179,10 @@ export function insertOrder(
     input.dueAt ? new Date(input.dueAt).toISOString() : null,
     input.maintenanceType ?? null,
     input.scheduleId ?? null,
+    input.problemCode ?? null,
+    input.causeCode ?? null,
+    input.remedyCode ?? null,
+    input.downtimeMinutes ?? null,
     stamp,
     stamp
   );
@@ -168,6 +196,11 @@ export function createOrder(
 ) {
   return transaction(db, () => {
     if (input.assetId) getAsset(db, userId, input.assetId);
+    assertFailureCodes(db, userId, {
+      problem: input.problemCode,
+      cause: input.causeCode,
+      remedy: input.remedyCode,
+    });
     if (countOrders(db, userId) >= WORK_ORDER_LIMIT)
       throw new ApiError(
         409,
@@ -179,6 +212,9 @@ export function createOrder(
     return getOrder(db, userId, id);
   });
 }
+/** PATCH semantics: undefined keeps the stored value, null clears it. */
+const keep = <T>(next: T | null | undefined, current: T | null) =>
+  next === undefined ? current : next;
 const transitions: Record<string, string[]> = {
   open: ['in_progress', 'cancelled'],
   in_progress: ['completed', 'cancelled'],
@@ -201,6 +237,14 @@ export function patchOrder(
         'This work order changed. Reload before editing.'
       );
     if (input.assetId) getAsset(db, userId, input.assetId);
+    // Only new codes must be active: a code retired later stays on the orders that use it.
+    const fresh = (next: string | null | undefined, stored: string | null) =>
+      next === stored ? undefined : next;
+    assertFailureCodes(db, userId, {
+      problem: fresh(input.problemCode, old.failure.problemCode),
+      cause: fresh(input.causeCode, old.failure.causeCode),
+      remedy: fresh(input.remedyCode, old.failure.remedyCode),
+    });
     if (
       input.status &&
       input.status !== old.status &&
@@ -245,7 +289,7 @@ export function patchOrder(
           ? null
           : old.completedAt;
     db.prepare(
-      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.assetId === undefined ? old.assetId : input.assetId,
       input.title ?? old.title,
@@ -258,6 +302,10 @@ export function patchOrder(
         : input.maintenanceType,
       startedAt,
       completedAt,
+      keep(input.problemCode, old.failure.problemCode),
+      keep(input.causeCode, old.failure.causeCode),
+      keep(input.remedyCode, old.failure.remedyCode),
+      keep(input.downtimeMinutes, old.failure.downtimeMinutes),
       stamp,
       id,
       userId

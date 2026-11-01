@@ -45,6 +45,11 @@ const env = {
   FACTORYMIND_DB_PATH: directory ? path.join(directory, 'source.sqlite') : '',
   FACTORYMIND_METRICS_TOKEN: metricsToken,
   FACTORYMIND_METRICS_TOKEN_FILE: '',
+  // Exercise encryption at rest in the production build.
+  FACTORYMIND_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
+  FACTORYMIND_ENCRYPTION_KEY_FILE: '',
+  FACTORYMIND_ENCRYPTION_PREVIOUS_KEY: '',
+  FACTORYMIND_ENCRYPTION_PREVIOUS_KEY_FILE: '',
 };
 let child;
 let tail = '';
@@ -393,6 +398,36 @@ try {
   assert.equal(ping.data.attempts, 1);
   assert.equal(ping.data.status, 'pending');
   assert.ok(ping.data.error);
+  // A run-hour counter crossing its service point opens a work order at ingestion.
+  const meter = await request('/meter-plans', {
+    method: 'POST',
+    body: {
+      assetId: id,
+      title: 'Service after 100 run hours',
+      metric: 'run_hours',
+      interval: 100,
+      nextDue: 100,
+    },
+  });
+  assert.equal(meter.response.status, 201);
+  await request(`/assets/${id}/telemetry`, {
+    method: 'POST',
+    body: {
+      samples: [
+        { recordedAt: new Date().toISOString(), readings: { run_hours: 101 } },
+      ],
+    },
+  });
+  const serviced = (await request('/work-orders?limit=100')).data.items.filter(
+    (order) => order.meterPlanId === meter.data.id
+  );
+  assert.equal(serviced.length, 1);
+  assert.equal(serviced[0].meterDue, 100);
+  const pareto = await request('/reliability/pareto');
+  assert.equal(pareto.response.status, 200);
+  const chain = await request('/audit/verify');
+  assert.equal(chain.data.verified, true);
+  assert.ok(chain.data.checked > 10);
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -556,8 +591,26 @@ try {
   assert.equal(recovered.response.status, 200);
   assert.equal((await request('/auth/sessions')).data.items.length, 1);
   cookie = firstCookie;
+  if (directory) {
+    // Seeds and signing secrets reach the database only in encrypted form.
+    const { DatabaseSync } = await import('node:sqlite');
+    const stored = new DatabaseSync(env.FACTORYMIND_DB_PATH, {
+      readOnly: true,
+    });
+    const values = [
+      ...stored
+        .prepare(
+          'SELECT totp_secret AS value FROM users WHERE totp_secret IS NOT NULL'
+        )
+        .all(),
+      ...stored.prepare('SELECT secret AS value FROM webhooks').all(),
+    ].map((row) => String(row.value));
+    stored.close();
+    assert.ok(values.length >= 2);
+    assert.ok(values.every((value) => value.startsWith('enc:v1:')));
+  }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, webhooks, team roles and attribution, two-factor sign-in, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, audit chain, webhooks, team roles and attribution, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

@@ -58,6 +58,12 @@ export function workspaceSnapshot(
       userId,
       contract.scheduleFiltersSchema.parse(page)
     ),
+    failureCodes: operations.failureCatalog(db, userId),
+    meterPlans: operations.listMeterPlans(
+      db,
+      userId,
+      contract.meterPlanFiltersSchema.parse(page)
+    ),
     parts: operations.listParts(
       db,
       userId,

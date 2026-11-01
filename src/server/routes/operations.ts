@@ -8,6 +8,8 @@ import { analyzeTelemetry } from '../telemetry-anomalies';
 import { body, search, type Route, type RouteContext } from '../routing';
 import { ApiError } from '../errors';
 import { PERSONAL_AUDIT_EVENTS } from '../teams';
+import { verifyAuditChainInBackground } from '../audit';
+import { consumeLimits } from '../rate-limit';
 
 /** Asset-bound tokens see only their own asset, so they cannot read its place in a tree. */
 function refuseBoundTree(context: RouteContext) {
@@ -297,6 +299,151 @@ export const operationRoutes: Route[] = [
             context.requestId
           );
         },
+      },
+    },
+  },
+  {
+    pattern: 'audit/verify',
+    operations: {
+      GET: {
+        access: 'audit:read',
+        handle: async ({ db, user, requestId, now }) => {
+          // Verification reads the whole chain, so it has its own budget per workspace.
+          consumeLimits(
+            db,
+            user.id,
+            [{ scope: 'audit-verify', maximum: 20, windowMs: 3600000 }],
+            now
+          );
+          return json(
+            await verifyAuditChainInBackground(db, user.id),
+            requestId
+          );
+        },
+      },
+    },
+  },
+  {
+    pattern: 'meter-plans',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.listMeterPlans(
+              context.db,
+              context.user.id,
+              search(context, contract.meterPlanFiltersSchema)
+            ),
+            context.requestId
+          ),
+      },
+      POST: {
+        access: 'work-orders:write',
+        handle: async (context) =>
+          json(
+            operations.createMeterPlan(
+              context.db,
+              context.user.id,
+              await body(context, contract.meterPlanSchema, 12000),
+              context.now
+            ),
+            context.requestId,
+            201
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'meter-plans/:id',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.getMeterPlan(
+              context.db,
+              context.user.id,
+              contract.idSchema.parse(context.params.id)
+            ),
+            context.requestId
+          ),
+      },
+      PATCH: {
+        access: 'work-orders:write',
+        handle: async (context) =>
+          json(
+            operations.patchMeterPlan(
+              context.db,
+              context.user.id,
+              contract.idSchema.parse(context.params.id),
+              await body(context, contract.meterPlanPatchSchema, 12000),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'reliability/pareto',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.failurePareto(
+              context.db,
+              context.user.id,
+              search(context, contract.paretoFiltersSchema),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'failure-codes',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: ({ db, user, requestId }) =>
+          json(operations.failureCatalog(db, user.id), requestId),
+      },
+      POST: {
+        // The catalogue is workspace configuration: planners and above, like assets.
+        access: 'assets:write',
+        handle: async (context) =>
+          json(
+            operations.createFailureCode(
+              context.db,
+              context.user.id,
+              await body(context, contract.failureCodeCreateSchema, 2000),
+              context.now
+            ),
+            context.requestId,
+            201
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'failure-codes/:id',
+    operations: {
+      PATCH: {
+        access: 'assets:write',
+        handle: async (context) =>
+          json(
+            operations.patchFailureCode(
+              context.db,
+              context.user.id,
+              contract.idSchema.parse(context.params.id),
+              await body(context, contract.failureCodePatchSchema, 2000),
+              context.now
+            ),
+            context.requestId
+          ),
       },
     },
   },

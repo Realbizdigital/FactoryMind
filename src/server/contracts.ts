@@ -170,6 +170,38 @@ export const maintenanceTypeSchema = z.enum([
   'preventive',
   'inspection',
 ]);
+/** Failure codes are short upper-case identifiers such as `LEAK` or `MISALIGN`. */
+const failureCodeValue = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9_-]{2,20}$/, 'Use 2-20 letters, digits, - or _.');
+export const failureKinds = ['problem', 'cause', 'remedy'] as const;
+export const failureCodeCreateSchema = z
+  .object({
+    kind: z.enum(failureKinds),
+    code: failureCodeValue,
+    label: z.string().trim().min(1).max(80),
+  })
+  .strict();
+export const failureCodePatchSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80).optional(),
+    active: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.label !== undefined || data.active !== undefined,
+    'Change the label or the active flag.'
+  );
+export const paretoFiltersSchema = z
+  .object({
+    by: z.enum(['problem', 'cause', 'remedy', 'asset']).default('problem'),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    assetId: idSchema.optional(),
+  })
+  .strict();
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -178,6 +210,18 @@ export const orderSchema = z
     priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
     dueAt: z.string().datetime({ offset: true }).nullable().optional(),
     maintenanceType: maintenanceTypeSchema.nullable().optional(),
+    /** Failure report: what failed, why, and what fixed it (codes from the catalogue). */
+    problemCode: failureCodeValue.nullable().optional(),
+    causeCode: failureCodeValue.nullable().optional(),
+    remedyCode: failureCodeValue.nullable().optional(),
+    /** Production time lost to this failure, in minutes (up to one year). */
+    downtimeMinutes: z
+      .number()
+      .finite()
+      .min(0)
+      .max(527040)
+      .nullable()
+      .optional(),
   })
   .strict();
 export const orderPatchSchema = orderSchema
@@ -357,6 +401,57 @@ export const scheduleFiltersSchema = paginationSchema
   })
   .strict();
 export type ScheduleInput = z.infer<typeof scheduleSchema>;
+const meterValue = z.number().finite().min(0).max(1e12);
+/** At least 0.001 so that adding an interval always moves a counter of up to 1e12. */
+const meterInterval = z.number().finite().min(0.001).max(1e12);
+/** Maintenance due every `interval` units of a telemetry counter (run hours, cycles...). */
+export const meterPlanSchema = z
+  .object({
+    assetId: idSchema,
+    title: z.string().trim().min(1).max(160),
+    description: z.string().max(4000).default(''),
+    priority: priorityLevel.default('medium'),
+    maintenanceType: plannedType.default('preventive'),
+    metric: z.string().trim().min(1).max(64),
+    interval: meterInterval,
+    lead: meterValue.default(0),
+    /** Counter value of the first service; default the latest reading plus one interval. */
+    nextDue: meterValue.optional(),
+    active: z.boolean().default(true),
+    checklist: checklistTemplateSchema.default([]),
+  })
+  .strict()
+  .refine((data) => data.lead < data.interval, {
+    message: 'lead must be smaller than interval.',
+    path: ['lead'],
+  });
+export const meterPlanPatchSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160).optional(),
+    description: z.string().max(4000).optional(),
+    priority: priorityLevel.optional(),
+    maintenanceType: plannedType.optional(),
+    interval: meterInterval.optional(),
+    lead: meterValue.optional(),
+    nextDue: meterValue.optional(),
+    active: z.boolean().optional(),
+    checklist: checklistTemplateSchema.optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const meterPlanFiltersSchema = paginationSchema
+  .extend({
+    assetId: idSchema.optional(),
+    active: z.enum(['true', 'false']).optional(),
+  })
+  .strict();
 const downtimeReasonSchema = z
   .object({
     reason: z.string().trim().min(1).max(80),

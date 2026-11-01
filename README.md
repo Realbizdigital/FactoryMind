@@ -34,28 +34,30 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 
 ## Capabilities and boundaries
 
-| Capability       | What works                                                                                                                                            | Boundary                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Dashboard        | Factory animation, sample KPI cards and production chart                                                                                              | Illustrative, not live measurements                          |
-| Capacity planner | Baseline/scenario comparison of good output, OEE, energy and energy cost                                                                              | Assumptions, not a measured forecast                         |
-| Line planner     | Serial-line bottleneck, utilization, balance efficiency, takt time and demand gap                                                                     | Steady state; no buffers, changeovers or variability         |
-| Browser reports  | Named summaries, filters, review/reopen, confirmed deletion, CSV export                                                                               | Newest 200 records per browser profile/origin                |
-| Server reports   | Private persistence, pagination, versioned edits, imports, CSV                                                                                        | Account-owned; no organization/team sharing                  |
-| Assets           | Create, list, read, edit and retire equipment records                                                                                                 | Does not connect to machinery                                |
-| Telemetry        | Authenticated HTTP ingestion, summaries, outlier screening and drift trends                                                                           | No MQTT, OPC UA, socket stream or automatic collector        |
-| Work orders      | Typed maintenance records with lifecycle times and MTTR/MTBF reliability indicators                                                                   | No physical execution, notifications or spare-parts system   |
-| Schedules        | Recurring preventive/inspection plans that open due work orders idempotently                                                                          | Runs on request or from your scheduler; no background job    |
-| Asset hierarchy  | Site-to-component trees up to six levels; subtree status totals and backlog filters                                                                   | No drawings, BOMs or location maps                           |
-| Checklists       | Ordered steps per work order; required steps gate completion; schedule templates                                                                      | Single-account sign-off; no electronic signatures            |
-| Webhooks         | Signed HTTPS events for alerts, work orders and reorder points; retries, delivery log, SSRF protection                                                | Single-instance delivery; no Slack/Teams formatting          |
-| Alerts           | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders                                                                      | Evaluated on ingestion; no notifications or safety system    |
-| Production/OEE   | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto                                                                       | Entered or integrated counts; not read from machines         |
-| Inventory        | Spare parts, stock ledger, moving average cost, reorder points and suggestions                                                                        | No purchase orders or supplier records                       |
-| Maintenance cost | Parts and labor booked to work orders; cost by order, asset and maintenance type                                                                      | Recorded costs and rates; not an accounting system           |
-| Accounts         | Invited registration, hashed passwords, TOTP two-factor authentication with recovery codes, session list and remote sign-out, password change         | No verification email, recovery email or SSO                 |
-| Teams            | Shared workspaces with admin, planner, technician and viewer roles; one-time invitations; per-member audit attribution; optional mandatory two-factor | One workspace per owner account; no SSO or SCIM provisioning |
-| Operations       | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics                                                                   | Single-host persistent SQLite, not horizontal scaling        |
-| Data portability | Account JSON export of every owned record (bounded telemetry and audit history)                                                                       | Export only; no import of the export format                  |
+| Capability              | What works                                                                                                                                            | Boundary                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Dashboard               | Factory animation, sample KPI cards and production chart                                                                                              | Illustrative, not live measurements                          |
+| Capacity planner        | Baseline/scenario comparison of good output, OEE, energy and energy cost                                                                              | Assumptions, not a measured forecast                         |
+| Line planner            | Serial-line bottleneck, utilization, balance efficiency, takt time and demand gap                                                                     | Steady state; no buffers, changeovers or variability         |
+| Browser reports         | Named summaries, filters, review/reopen, confirmed deletion, CSV export                                                                               | Newest 200 records per browser profile/origin                |
+| Server reports          | Private persistence, pagination, versioned edits, imports, CSV                                                                                        | Account-owned; no organization/team sharing                  |
+| Assets                  | Create, list, read, edit and retire equipment records                                                                                                 | Does not connect to machinery                                |
+| Telemetry               | Authenticated HTTP ingestion, summaries, outlier screening and drift trends                                                                           | No MQTT, OPC UA, socket stream or automatic collector        |
+| Work orders             | Typed maintenance records with lifecycle times and MTTR/MTBF reliability indicators                                                                   | No physical execution, notifications or spare-parts system   |
+| Schedules               | Recurring preventive/inspection plans that open due work orders idempotently                                                                          | Runs on request or from your scheduler; no background job    |
+| Usage-based maintenance | Work orders opened from telemetry counters (run hours, cycles) at each service interval, with lead, skips and counter-reset handling                  | Counters must be reported as telemetry readings              |
+| Asset hierarchy         | Site-to-component trees up to six levels; subtree status totals and backlog filters                                                                   | No drawings, BOMs or location maps                           |
+| Checklists              | Ordered steps per work order; required steps gate completion; schedule templates                                                                      | Single-account sign-off; no electronic signatures            |
+| Failure analysis        | ISO 14224-style problem, cause and remedy codes with downtime on work orders; Pareto of failure modes, causes and bad-actor assets with cost          | No fault trees or root-cause workflows                       |
+| Webhooks                | Signed HTTPS events for alerts, work orders and reorder points; retries, delivery log, SSRF protection                                                | Single-instance delivery; no Slack/Teams formatting          |
+| Alerts                  | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders                                                                      | Evaluated on ingestion; no notifications or safety system    |
+| Production/OEE          | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto                                                                       | Entered or integrated counts; not read from machines         |
+| Inventory               | Spare parts, stock ledger, moving average cost, reorder points and suggestions                                                                        | No purchase orders or supplier records                       |
+| Maintenance cost        | Parts and labor booked to work orders; cost by order, asset and maintenance type                                                                      | Recorded costs and rates; not an accounting system           |
+| Accounts                | Invited registration, hashed passwords, TOTP two-factor authentication with recovery codes, session list and remote sign-out, password change         | No verification email, recovery email or SSO                 |
+| Teams                   | Shared workspaces with admin, planner, technician and viewer roles; one-time invitations; per-member audit attribution; optional mandatory two-factor | One workspace per owner account; no SSO or SCIM provisioning |
+| Operations              | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics                                                                   | Single-host persistent SQLite, not horizontal scaling        |
+| Data portability        | Account JSON export of every owned record (bounded telemetry and audit history)                                                                       | Export only; no import of the export format                  |
 
 ## Architecture
 
@@ -75,7 +77,7 @@ Browser and server reports are separate destinations. Existing local history is 
 
 ## Published private releases
 
-Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). Each release tag publishes `ghcr.io/realbizdigital/factorymind:<tag>` (for example `v0.6.0`); repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
+Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). Each release tag publishes `ghcr.io/realbizdigital/factorymind:<tag>` (for example `v0.7.0`); repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
 
 Release assets include the database CLI, its license and `SHA256SUMS`. Download them into the same directory and verify with `sha256sum --check SHA256SUMS` before use. Release CI pulls the uploaded image by digest and checks its version/source labels. This publishes software artifacts; running a production host, configuring HTTPS and protecting persistent data remain operator responsibilities.
 
@@ -285,6 +287,30 @@ Backup uses SQLite VACUUM INTO to produce a consistent copy including committed 
 7. Retain rollback copies until restoration has been reviewed.
 
 These are backup/integrity tools, not automatic disaster recovery or encrypted backup hosting.
+
+### Encryption of stored secrets
+
+TOTP seeds and webhook signing secrets must be readable by the server, so they cannot be hashed like passwords. With `FACTORYMIND_ENCRYPTION_KEY` (or `_FILE`) set, they are stored with AES-256-GCM, each bound to its own account or webhook so a value copied elsewhere fails to open.
+
+```sh
+# Once, after first setting the key: seal values stored before it existed
+npm run db:encrypt-secrets
+
+# Rotation: set the new key, move the old one to FACTORYMIND_ENCRYPTION_PREVIOUS_KEY,
+# run the command again to re-key every value, then remove the previous key
+npm run db:encrypt-secrets
+```
+
+The command changes nothing unless every value opens. At startup the server logs `secrets.unencrypted` or `secrets.unsealed` when plain values remain, and `secrets.key_missing` when values are sealed with a key it does not have: authenticator codes for those accounts are refused with 503 MFA_UNAVAILABLE (recovery codes still work) and webhook deliveries fail until the key is restored. Back the key up separately from the database; a backup without it cannot restore those secrets.
+
+### Audit log verification
+
+```sh
+# Recompute every account's audit hash chain (read-only)
+npm run db:verify-audit
+```
+
+Prints one line per account with `verified`, the number of events checked, the first broken link if any, and the head hash, then a summary; it exits unsuccessfully when any chain is broken. Each prune appends an `audit.pruned` event that names the new anchor, and verification fails with `unattested_anchor` when the anchor does not match it. Keep the head hashes from scheduled runs outside the database, and compare `audit.pruned` events with your prune schedule, to detect a rebuilt chain, removed newest events or a forged prune record.
 
 ### Two-factor lockout recovery
 
@@ -513,7 +539,7 @@ This is a functioning account backend, not a complete enterprise identity servic
 - Use one durable SQLite host. High write volume, multiple hosts, shared organizations or advanced recovery need a separate database/deployment design.
 - No SSO, verification email, password recovery, administrator console, service-account tokens, organization hierarchy beyond one workspace per owner, email or chat notifications (webhooks are signed HTTP only), distributed queue, socket streaming or industrial connector is implemented.
 - Metric names/units are caller-defined. Numeric validation does not establish calibration, provenance or trusted sensor identity.
-- Audit rows share the same database and are prunable; a database administrator can modify them. They are not a compliance-grade immutable ledger.
+- Audit rows are hash-chained per account, so edits, insertions and deletions of past events show up in `npm run db:verify-audit`, but they share the database: someone with write access can rebuild a whole chain, drop the newest events or append a forged prune record unless the head hash is kept elsewhere and prune events are reviewed. They are not a compliance-grade immutable ledger.
 - Dependency advisories change over time. Run the blocking audit and review the latest CI result before deployment.
 - Host filesystem access can reveal the database/environment; secure the deployment boundary and backup copies.
 

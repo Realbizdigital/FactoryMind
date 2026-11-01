@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import { audit, PRUNE_EVENT } from './audit';
 import { databasePath } from './config';
 export const migrations = [
   {
@@ -142,6 +143,37 @@ ALTER TABLE audit_events ADD COLUMN actor_id TEXT;
 ALTER TABLE users ADD COLUMN team_requires_mfa INTEGER NOT NULL DEFAULT 0 CHECK(team_requires_mfa IN (0,1));
 `,
   },
+  {
+    version: 14,
+    sql: `
+CREATE TABLE failure_codes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), kind TEXT NOT NULL CHECK(kind IN ('problem','cause','remedy')), code TEXT NOT NULL CHECK(length(code) BETWEEN 2 AND 20), label TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), created_at TEXT NOT NULL, UNIQUE(user_id, kind, code)) STRICT;
+ALTER TABLE work_orders ADD COLUMN problem_code TEXT;
+ALTER TABLE work_orders ADD COLUMN cause_code TEXT;
+ALTER TABLE work_orders ADD COLUMN remedy_code TEXT;
+ALTER TABLE work_orders ADD COLUMN downtime_minutes REAL CHECK(downtime_minutes IS NULL OR (downtime_minutes >= 0 AND downtime_minutes <= 527040));
+`,
+  },
+  {
+    version: 15,
+    sql: `
+CREATE TABLE meter_plans (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), title TEXT NOT NULL, description TEXT NOT NULL, priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), maintenance_type TEXT NOT NULL CHECK(maintenance_type IN ('preventive','inspection')), metric TEXT NOT NULL, interval REAL NOT NULL CHECK(interval > 0), lead REAL NOT NULL CHECK(lead >= 0 AND lead < interval), next_due REAL NOT NULL, last_value REAL, last_reading_at TEXT, last_generated_at TEXT, active INTEGER NOT NULL CHECK(active IN (0,1)), checklist_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(checklist_json)), cycle INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX meter_plans_asset ON meter_plans(user_id, asset_id, active);
+ALTER TABLE work_orders ADD COLUMN meter_plan_id TEXT REFERENCES meter_plans(id);
+ALTER TABLE work_orders ADD COLUMN meter_due REAL;
+ALTER TABLE work_orders ADD COLUMN meter_cycle INTEGER;
+CREATE UNIQUE INDEX work_orders_meter_due ON work_orders(meter_plan_id, meter_cycle, meter_due) WHERE meter_plan_id IS NOT NULL;
+`,
+  },
+  {
+    version: 16,
+    sql: `
+ALTER TABLE audit_events ADD COLUMN seq INTEGER;
+ALTER TABLE audit_events ADD COLUMN prev_hash TEXT;
+ALTER TABLE audit_events ADD COLUMN hash TEXT;
+CREATE UNIQUE INDEX audit_events_chain ON audit_events(user_id, seq) WHERE seq IS NOT NULL;
+CREATE TABLE audit_anchors (user_id TEXT PRIMARY KEY REFERENCES users(id), seq INTEGER NOT NULL CHECK(seq > 0), hash TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -214,6 +246,58 @@ export function getDatabase() {
   }
   return db;
 }
+/**
+ * Remove old audit events without breaking each account's hash chain: only a prefix of
+ * the chain is deleted, and the last deleted link is kept as the account's anchor so
+ * verification can tell pruning from tampering.
+ */
+function pruneAuditChain(db: DatabaseSync, cutoff: string, now: number) {
+  let removed = Number(
+    db
+      .prepare('DELETE FROM audit_events WHERE seq IS NULL AND created_at < ?')
+      .run(cutoff).changes
+  );
+  const boundaries = db
+    .prepare(
+      'SELECT user_id, max(seq) AS seq FROM audit_events WHERE seq IS NOT NULL AND created_at < ? GROUP BY user_id'
+    )
+    .all(cutoff);
+  for (const boundary of boundaries) {
+    const last = db
+      .prepare('SELECT hash FROM audit_events WHERE user_id = ? AND seq = ?')
+      .get(String(boundary.user_id), Number(boundary.seq))!;
+    db.prepare(
+      'INSERT INTO audit_anchors (user_id, seq, hash, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET seq = excluded.seq, hash = excluded.hash, updated_at = excluded.updated_at WHERE excluded.seq > audit_anchors.seq'
+    ).run(
+      String(boundary.user_id),
+      Number(boundary.seq),
+      String(last.hash),
+      new Date(now).toISOString()
+    );
+    const count = Number(
+      db
+        .prepare('DELETE FROM audit_events WHERE user_id = ? AND seq <= ?')
+        .run(String(boundary.user_id), Number(boundary.seq)).changes
+    );
+    removed += count;
+    // The prune vouches for the anchor inside the chain, so an anchor moved by hand fails
+    // verification instead of passing as retention.
+    audit(
+      db,
+      String(boundary.user_id),
+      PRUNE_EVENT,
+      null,
+      {
+        throughSeq: Number(boundary.seq),
+        anchorHash: String(last.hash),
+        removed: count,
+        cutoff,
+      },
+      now
+    );
+  }
+  return removed;
+}
 export function pruneDatabase(
   db: DatabaseSync,
   now = Date.now(),
@@ -237,10 +321,10 @@ export function pruneDatabase(
         .prepare('DELETE FROM telemetry WHERE received_at < ?')
         .run(new Date(now - retentionDays * 86400000).toISOString()).changes
     ),
-    audit: Number(
-      db
-        .prepare('DELETE FROM audit_events WHERE created_at < ?')
-        .run(new Date(now - retentionDays * 86400000).toISOString()).changes
+    audit: pruneAuditChain(
+      db,
+      new Date(now - retentionDays * 86400000).toISOString(),
+      now
     ),
     resolvedAlerts: Number(
       db

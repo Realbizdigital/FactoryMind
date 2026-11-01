@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-11-01
+
+Reliability engineering and evidence. Maintenance teams can code what failed and why, rank failure modes, service equipment by usage instead of the calendar, prove the audit trail is intact and keep server-readable secrets encrypted on disk.
+
+### Reliability
+
+- Add failure reporting and Pareto analysis: work orders record problem, cause and remedy codes from a catalogue of standard ISO 14224-style codes plus the workspace's own (managed by planners and above), and the production downtime lost. Retired codes stay on, and can be re-saved with, the orders that use them. GET /reliability/pareto ranks failure modes, causes, remedies or bad-actor assets with downtime, cost, cumulative share, the vital few that cause 80% of failures, and how much of the data is coded. Migration 14 adds failure_codes and the work-order failure columns.
+- Add usage-based maintenance: plans open a work order when a telemetry counter such as run hours or cycles reaches the next service point (less a lead), evaluated during ingestion. Late readings never move a counter back, a reset counter keeps the remaining distance and starts a new cycle, and missed service points are skipped (counted arithmetically, however many) and audited instead of flooding the backlog. Only a sample's own numeric readings count, so metric names such as `constructor` cannot break ingestion for alert rules or plans. Migration 15 adds meter_plans and links generated work orders.
+
+### Security and evidence
+
+- Make the audit log tamper-evident: every account's events form a SHA-256 hash chain, GET /audit/verify and `npm run db:verify-audit` recompute it and name the first missing, altered or relinked event, and pruning keeps an anchor vouched for by a chained `audit.pruned` event, so retention is not mistaken for deletion and a hand-moved anchor is reported. The API verifies in pages without blocking other requests, 20 times per workspace per hour. Exports carry each event's sequence and hash. Migration 16 adds the chain columns and audit_anchors.
+- Encrypt TOTP seeds and webhook signing secrets at rest with AES-256-GCM under an operator key (`FACTORYMIND_ENCRYPTION_KEY` or `_FILE`), each bound to its record. `npm run db:encrypt-secrets` seals existing values and re-keys them during rotation with `FACTORYMIND_ENCRYPTION_PREVIOUS_KEY`; startup logs report unencrypted values or a missing key. Without the key, recovery codes keep working and authenticator codes return 503 MFA_UNAVAILABLE.
+
+### Quality
+
+- Add browser coverage for the 0.7 workflows: a usage-based plan opening work from telemetry, a coded failure report and the Pareto ranking, with an accessibility audit of the resulting workspace.
+
 ## 0.6.0 - 2026-11-01
 
 First tagged release since 0.3.0. It also contains the work merged as 0.4 and 0.5, which were not tagged separately.

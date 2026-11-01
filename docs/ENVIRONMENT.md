@@ -2,25 +2,29 @@
 
 Copy .env.example to .env.local for npm-based development. The default Docker Compose stack starts without an environment file. For custom Compose settings, use `docker compose --env-file .env.local up --build --wait` so interpolation and service configuration read the same file. Compose requires version 2.24 or newer for optional env files.
 
-| Variable                             | Default / owner                | Purpose                                                                                    |
-| ------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------ |
-| APP_ORIGIN                           | http://localhost:9002          | Exact browser origin; public production hosts require HTTPS                                |
-| FACTORYMIND_DB_PATH                  | ./data/factorymind.sqlite      | Persistent SQLite path; Compose fixes the container path to /app/data/factorymind.sqlite   |
-| FACTORYMIND_REGISTRATION_TOKEN       | empty                          | Operator invitation, 32-256 characters; blank disables registration                        |
-| FACTORYMIND_REGISTRATION_TOKEN_FILE  | unset                          | Alternative UTF-8 file-mounted invitation; never combine with a direct token               |
-| SESSION_HOURS                        | 8                              | Session lifetime, integer 1-168                                                            |
-| LOG_LEVEL                            | info                           | Pino fatal/error/warn/info/debug/trace; invalid values fall back to info                   |
-| FACTORYMIND_METRICS_TOKEN            | empty                          | Opt-in Prometheus scrape secret, 32-256 characters; blank leaves /api/metrics at 404       |
-| FACTORYMIND_METRICS_TOKEN_FILE       | unset                          | Alternative file-mounted scrape secret; never combine with a direct token                  |
-| PORT                                 | runtime-managed                | Standalone HTTP port; container listens on 3000                                            |
-| HOSTNAME                             | runtime-managed                | Bind address; container uses 0.0.0.0                                                       |
-| FACTORYMIND_PORT                     | 9002                           | Compose host port; update APP_ORIGIN if changing it                                        |
-| FACTORYMIND_REGISTRATION_SECRET_PATH | unset                          | Host file path used only by the explicit Compose secrets overlay                           |
-| NEXT_TELEMETRY_DISABLED              | 1 in container                 | Disables Next.js telemetry                                                                 |
-| NODE_ENV                             | Next.js / test runner          | Framework runtime mode; do not force development in a production env file                  |
-| CI                                   | CI provider                    | Makes browser tests reject focused tests and enables bounded retries                       |
-| FACTORYMIND_BROWSER_DIRECTORY        | browser runner                 | Disposable directory created and removed by test:e2e; never configure in production        |
-| FACTORYMIND_SMOKE_INVITATION         | isolated external smoke runner | Test invitation matching the isolated smoke server; internal smoke runs generate their own |
+| Variable                                 | Default / owner                | Purpose                                                                                                                    |
+| ---------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| APP_ORIGIN                               | http://localhost:9002          | Exact browser origin; public production hosts require HTTPS                                                                |
+| FACTORYMIND_DB_PATH                      | ./data/factorymind.sqlite      | Persistent SQLite path; Compose fixes the container path to /app/data/factorymind.sqlite                                   |
+| FACTORYMIND_REGISTRATION_TOKEN           | empty                          | Operator invitation, 32-256 characters; blank disables registration                                                        |
+| FACTORYMIND_REGISTRATION_TOKEN_FILE      | unset                          | Alternative UTF-8 file-mounted invitation; never combine with a direct token                                               |
+| SESSION_HOURS                            | 8                              | Session lifetime, integer 1-168                                                                                            |
+| LOG_LEVEL                                | info                           | Pino fatal/error/warn/info/debug/trace; invalid values fall back to info                                                   |
+| FACTORYMIND_METRICS_TOKEN                | empty                          | Opt-in Prometheus scrape secret, 32-256 characters; blank leaves /api/metrics at 404                                       |
+| FACTORYMIND_METRICS_TOKEN_FILE           | unset                          | Alternative file-mounted scrape secret; never combine with a direct token                                                  |
+| FACTORYMIND_ENCRYPTION_KEY               | empty                          | 32-byte key (64 hex or base64) that encrypts TOTP seeds and webhook signing secrets at rest; blank stores them unencrypted |
+| FACTORYMIND_ENCRYPTION_KEY_FILE          | unset                          | Alternative file-mounted encryption key; never combine with a direct key                                                   |
+| FACTORYMIND_ENCRYPTION_PREVIOUS_KEY      | unset                          | The key being replaced during rotation, so older values stay readable until `db:encrypt-secrets` re-keys them              |
+| FACTORYMIND_ENCRYPTION_PREVIOUS_KEY_FILE | unset                          | File-mounted form of the previous key                                                                                      |
+| PORT                                     | runtime-managed                | Standalone HTTP port; container listens on 3000                                                                            |
+| HOSTNAME                                 | runtime-managed                | Bind address; container uses 0.0.0.0                                                                                       |
+| FACTORYMIND_PORT                         | 9002                           | Compose host port; update APP_ORIGIN if changing it                                                                        |
+| FACTORYMIND_REGISTRATION_SECRET_PATH     | unset                          | Host file path used only by the explicit Compose secrets overlay                                                           |
+| NEXT_TELEMETRY_DISABLED                  | 1 in container                 | Disables Next.js telemetry                                                                                                 |
+| NODE_ENV                                 | Next.js / test runner          | Framework runtime mode; do not force development in a production env file                                                  |
+| CI                                       | CI provider                    | Makes browser tests reject focused tests and enables bounded retries                                                       |
+| FACTORYMIND_BROWSER_DIRECTORY            | browser runner                 | Disposable directory created and removed by test:e2e; never configure in production                                        |
+| FACTORYMIND_SMOKE_INVITATION             | isolated external smoke runner | Test invitation matching the isolated smoke server; internal smoke runs generate their own                                 |
 
 ## File-mounted secrets
 

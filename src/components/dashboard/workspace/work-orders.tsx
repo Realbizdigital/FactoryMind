@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
-import type { Asset, Part, WorkOrder } from '@/server/operations';
+import type { Asset, Part, WorkOrder, FailureCode } from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,17 +11,20 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
 import { OrderCostsPanel } from './order-costs';
 import { OrderChecklistPanel } from './order-checklist';
+import { FailureReportPanel } from './failure-report';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 export function OrdersSection({
   assets,
   orders,
   parts = [],
+  failureCodes = [],
   busy,
   perform,
 }: {
   assets: Asset[];
   orders: WorkOrder[];
   parts?: Part[];
+  failureCodes?: FailureCode[];
   busy: boolean;
   perform: Perform;
 }) {
@@ -173,6 +176,14 @@ export function OrdersSection({
               {order.checklist && (
                 <OrderChecklistPanel
                   order={order}
+                  busy={busy}
+                  perform={perform}
+                />
+              )}
+              {order.failure && (
+                <FailureReportPanel
+                  order={order}
+                  codes={failureCodes}
                   busy={busy}
                   perform={perform}
                 />

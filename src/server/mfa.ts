@@ -6,6 +6,7 @@ import { transaction } from './database';
 import { ApiError, notFound } from './errors';
 import { consumeLimits } from './rate-limit';
 import { digest, equalSecret, verifyPassword } from './security';
+import { openSecret, sealSecret, totpContext } from './secret-box';
 
 /**
  * Time-based one-time passwords (RFC 6238: HMAC-SHA1, 30-second steps, six digits) and
@@ -86,6 +87,7 @@ function newRecoveryCodes() {
 }
 
 type MfaRow = {
+  /** Stored seeds, possibly sealed: open them only where a code is checked. */
   secret: string | null;
   pending: string | null;
   enabledAt: string | null;
@@ -143,7 +145,15 @@ export function consumeSecondFactor(
 ) {
   const current = state(db, userId);
   if (!current.secret) return 'none' as const;
-  const step = matchTotp(current.secret, code.trim(), now);
+  // A seed that cannot be opened (encryption key missing or wrong) still lets recovery
+  // codes through, and never lets an authenticator code through.
+  let seed: string | null = null;
+  try {
+    seed = openSecret(current.secret, totpContext(userId));
+  } catch {
+    seed = null;
+  }
+  const step = seed === null ? null : matchTotp(seed, code.trim(), now);
   if (step !== null) {
     // A step can be used once: a replayed or older code is refused.
     const fresh = db
@@ -174,6 +184,12 @@ export function consumeSecondFactor(
       return 'recovery' as const;
     }
   }
+  if (seed === null)
+    throw new ApiError(
+      503,
+      'MFA_UNAVAILABLE',
+      'Authenticator codes cannot be checked right now. Use a recovery code or contact your administrator.'
+    );
   throw new ApiError(
     401,
     'INVALID_MFA_CODE',
@@ -258,7 +274,7 @@ export async function beginMfaSetup(
       );
     const secret = base32Encode(randomBytes(20));
     db.prepare('UPDATE users SET totp_pending_secret = ? WHERE id = ?').run(
-      secret,
+      sealSecret(secret, totpContext(user.id)),
       user.id
     );
     audit(db, user.id, 'mfa.setup_started', user.id, {}, now);
@@ -296,7 +312,11 @@ export function enableMfa(
         'MFA_SETUP_REQUIRED',
         'Start two-factor setup before confirming a code.'
       );
-    const step = matchTotp(current.pending, code, now);
+    const step = matchTotp(
+      openSecret(current.pending, totpContext(user.id)),
+      code,
+      now
+    );
     if (step === null)
       throw new ApiError(
         401,
