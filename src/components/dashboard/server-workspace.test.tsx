@@ -204,6 +204,68 @@ it('shows the triage queue from the snapshot and keeps triage from viewers', asy
     screen.queryByRole('button', { name: 'Accept WR-000004' })
   ).not.toBeInTheDocument();
 });
+it('shows crafts and technicians from the snapshot and lets planners manage them', async () => {
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) =>
+      path === '/account/workspace'
+        ? ({
+            ...snapshot,
+            workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+            crafts: {
+              items: [
+                {
+                  id: 'craft-one',
+                  name: 'Hydraulics',
+                  active: true,
+                  technicians: 0,
+                  version: 1,
+                },
+              ],
+            },
+            technicians: {
+              ...empty,
+              items: [
+                {
+                  id: 'technician-one',
+                  kind: 'contractor',
+                  memberId: null,
+                  name: 'Volt Ltd',
+                  crafts: [],
+                  weeklyHours: 16,
+                  active: true,
+                  openOrders: 0,
+                  openEstimatedHours: 0,
+                  version: 1,
+                },
+              ],
+              total: 1,
+            },
+            people: role === 'planner' ? [{ userId: 'bob', name: 'Bob' }] : [],
+          } as never)
+        : (empty as never)
+    );
+  as('planner');
+  render(<ServerWorkspace />);
+  expect(await screen.findByText('Volt Ltd (contractor)')).toBeVisible();
+  expect(screen.getByText('Hydraulics: 0 active technicians')).toBeVisible();
+  expect(
+    screen.getByRole('button', { name: 'Retire Hydraulics' })
+  ).toBeVisible();
+  expect(
+    Array.from(
+      (screen.getByLabelText('Member or contractor') as HTMLSelectElement)
+        .options
+    ).map((option) => option.text)
+  ).toEqual(['Bob', 'A contractor (enter a name)']);
+  cleanup();
+  as('technician');
+  render(<ServerWorkspace />);
+  expect(await screen.findByText('Volt Ltd (contractor)')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: 'Retire Hydraulics' })
+  ).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('New craft')).not.toBeInTheDocument();
+});
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {
   vi.mocked(apiRequest).mockRejectedValue(
     new BackendRequestError('Sign in again.', 401)

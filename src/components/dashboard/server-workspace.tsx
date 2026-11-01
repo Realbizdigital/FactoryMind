@@ -17,6 +17,7 @@ import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import { FailureParetoSection } from './workspace/failure-pareto';
 import { MeterPlansSection } from './workspace/meter-plans';
 import { WeibullSection } from './workspace/weibull';
+import { TechniciansSection } from './workspace/technicians';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -25,11 +26,13 @@ import type {
   Alert,
   AlertRule,
   Asset,
+  Craft,
   FailureCode,
   MaintenanceSchedule,
   MeterPlan,
   Part,
   PurchaseOrder,
+  Technician,
   WorkOrder,
   WorkRequest,
 } from '@/server/operations';
@@ -69,6 +72,9 @@ export function ServerWorkspace() {
   const [workRequests, setWorkRequests] = useState<WorkRequest[]>([]);
   const [failureCodes, setFailureCodes] = useState<FailureCode[]>([]);
   const [meterPlans, setMeterPlans] = useState<MeterPlan[]>([]);
+  const [crafts, setCrafts] = useState<Craft[]>([]);
+  const [technicians, setTechnicians] = useState<Technician[]>([]);
+  const [people, setPeople] = useState<WorkspaceSnapshot['people']>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
@@ -96,6 +102,9 @@ export function ServerWorkspace() {
     setMeterPlans(snapshot.meterPlans?.items ?? []);
     setPurchaseOrders(snapshot.purchaseOrders?.items ?? []);
     setWorkRequests(snapshot.workRequests?.items ?? []);
+    setCrafts(snapshot.crafts?.items ?? []);
+    setTechnicians(snapshot.technicians?.items ?? []);
+    setPeople(snapshot.people ?? []);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -274,6 +283,17 @@ export function ServerWorkspace() {
             orders={orders}
             parts={parts}
             failureCodes={failureCodes}
+            busy={busy}
+            perform={perform}
+          />
+          <TechniciansSection
+            crafts={crafts}
+            technicians={technicians}
+            people={people}
+            // Crafts and technicians are configuration: planners and above (assets:write).
+            canManage={['owner', 'admin', 'planner'].includes(
+              workspace?.role ?? ''
+            )}
             busy={busy}
             perform={perform}
           />
