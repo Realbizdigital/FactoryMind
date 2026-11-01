@@ -1,11 +1,17 @@
 import * as contract from '../contracts';
 import { json } from '../http';
-import { listSlaTargets, patchSlaTarget } from '../operations/sla';
-import { body, type Route } from '../routing';
+import {
+  detectSlaBreaches,
+  listSlaTargets,
+  patchSlaTarget,
+} from '../operations/sla';
+import { slaReport } from '../operations/sla-report';
+import { body, search, type Route } from '../routing';
 
 /**
- * Service-level targets are read like the work orders they measure. Changing them is
- * workspace configuration, held by planners and above under assets:write like crafts.
+ * Service-level targets and compliance are read like the work orders they measure.
+ * Changing targets is workspace configuration, held by planners and above under
+ * assets:write like crafts.
  */
 export const slaRoutes: Route[] = [
   {
@@ -34,6 +40,22 @@ export const slaRoutes: Route[] = [
             ),
             context.requestId
           ),
+      },
+    },
+  },
+  {
+    pattern: 'reports/sla',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) => {
+          const filters = search(context, contract.slaReportFiltersSchema);
+          detectSlaBreaches(context.db, context.user.id, context.now);
+          return json(
+            slaReport(context.db, context.user.id, filters, context.now),
+            context.requestId
+          );
+        },
       },
     },
   },

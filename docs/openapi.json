@@ -3665,8 +3665,8 @@
           }
         ],
         "x-required-scope": "work-orders:read",
-        "x-workspace-roles": ["admin", "planner", "technician", "viewer"],
-        "description": "Clocks of the account that ran out are recorded as breaches before the list is read."
+        "description": "Clocks of the account that ran out are recorded as breaches before the list is read.",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_work_orders",
@@ -23463,6 +23463,189 @@
         },
         "x-workspace-roles": ["admin", "planner"]
       }
+    },
+    "/api/v1/reports/sla": {
+      "get": {
+        "operationId": "get_reports_sla",
+        "summary": "Service-level compliance by priority, asset and month",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: until minus 90 days; range up to 366 days."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Limit to one owned asset."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SlaReport"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "work-orders:read",
+        "description": "Work orders opened in the window that carry a target: met, breached and running clocks, compliance and median and 90th-percentile times to response and resolution, overall, by priority, by asset (the 50 with most breaches) and by month opened. Orders cancelled before a target was met or breached are left out. 400 INVALID_DATE_RANGE for a reversed range, one over 366 days or ending more than five minutes ahead.",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
     }
   },
   "components": {
@@ -31532,6 +31715,191 @@
         "required": ["version"],
         "additionalProperties": false,
         "minProperties": 2
+      },
+      "SlaStats": {
+        "type": "object",
+        "properties": {
+          "met": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Clocks that stopped by their due time."
+          },
+          "breached": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "running": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Clocks still running inside their target."
+          },
+          "compliancePercent": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "met / (met + breached); null when neither."
+          },
+          "medianHours": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "Hours from opening to the milestone, over the clocks that stopped."
+          },
+          "p90Hours": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "90th percentile of the same times, interpolated between ranks."
+          }
+        },
+        "required": [
+          "met",
+          "breached",
+          "running",
+          "compliancePercent",
+          "medianHours",
+          "p90Hours"
+        ],
+        "additionalProperties": false
+      },
+      "SlaGroup": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Orders with at least one clock counted."
+          },
+          "response": {
+            "$ref": "#/components/schemas/SlaStats"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/SlaStats"
+          }
+        },
+        "required": ["orders", "response", "resolution"],
+        "additionalProperties": false
+      },
+      "SlaReport": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/SlaGroup"
+          },
+          "byPriority": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "priority": {
+                  "type": "string",
+                  "enum": ["critical", "high", "medium", "low"]
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Orders with at least one clock counted."
+                },
+                "response": {
+                  "$ref": "#/components/schemas/SlaStats"
+                },
+                "resolution": {
+                  "$ref": "#/components/schemas/SlaStats"
+                }
+              },
+              "required": ["priority", "orders", "response", "resolution"],
+              "additionalProperties": false
+            },
+            "description": "Every priority, most urgent first."
+          },
+          "byAsset": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "assetId": {
+                  "type": ["string", "null"],
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "No specific asset for orders without one."
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Orders with at least one clock counted."
+                },
+                "response": {
+                  "$ref": "#/components/schemas/SlaStats"
+                },
+                "resolution": {
+                  "$ref": "#/components/schemas/SlaStats"
+                }
+              },
+              "required": [
+                "assetId",
+                "name",
+                "orders",
+                "response",
+                "resolution"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Most breaches first, then most orders."
+          },
+          "byMonth": {
+            "type": "array",
+            "maxItems": 13,
+            "items": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}$",
+                  "description": "UTC month the orders were opened in."
+                },
+                "orders": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Orders with at least one clock counted."
+                },
+                "response": {
+                  "$ref": "#/components/schemas/SlaStats"
+                },
+                "resolution": {
+                  "$ref": "#/components/schemas/SlaStats"
+                }
+              },
+              "required": ["month", "orders", "response", "resolution"],
+              "additionalProperties": false
+            },
+            "description": "Every month of the window, oldest first."
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "assetId",
+          "overall",
+          "byPriority",
+          "byAsset",
+          "byMonth"
+        ],
+        "additionalProperties": false
       }
     }
   }

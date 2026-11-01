@@ -458,6 +458,14 @@ export const slaTargetPatchSchema = z
       data.responseHours !== undefined || data.resolutionHours !== undefined,
     'Change the response or the resolution target.'
   );
+/** Work orders opened in the window, by default the 90 days before now. */
+export const slaReportFiltersSchema = z
+  .object({
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    assetId: idSchema.optional(),
+  })
+  .strict();
 export type WorkRequestInput = z.infer<typeof workRequestSchema>;
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
 export type AssetInput = z.infer<typeof assetSchema>;
