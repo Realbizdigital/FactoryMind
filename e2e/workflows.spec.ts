@@ -254,8 +254,11 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await checklist.getByLabel('New checklist step').fill('Lock out motor');
   await checklist.getByRole('button', { name: 'Add step' }).click();
   await expect(checklist).toContainText('(0 of 1 done, 1 required open)');
-  await checklist.getByLabel('Lock out motor').check();
+  // The box follows the saved state, so it ticks once the server confirms the step;
+  // check() would fail when the re-render lands after its own state check.
+  await checklist.getByLabel('Lock out motor').click();
   await expect(checklist).toContainText('(1 of 1 done)');
+  await expect(checklist.getByLabel('Lock out motor')).toBeChecked();
   const productionAudit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

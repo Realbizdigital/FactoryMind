@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-11-01
+
+From recording maintenance to running a maintenance department. Operators report problems into a triaged queue, reliability engineers see whether equipment wears out and what replacement interval is cheapest, planners order and receive spare parts against the reorder list, and owners see their workspace's security weaknesses ranked with the fix for each.
+
 ### Maintenance
 
 - Add work requests, the intake step of maintenance: everyone in a workspace, viewers included, reports a problem (title, optional asset, description, location, urgency) with POST /work-requests under the new `requests:write` scope, which every role holds; the reporter comes from the session or token and is shown by display name only. Requests are numbered WR-000001 onwards and read under work-orders:read with status, asset and urgency filters and a triage order. Anyone with work-orders:write accepts one into an open corrective work order in the same transaction, through the checks and limit of POST /work-orders, with urgency mapped to priority (urgent to high) unless overridden, and both records linked; or declines it with a required reason. Decisions are versioned and audited. An open request for the same asset and title (ignoring case and punctuation) within 24 hours answers 409 DUPLICATE_REQUEST with the existing request's ID. Limits: 1,000 open and 10,000 requests per account and 30 reports per hour per person or token. Adds the `work_request.created` webhook event, a "Report a problem" form and triage panel in the server workspace, requests in the account export and open requests in the workspace snapshot. Migration 18 adds work_requests and links work orders to them.
@@ -17,6 +21,10 @@
 ### Security
 
 - Add a workspace security posture report: GET /account/security-posture, for owners and admins in a browser session, reviews two-factor coverage of the owner and members, unused, broad and expiring API tokens, webhooks disabled by failures or with old or unreadable signing secrets, secrets stored without encryption, lingering and admin invitations, an owner at the session limit and audit events from before the hash chain. Findings are ranked by severity with the exact fix, scored out of 100 with per-severity caps and graded A to F; the account page shows them with a refresh button. Read-only with bounded queries; it never returns secrets, token values or hashes, and admins get counts rather than the owner's token and webhook names. No migration.
+
+### Quality
+
+- Make the browser test wait for the saved checklist state instead of the click, removing an intermittent failure when the re-render landed after Playwright's own state check.
 
 ## 0.7.0 - 2026-11-01
 
