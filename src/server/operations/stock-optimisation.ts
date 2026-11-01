@@ -21,6 +21,7 @@ import type {
 } from '../contracts';
 import { transaction } from '../database';
 import { ApiError } from '../errors';
+import { consumeLimits } from '../rate-limit';
 import {
   activeParts,
   announceReorder,
@@ -31,6 +32,12 @@ import {
 } from './inventory';
 
 const DAY = 86400000;
+/**
+ * At the account limits an analysis reads 200,000 ledger movements and classes 5,000
+ * parts, about half a second, so each workspace runs at most 20 a minute, apart from the
+ * API's per-request limit. Applying reads only the chosen parts and is not counted.
+ */
+export const OPTIMISATION_RATE = { maximum: 20, windowMs: 60000 };
 
 export type OptimisationParameters = {
   period: DemandPeriod;
@@ -141,6 +148,7 @@ type History = {
 
 const significant = (value: number, digits = 6) =>
   Number(value.toPrecision(digits));
+const round = (value: number) => significant(value);
 const money = (value: number) => Math.round(value * 100) / 100;
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -263,7 +271,7 @@ function analysePart(
     onOrder: part.onOrder,
     demand: {
       periods: observed,
-      values: values.map((value) => significant(value)),
+      values,
       mean: significant(summary.mean),
       standardDeviation: significant(summary.standardDeviation),
       coefficientOfVariation:
@@ -395,6 +403,12 @@ export function stockOptimisation(
   now = Date.now()
 ): StockOptimisation {
   const window = optimisationWindow(filters, now);
+  consumeLimits(
+    db,
+    userId,
+    [{ scope: 'stock-optimisation', ...OPTIMISATION_RATE }],
+    now
+  );
   const parameters: OptimisationParameters = {
     period: filters.period,
     periods: filters.periods,
@@ -432,7 +446,14 @@ export function stockOptimisation(
       periodDays: DEMAND_PERIODS[filters.period].days,
     },
     summary: summarise(items),
-    items: chosen.slice(filters.offset, filters.offset + filters.limit),
+    // Only the page's series are rounded: up to 5,000 parts of 156 periods each would
+    // take longer to round than to analyse.
+    items: chosen
+      .slice(filters.offset, filters.offset + filters.limit)
+      .map((item) => ({
+        ...item,
+        demand: { ...item.demand, values: item.demand.values.map(round) },
+      })),
     total: chosen.length,
     limit: filters.limit,
     offset: filters.offset,

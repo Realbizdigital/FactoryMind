@@ -364,6 +364,32 @@ it('shows the analysis without apply controls to viewers', async () => {
   expect(screen.queryByRole('button', { name: /Apply to/ })).toBeNull();
 });
 
+it('restarts a list of changes after applying, since applied parts leave it', async () => {
+  const page = { ...report, total: 250, offset: 100 };
+  vi.mocked(apiRequest)
+    .mockResolvedValueOnce({ ...report, total: 250 })
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ changed: [], unchanged: [], reorderNeeded: 0 })
+    .mockResolvedValue(report);
+  setup();
+  fireEvent.click(
+    screen.getByLabelText('Only parts whose settings would change')
+  );
+  await analyse();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Next parts' }));
+  });
+  fireEvent.click(screen.getByLabelText('Apply to BELT'));
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Apply to 1 selected part' })
+    );
+  });
+  expect(apiRequest).toHaveBeenLastCalledWith(
+    '/inventory/optimisation?' + defaults + '&changed=true&offset=0'
+  );
+});
+
 it('pages through large workspaces', async () => {
   vi.mocked(apiRequest).mockResolvedValue({ ...report, total: 250 });
   setup();

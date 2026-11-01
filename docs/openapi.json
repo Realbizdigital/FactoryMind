@@ -22488,7 +22488,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Analyses every active part's demand in the stock ledger over whole weeks or months ending at until: a work order's issues less its returns, dated by its first issue. Returns demand per period with its mean and variability, ABC classes by annual usage value and XYZ classes by variability, and a recommended reorder point (mean lead-time demand plus safety stock at the cycle service level, normal or Poisson for slow movers) and economic order quantity beside the current settings. Items are ranked by annual usage value and paged; the summary covers every active part. Nothing is stored.",
+        "description": "Analyses every active part's demand in the stock ledger over whole weeks or months ending at until: a work order's issues less its returns, dated by its first issue. Returns demand per period with its mean and variability, ABC classes by annual usage value and XYZ classes by variability, and a recommended reorder point (mean lead-time demand plus safety stock at the cycle service level, normal or Poisson for slow movers) and economic order quantity beside the current settings. Items are ranked by annual usage value and paged; the summary covers every active part. Nothing is stored. Each workspace can run 20 analyses a minute (429 RATE_LIMITED with Retry-After).",
         "x-required-scope": "inventory:read",
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }

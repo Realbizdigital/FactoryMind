@@ -185,7 +185,8 @@ export function StockOptimisationSection({
       (result) => appliedText(result as AppliedOptimisation)
     );
     // Applied or refused, the reviewed versions are spent: show the parts as they are.
-    await load(report.offset);
+    // Applied parts leave a list of changes only, so it restarts rather than skip parts.
+    await load(form.changedOnly ? 0 : report.offset);
   };
   const changeable =
     report?.items.filter((item) => item.changes).map((item) => item.partId) ??

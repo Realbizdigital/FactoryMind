@@ -18,6 +18,7 @@ import {
   draftReorderPurchase,
   getPart,
   moveStock,
+  OPTIMISATION_RATE,
   patchPart,
   patchPurchaseOrder,
   stockOptimisation,
@@ -190,10 +191,14 @@ describe('stock optimisation', () => {
       { kind: 'adjust', quantity: -7, note: 'Count' },
       fixture.now() - 4 * MONTH
     );
-    issue(seal.id, 1.5, 0);
+    issue(seal.id, 1.4, 0);
+    issue(seal.id, 0.1, 0);
+    issue(seal.id, 0.2, 1);
+    issue(seal.id, 0.1, 1);
     const result = item(analyse(), 'SEAL-1');
+    // 0.2 + 0.1 is reported as 0.3, not 0.30000000000000004.
     expect(result.demand.values).toEqual([
-      0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 1.5,
+      0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0.3, 1.5,
     ]);
     expect(result.demand.wholeUnits).toBe(false);
     expect(result.leadTimeDemand!.model).toBe('normal');
@@ -872,6 +877,24 @@ describe('the stock optimisation API', () => {
     const writer = withToken(await token(['inventory:write']));
     await refused(writer(path), 403, 'INSUFFICIENT_SCOPE');
     expect((await data(writer(path + '/apply', body))).changed).toHaveLength(1);
+  });
+
+  it('budgets analyses per workspace, but not applies', async () => {
+    const { body } = await belt();
+    // belt() analysed once; run the rest of the minute's budget directly.
+    for (let index = 1; index < OPTIMISATION_RATE.maximum; index += 1)
+      analyse();
+    const limited = await alice()(path);
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.code).toBe('RATE_LIMITED');
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect((await data(alice()(path + '/apply', body))).changed).toHaveLength(
+      1
+    );
+    // Another workspace has its own budget, and the next minute a new one.
+    expect((await data(bob()(path))).summary.parts).toBe(0);
+    fixture.advance(60000);
+    expect((await data(alice()(path))).summary.parts).toBe(1);
   });
 
   it('lets viewers read and technicians apply, attributed to the member', async () => {
