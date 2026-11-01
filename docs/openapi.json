@@ -19010,7 +19010,7 @@
             "type": "string",
             "minLength": 6,
             "maxLength": 32,
-            "description": "A 6-digit authenticator code or an unused recovery code. Required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
+            "description": "A 6-digit authenticator code or an unused recovery code. Required when two-factor authentication is on (401 MFA_REQUIRED otherwise; 503 MFA_UNAVAILABLE for an authenticator code while the server's encryption key is missing)."
           }
         },
         "required": ["email", "password"],
@@ -19033,7 +19033,7 @@
             "type": "string",
             "minLength": 6,
             "maxLength": 32,
-            "description": "A 6-digit authenticator code or an unused recovery code. Required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
+            "description": "A 6-digit authenticator code or an unused recovery code. Required when two-factor authentication is on (401 MFA_REQUIRED otherwise; 503 MFA_UNAVAILABLE for an authenticator code while the server's encryption key is missing)."
           }
         },
         "required": ["currentPassword", "newPassword"],
@@ -20400,7 +20400,7 @@
             "type": "string",
             "minLength": 6,
             "maxLength": 32,
-            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
+            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise; 503 MFA_UNAVAILABLE for an authenticator code while the server's encryption key is missing)."
           }
         },
         "required": ["name", "password", "expiresInDays", "scopes"],
@@ -23274,7 +23274,7 @@
             "type": "string",
             "minLength": 6,
             "maxLength": 32,
-            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
+            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise; 503 MFA_UNAVAILABLE for an authenticator code while the server's encryption key is missing)."
           }
         },
         "required": ["name", "url", "events", "password"],
@@ -23366,7 +23366,7 @@
             "type": "string",
             "minLength": 6,
             "maxLength": 32,
-            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
+            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise; 503 MFA_UNAVAILABLE for an authenticator code while the server's encryption key is missing)."
           }
         },
         "required": ["password", "version"],
@@ -23609,7 +23609,7 @@
             "type": "string",
             "minLength": 6,
             "maxLength": 32,
-            "description": "A 6-digit authenticator code or an unused recovery code. Required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
+            "description": "A 6-digit authenticator code or an unused recovery code. Required when two-factor authentication is on (401 MFA_REQUIRED otherwise; 503 MFA_UNAVAILABLE for an authenticator code while the server's encryption key is missing)."
           }
         },
         "required": ["password", "code"],

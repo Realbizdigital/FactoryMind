@@ -301,7 +301,7 @@ npm run db:encrypt-secrets
 npm run db:encrypt-secrets
 ```
 
-The command changes nothing unless every value opens. At startup the server logs `secrets.unencrypted` or `secrets.unsealed` when plain values remain, and `secrets.key_missing` when values are sealed with a key it does not have: two-factor sign-in and webhook delivery for those records fail until the key is restored. Back the key up separately from the database; a backup without it cannot restore those secrets.
+The command changes nothing unless every value opens. At startup the server logs `secrets.unencrypted` or `secrets.unsealed` when plain values remain, and `secrets.key_missing` when values are sealed with a key it does not have: authenticator codes for those accounts are refused with 503 MFA_UNAVAILABLE (recovery codes still work) and webhook deliveries fail until the key is restored. Back the key up separately from the database; a backup without it cannot restore those secrets.
 
 ### Audit log verification
 
