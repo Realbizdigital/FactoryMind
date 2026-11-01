@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add production runs and measured OEE: validated run records (times, planned time, downtime with reasons, ideal cycle time, total and good counts) with per-run availability, performance, quality and OEE; GET /oee combining runs overall, per asset and per day with a time-loss breakdown and a downtime Pareto; production:read/production:write scopes; workspace recording and analysis panels; runs included in the account export. Migration 6 adds production_runs.
 - Update dependencies within their declared ranges (Radix UI primitives, tailwind-merge, TypeScript 5.9 and others) and resolve the moderate minimatch denial-of-service advisory (GHSA-g3hv-75wg-m249) in the ESLint toolchain by overriding minimatch to 11.0.x, which has no patched 3.x or 10.x release. The blocking dependency audit reports no known vulnerabilities again. Dependabot groups minor and patch updates.
 - Add `npm run test:all` for every offline check, build and production smoke run from a fresh clone, and a Node.js 22 development container that installs dependencies and migrates a local database.
 - Add opt-in Prometheus metrics at GET /api/metrics (hidden until FACTORYMIND_METRICS_TOKEN or its _FILE variant is set, then Bearer-protected): request counts and duration histograms by method, route template and status, plus uptime and memory. Add GET /account/export, a session-only JSON download of every owned record with bounded telemetry and audit history, linked from the account page.

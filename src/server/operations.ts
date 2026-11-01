@@ -6,3 +6,4 @@ export * from './operations/alerts';
 export * from './operations/alert-evaluation';
 export * from './operations/reliability';
 export * from './operations/schedules';
+export * from './operations/production';

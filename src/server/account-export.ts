@@ -8,6 +8,7 @@ import {
   getAlertRule,
   getAsset,
   getOrder,
+  getProductionRun,
   getSchedule,
 } from './operations';
 import { consumeLimits } from './rate-limit';
@@ -65,6 +66,9 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
     alertRules: owned('alert_rules').map((id) => getAlertRule(db, user.id, id)),
     alerts: owned('alerts').map((id) => getAlert(db, user.id, id)),
     reports: owned('reports').map((id) => getReport(db, user.id, id)),
+    productionRuns: owned('production_runs', 'started_at, id').map((id) =>
+      getProductionRun(db, user.id, id)
+    ),
     apiTokens: listTokens(db, user.id),
     telemetry: {
       truncated: telemetryRows.length > EXPORT_TELEMETRY_LIMIT,

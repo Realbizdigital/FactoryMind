@@ -244,3 +244,42 @@ it('upgrades a populated database from every earlier schema version', async () =
     db.close();
   }
 });
+
+it('enforces production run invariants in the schema itself', async () => {
+  const asset = (
+    await (
+      await fixture.request('/assets', {
+        method: 'POST',
+        body: { name: 'Line', equipmentType: 'Line' },
+      })
+    ).json()
+  ).data;
+  const insert = (
+    planned: number,
+    downtime: number,
+    total: number,
+    good: number,
+    end = '2026-10-27T10:00:00.000Z'
+  ) =>
+    fixture.db
+      .prepare(
+        "INSERT INTO production_runs VALUES (?, ?, ?, '2026-10-27T08:00:00.000Z', ?, ?, ?, 1, ?, ?, '[]', '', 1, 'x', 'x')"
+      )
+      .run(
+        crypto.randomUUID(),
+        fixture.alice.id,
+        asset.id,
+        end,
+        planned,
+        downtime,
+        total,
+        good
+      );
+  expect(() => insert(60, 0, 10, 10)).not.toThrow();
+  expect(() => insert(0, 0, 0, 0)).toThrow(/CHECK/);
+  expect(() => insert(60, 61, 0, 0)).toThrow(/CHECK/);
+  expect(() => insert(60, 0, 1, 2)).toThrow(/CHECK/);
+  expect(() => insert(60, 0, 0, 0, '2026-10-27T07:00:00.000Z')).toThrow(
+    /CHECK/
+  );
+});

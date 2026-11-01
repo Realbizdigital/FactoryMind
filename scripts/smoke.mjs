@@ -250,6 +250,26 @@ try {
     );
     assert.equal((await fetch(url + '/api/metrics')).status, 401);
   } else assert.equal(scrape.status, 404);
+  const shiftEnd = Date.now() - 60000;
+  const production = await request('/production-runs', {
+    method: 'POST',
+    body: {
+      assetId: id,
+      startedAt: new Date(shiftEnd - 8 * 3600000).toISOString(),
+      endedAt: new Date(shiftEnd).toISOString(),
+      plannedMinutes: 480,
+      downtimeMinutes: 60,
+      downtimeReasons: [{ reason: 'Changeover', minutes: 45 }],
+      idealCycleSeconds: 30,
+      totalCount: 700,
+      goodCount: 665,
+    },
+  });
+  assert.equal(production.response.status, 201);
+  assert.equal(production.data.oee.oeePercent, 69.27);
+  const oee = await request('/oee');
+  assert.equal(oee.data.runCount, 1);
+  assert.equal(oee.data.downtime[0].reason, 'Changeover');
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -327,7 +347,7 @@ try {
   );
   assert.equal((await request('/assets', { bearer })).response.status, 401);
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
