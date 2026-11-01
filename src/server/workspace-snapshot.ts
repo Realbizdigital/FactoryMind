@@ -31,7 +31,8 @@ export function workspaceSnapshot(
     workOrders: operations.listOrders(
       db,
       userId,
-      contract.orderFiltersSchema.parse(page)
+      contract.orderFiltersSchema.parse(page),
+      now
     ),
     reports: listReports(db, userId, contract.reportFiltersSchema.parse(page)),
     // Members whose role cannot read the audit log get an empty page.
@@ -96,7 +97,8 @@ export function workspaceSnapshot(
       db,
       userId,
       actorId,
-      contract.paginationSchema.parse(page)
+      contract.paginationSchema.parse(page),
+      now
     ),
     // Who can be linked as a technician, for those who may add one.
     people: roleAllows(role, 'assets:write')

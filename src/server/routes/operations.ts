@@ -248,7 +248,8 @@ export const operationRoutes: Route[] = [
             operations.listOrders(
               context.db,
               context.user.id,
-              search(context, contract.orderFiltersSchema)
+              search(context, contract.orderFiltersSchema),
+              context.now
             ),
             context.requestId
           ),
@@ -274,12 +275,13 @@ export const operationRoutes: Route[] = [
     operations: {
       GET: {
         access: 'work-orders:read',
-        handle: ({ db, user, params, requestId }) =>
+        handle: ({ db, user, params, now, requestId }) =>
           json(
             operations.getOrder(
               db,
               user.id,
-              contract.idSchema.parse(params.id)
+              contract.idSchema.parse(params.id),
+              now
             ),
             requestId
           ),

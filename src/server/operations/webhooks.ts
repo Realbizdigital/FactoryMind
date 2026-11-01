@@ -573,7 +573,7 @@ const publishers: Record<
   string,
   {
     event: WebhookEvent;
-    data: (db: DatabaseSync, userId: string, id: string) => object;
+    data: (db: DatabaseSync, userId: string, id: string, now: number) => object;
   }
 > = {
   'alert.opened': { event: 'alert.opened', data: alertData },
@@ -605,8 +605,8 @@ const publishers: Record<
 function alertData(db: DatabaseSync, userId: string, id: string) {
   return { alert: getAlert(db, userId, id) };
 }
-function orderData(db: DatabaseSync, userId: string, id: string) {
-  return { workOrder: getOrder(db, userId, id) };
+function orderData(db: DatabaseSync, userId: string, id: string, now: number) {
+  return { workOrder: getOrder(db, userId, id, now) };
 }
 
 /** Audit listener: queue a delivery for each enabled webhook subscribed to the event. */
@@ -630,7 +630,7 @@ export function publishAuditEvent(
       )
     );
   if (!hooks.length) return;
-  const data = publisher.data(db, userId, resourceId);
+  const data = publisher.data(db, userId, resourceId, now);
   let queued = false;
   for (const hook of hooks)
     queued =

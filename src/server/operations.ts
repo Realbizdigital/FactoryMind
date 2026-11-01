@@ -19,3 +19,4 @@ export * from './operations/work-requests';
 export * from './operations/technicians';
 export * from './operations/capacity';
 export * from './operations/levelling';
+export * from './operations/sla';

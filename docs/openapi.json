@@ -24123,6 +24123,9 @@
               }
             ],
             "description": "The week the work is planned for, or null when it is in the unscheduled backlog."
+          },
+          "sla": {
+            "$ref": "#/components/schemas/WorkOrderSla"
           }
         },
         "required": [
@@ -24149,7 +24152,8 @@
           "assigneeName",
           "craft",
           "estimatedHours",
-          "scheduledWeek"
+          "scheduledWeek",
+          "sla"
         ],
         "additionalProperties": false
       },
@@ -31043,6 +31047,72 @@
           "skipped",
           "capacity"
         ],
+        "additionalProperties": false
+      },
+      "SlaClock": {
+        "type": "object",
+        "description": "One service-level clock of a work order, as it stands when the order is read.",
+        "properties": {
+          "targetHours": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "The target the clock runs under, in wall-clock hours from when the order was opened."
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stoppedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "The first time the order went in progress (response) or was completed (resolution)."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["on_track", "at_risk", "breached", "met", "cancelled"],
+            "description": "at_risk in the last quarter of the target; met when the clock stopped by its due time; cancelled when the order was cancelled before the target was met or breached."
+          },
+          "breachedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "The due time, once it passed without the clock stopping."
+          }
+        },
+        "required": [
+          "targetHours",
+          "dueAt",
+          "stoppedAt",
+          "state",
+          "breachedAt"
+        ],
+        "additionalProperties": false
+      },
+      "WorkOrderSla": {
+        "type": "object",
+        "description": "Response (opened to in progress) and resolution (opened to completed) clocks; null when no target applies.",
+        "properties": {
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlaClock"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlaClock"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["response", "resolution"],
         "additionalProperties": false
       }
     }

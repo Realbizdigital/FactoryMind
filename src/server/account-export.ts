@@ -83,7 +83,9 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       exportedAt: new Date(now).toISOString(),
       account: user,
       assets: owned('assets').map((id) => getAsset(db, user.id, id)),
-      workOrders: owned('work_orders').map((id) => getOrder(db, user.id, id)),
+      workOrders: owned('work_orders').map((id) =>
+        getOrder(db, user.id, id, now)
+      ),
       maintenanceSchedules: owned('maintenance_schedules').map((id) =>
         getSchedule(db, user.id, id)
       ),

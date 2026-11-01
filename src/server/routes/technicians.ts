@@ -64,7 +64,8 @@ export const technicianRoutes: Route[] = [
               context.db,
               context.user.id,
               context.actor.id,
-              search(context, contract.paginationSchema)
+              search(context, contract.paginationSchema),
+              context.now
             ),
             context.requestId
           ),

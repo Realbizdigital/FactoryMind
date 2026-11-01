@@ -19,6 +19,13 @@ import {
   memberTechnician,
   nextCraftId,
 } from './technicians';
+import {
+  clocksAfterChange,
+  slaDueTimes,
+  slaFromRow,
+  storedClocks,
+  type WorkOrderSla,
+} from './sla';
 export type WorkOrder = {
   id: string;
   assetId: string | null;
@@ -45,6 +52,8 @@ export type WorkOrder = {
   estimatedHours: number | null;
   /** The ISO week the work is planned for, such as 2026-W46. */
   scheduledWeek: string | null;
+  /** Response and resolution clocks under the workspace's service-level targets. */
+  sla: WorkOrderSla;
   checklist: { total: number; done: number; requiredOpen: number };
   /** Failure report for corrective work: catalogue codes and production time lost. */
   failure: {
@@ -60,7 +69,7 @@ export type WorkOrder = {
 /** Work-order columns, checklist progress and assignment names, for queries over `work_orders w`. */
 const ORDER_COLUMNS =
   'w.*, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id) AS checklist_total, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.done_at IS NOT NULL) AS checklist_done, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.required = 1 AND c.done_at IS NULL) AS checklist_required_open, (SELECT coalesce(t.name, u.name) FROM technicians t LEFT JOIN users u ON u.id = t.member_id WHERE t.id = w.assignee_id AND t.user_id = w.user_id) AS assignee_name, (SELECT c.name FROM crafts c WHERE c.id = w.craft_id AND c.user_id = w.user_id) AS craft_name';
-function order(row: Record<string, unknown>): WorkOrder {
+function order(row: Record<string, unknown>, now: number): WorkOrder {
   return {
     id: String(row.id),
     assetId: row.asset_id === null ? null : String(row.asset_id),
@@ -87,6 +96,7 @@ function order(row: Record<string, unknown>): WorkOrder {
       row.estimated_hours == null ? null : Number(row.estimated_hours),
     scheduledWeek:
       row.scheduled_week == null ? null : String(row.scheduled_week),
+    sla: slaFromRow(row, now),
     checklist: {
       total: Number(row.checklist_total ?? 0),
       done: Number(row.checklist_done ?? 0),
@@ -104,7 +114,13 @@ function order(row: Record<string, unknown>): WorkOrder {
     updatedAt: String(row.updated_at),
   };
 }
-export function getOrder(db: DatabaseSync, userId: string, id: string) {
+/** A work order, with its service-level clocks as they stand at `now`. */
+export function getOrder(
+  db: DatabaseSync,
+  userId: string,
+  id: string,
+  now = Date.now()
+) {
   const row = db
     .prepare(
       'SELECT ' +
@@ -113,12 +129,13 @@ export function getOrder(db: DatabaseSync, userId: string, id: string) {
     )
     .get(id, userId);
   if (!row) throw notFound();
-  return order(row);
+  return order(row, now);
 }
 export function listOrders(
   db: DatabaseSync,
   userId: string,
-  filters: z.infer<typeof orderFiltersSchema>
+  filters: z.infer<typeof orderFiltersSchema>,
+  now = Date.now()
 ) {
   const where = ['user_id = ?'];
   const args: SQLInputValue[] = [userId];
@@ -167,7 +184,7 @@ export function listOrders(
           ' LIMIT ? OFFSET ?'
       )
       .all(...args, filters.limit, filters.offset)
-      .map(order),
+      .map((row) => order(row, now)),
     total: Number(
       db
         .prepare('SELECT count(*) AS total FROM work_orders WHERE ' + clause)
@@ -188,7 +205,8 @@ export function myWork(
   db: DatabaseSync,
   userId: string,
   memberId: string,
-  page: z.infer<typeof paginationSchema>
+  page: z.infer<typeof paginationSchema>,
+  now = Date.now()
 ) {
   const technician = memberTechnician(db, userId, memberId);
   const empty = { items: [], total: 0, limit: page.limit, offset: page.offset };
@@ -202,7 +220,7 @@ export function myWork(
         `SELECT ${ORDER_COLUMNS} FROM work_orders w WHERE ${clause} ORDER BY ${PRIORITY_RANK}, w.due_at IS NULL, w.due_at, w.created_at, w.id LIMIT ? OFFSET ?`
       )
       .all(userId, technician.id, page.limit, page.offset)
-      .map(order),
+      .map((row) => order(row, now)),
     total: Number(
       db
         .prepare(`SELECT count(*) AS total FROM work_orders w WHERE ${clause}`)
@@ -243,8 +261,13 @@ export function insertOrder(
 ) {
   const id = randomUUID();
   const stamp = new Date(now).toISOString();
+  const due = slaDueTimes(db, userId, {
+    priority: input.priority,
+    maintenanceType: input.maintenanceType ?? null,
+    openedAt: stamp,
+  });
   db.prepare(
-    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, work_request_id, assignee_id, craft_id, estimated_hours, scheduled_week, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
+    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, work_request_id, assignee_id, craft_id, estimated_hours, scheduled_week, sla_response_due_at, sla_resolution_due_at, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
   ).run(
     id,
     userId,
@@ -264,6 +287,8 @@ export function insertOrder(
     input.craftId ?? null,
     input.estimatedHours ?? null,
     input.scheduledWeek ?? null,
+    due.response,
+    due.resolution,
     stamp,
     stamp
   );
@@ -399,7 +424,7 @@ export function createOrder(
   now = Date.now()
 ) {
   return transaction(db, () =>
-    getOrder(db, userId, openOrder(db, userId, input, now))
+    getOrder(db, userId, openOrder(db, userId, input, now), now)
   );
 }
 /** PATCH semantics: undefined keeps the stored value, null clears it. */
@@ -419,7 +444,7 @@ export function patchOrder(
   now = Date.now()
 ) {
   return transaction(db, () => {
-    const old = getOrder(db, userId, id);
+    const old = getOrder(db, userId, id, now);
     if (old.version !== input.version)
       throw new ApiError(
         409,
@@ -447,7 +472,9 @@ export function patchOrder(
       );
     const status = input.status ?? old.status;
     const stored = db
-      .prepare('SELECT craft_id FROM work_orders WHERE id = ? AND user_id = ?')
+      .prepare(
+        'SELECT craft_id, sla_response_due_at, sla_resolution_due_at, sla_responded_at, sla_resolved_at, sla_response_breached_at, sla_resolution_breached_at FROM work_orders WHERE id = ? AND user_id = ?'
+      )
       .get(id, userId)!;
     const oldCraftId =
       stored.craft_id === null ? null : String(stored.craft_id);
@@ -493,18 +520,35 @@ export function patchOrder(
         : changed
           ? null
           : old.completedAt;
+    const priority = input.priority ?? old.priority;
+    const maintenanceType =
+      input.maintenanceType === undefined
+        ? old.maintenanceType
+        : input.maintenanceType;
+    const clocks = clocksAfterChange(
+      db,
+      userId,
+      storedClocks(stored),
+      {
+        openedAt: old.createdAt,
+        priority,
+        maintenanceType,
+        retime:
+          priority !== old.priority || maintenanceType !== old.maintenanceType,
+        newStatus: changed ? status : null,
+      },
+      now
+    );
     db.prepare(
-      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, assignee_id = ?, craft_id = ?, estimated_hours = ?, scheduled_week = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, assignee_id = ?, craft_id = ?, estimated_hours = ?, scheduled_week = ?, sla_response_due_at = ?, sla_resolution_due_at = ?, sla_responded_at = ?, sla_resolved_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.assetId === undefined ? old.assetId : input.assetId,
       input.title ?? old.title,
       input.description ?? old.description,
-      input.priority ?? old.priority,
+      priority,
       status,
       dueAt,
-      input.maintenanceType === undefined
-        ? old.maintenanceType
-        : input.maintenanceType,
+      maintenanceType,
       startedAt,
       completedAt,
       keep(input.problemCode, old.failure.problemCode),
@@ -515,6 +559,10 @@ export function patchOrder(
       craft,
       keep(input.estimatedHours, old.estimatedHours),
       scheduledWeek,
+      clocks.responseDueAt,
+      clocks.resolutionDueAt,
+      clocks.respondedAt,
+      clocks.resolvedAt,
       stamp,
       id,
       userId
@@ -531,6 +579,6 @@ export function patchOrder(
     auditScheduledWeek(db, userId, id, scheduledWeek, old.scheduledWeek, now);
     if (input.status === 'completed' && old.status !== 'completed')
       audit(db, userId, 'work_order.completed', id, {}, now);
-    return getOrder(db, userId, id);
+    return getOrder(db, userId, id, now);
   });
 }

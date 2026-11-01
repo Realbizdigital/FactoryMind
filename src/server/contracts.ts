@@ -440,6 +440,24 @@ export const scheduleLevelSchema = z
     message: 'Give the planId of the proposal to apply it.',
     path: ['planId'],
   });
+export const slaPrioritySchema = z.enum(['critical', 'high', 'medium', 'low']);
+/** Wall-clock hours from opening a work order: 15 minutes to a year. */
+const slaHours = z.number().finite().min(0.25).max(8760);
+export const slaTargetPatchSchema = z
+  .object({
+    /** Opened to in progress; null removes the target. */
+    responseHours: slaHours.nullable().optional(),
+    /** Opened to completed; null removes the target. */
+    resolutionHours: slaHours.nullable().optional(),
+    /** The version read with the targets: 0 for a priority that never had any. */
+    version: z.number().int().min(0),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.responseHours !== undefined || data.resolutionHours !== undefined,
+    'Change the response or the resolution target.'
+  );
 export type WorkRequestInput = z.infer<typeof workRequestSchema>;
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
 export type AssetInput = z.infer<typeof assetSchema>;

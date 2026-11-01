@@ -226,6 +226,21 @@ ALTER TABLE work_orders ADD COLUMN scheduled_week TEXT CHECK(scheduled_week IS N
 CREATE INDEX work_orders_week ON work_orders(user_id, scheduled_week) WHERE scheduled_week IS NOT NULL;
 `,
   },
+  {
+    version: 22,
+    sql: `
+CREATE TABLE sla_targets (user_id TEXT NOT NULL REFERENCES users(id), priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), response_hours REAL CHECK(response_hours IS NULL OR (response_hours >= 0.25 AND response_hours <= 8760)), resolution_hours REAL CHECK(resolution_hours IS NULL OR (resolution_hours >= 0.25 AND resolution_hours <= 8760)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, priority), CHECK(response_hours IS NULL OR resolution_hours IS NULL OR response_hours <= resolution_hours)) STRICT;
+ALTER TABLE work_orders ADD COLUMN sla_response_due_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_resolution_due_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_responded_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_resolved_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_response_breached_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_resolution_breached_at TEXT;
+UPDATE work_orders SET sla_responded_at = started_at, sla_resolved_at = completed_at;
+CREATE INDEX work_orders_sla_response ON work_orders(sla_response_due_at) WHERE status = 'open' AND sla_responded_at IS NULL AND sla_response_breached_at IS NULL AND sla_response_due_at IS NOT NULL;
+CREATE INDEX work_orders_sla_resolution ON work_orders(sla_resolution_due_at) WHERE status IN ('open','in_progress') AND sla_resolved_at IS NULL AND sla_resolution_breached_at IS NULL AND sla_resolution_due_at IS NOT NULL;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
