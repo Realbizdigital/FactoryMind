@@ -674,8 +674,107 @@ An event carries `seq`, `id`, `accountId`, `event`, `resourceId`, `metadata`, `m
 3. For a `pruned` gap, keeps its position and the anchor's `hash` and continues from there. It is expected only when the collector starts; later it means events were removed before the collector read them, by retention while the collector was stopped for longer than the retention window, or by someone hiding them. The `audit.pruned` event that later names this anchor as its `throughSeq` must give the gap's hash as its `anchorHash`.
 4. Before each page, checks that `head` is not behind the position it kept: otherwise the newest events it already holds were removed (`truncated`).
 
-Keep the collected events, or at least the position and hash reached, outside the server: a chain rebuilt or rewritten in the database no longer links to them.
+Keep the collected events, or at least the position and hash reached, outside the server: a chain rebuilt or rewritten in the database no longer links to them. The [audit collector example](#audit-collector-example) walks through a page, and `scripts/audit-collector.mjs` makes these checks.
 
 Workspace members whose role reads the audit log (planners and admins) get exactly the events GET `/audit` shows them. The owner's account, API-token, two-factor, session and webhook events become `withheld` gaps, and `prevHash`, `hash` and a pruned gap's `hash` are null. Every hash after a withheld event commits to it, and the fields of such an event (a name, a time to the millisecond, a few small values) are few enough to guess and test against the next hash, so a member who saw hashes could recover the owner's sign-in and two-factor history. A member's collector can check that every position is accounted for, by an event or a gap, but cannot check hashes; it learns where withheld events sit and how many there are, never what they were. Collectors that verify the chain use one of the owner's API tokens, which see every event: tokens always act for the account that created them.
 
 CEF lines read `CEF:0|FactoryMind|FactoryMind|<version>|<event>|<event>|<severity>|<extension>`. Events about credentials, access and the audit log (`account.`, `api_token.`, `mfa.`, `session.`, `webhook.`, `team.` and `audit.` events) have severity 5 and the rest 3. The extension holds `rt` (the event time in epoch milliseconds), `externalId` (the event ID), `duid` (the account), `suid` and `suser` (the acting member, when a member acted) and labelled custom fields: `cn1` seq, `cs1` resourceId, `cs2` the exact metadata text, `cs3` prevHash and `cs4` hash. Gaps are `audit_stream.pruned` or `audit_stream.withheld` lines with `cn1` seq, `cn2` throughSeq, `cs4` hash and `cs5` the kind of gap. Header fields escape `\` and `|`, and extension values `\`, `=` and line breaks (as `\n` and `\r`); other control characters become spaces, so no value can end a line or forge a field.
+
+## Audit collector example
+
+A collector that starts from nothing asks for the chain from position 0 with a token that holds only audit:read:
+
+```sh
+curl -sS -H "Authorization: Bearer $FACTORYMIND_TOKEN" \
+  "https://factorymind.example.com/api/v1/audit/stream?after=0&limit=2"
+```
+
+```json
+{
+  "data": {
+    "items": [
+      {
+        "seq": 1,
+        "throughSeq": 41,
+        "gap": "pruned",
+        "hash": "5360c876b5de40746cda4b97644f5933e21bc74d222c320717185ed0f0fcfbd4"
+      },
+      {
+        "seq": 42,
+        "id": "0f6a2c1e-8b4d-4f3a-9e7c-5d2b1a8f6e09",
+        "accountId": "5b0e9f6c-2d1a-4c8e-9f3b-7a6d1e2c4b80",
+        "event": "work_order.updated",
+        "resourceId": "c41d8e2a-7f3b-4a65-b0d9-3e8f1a6c2b57",
+        "metadata": {
+          "version": 3,
+          "status": "completed"
+        },
+        "metadataJson": "{\"version\":3,\"status\":\"completed\"}",
+        "createdAt": "2026-08-04T09:12:44.318Z",
+        "actorId": "9e1b7c3d-4a2f-4e8b-a6d5-0c7f2b9e1d43",
+        "actorName": "Dana Okafor",
+        "prevHash": "5360c876b5de40746cda4b97644f5933e21bc74d222c320717185ed0f0fcfbd4",
+        "hash": "a1b973eb52695c98a54d22676df677b7d4666ca8945f164568ecd2c31c5c6dca"
+      },
+      {
+        "seq": 43,
+        "id": "7d3e9a5b-1c6f-4b2e-8a4d-9f0e2c7b3a61",
+        "accountId": "5b0e9f6c-2d1a-4c8e-9f3b-7a6d1e2c4b80",
+        "event": "work_order.completed",
+        "resourceId": "c41d8e2a-7f3b-4a65-b0d9-3e8f1a6c2b57",
+        "metadata": {},
+        "metadataJson": "{}",
+        "createdAt": "2026-08-04T09:12:44.318Z",
+        "actorId": "9e1b7c3d-4a2f-4e8b-a6d5-0c7f2b9e1d43",
+        "actorName": "Dana Okafor",
+        "prevHash": "a1b973eb52695c98a54d22676df677b7d4666ca8945f164568ecd2c31c5c6dca",
+        "hash": "c7b7972055e8ce554f440fa8745a5af222c8a1e0a968d0c3c1648ce14f954515"
+      }
+    ],
+    "next": 43,
+    "head": 60
+  },
+  "requestId": "b8f2d0c4-3e1a-4d6b-9c7f-2a5e8b1d0f36"
+}
+```
+
+The collector starts at position 0 with the hash `genesis`:
+
+1. The pruned gap covers positions 1-41. At the start that is expected: the collector takes the anchor's hash `5360c876…` as its link and remembers that an `audit.pruned` event must vouch for anchor 41.
+2. Event 42 starts right after the gap and its `prevHash` is the anchor's hash. Its `hash` recomputes (below), so the collector keeps position 42 and `a1b973eb…`.
+3. Event 43 names `a1b973eb…` as its `prevHash` and recomputes as well.
+4. `next` is 43, the last position the items covered, and `head` is 60, so it asks for `after=43` next and keeps `{ "next": 43, "hash": "c7b79720…" }` in the meantime. The prune that left the anchor appended an `audit.pruned` event further on, with `throughSeq` 41 and `anchorHash` `5360c876…`; when it arrives it vouches for the anchor.
+
+Recomputing event 42's hash in Node.js:
+
+```js
+const { createHash } = require('node:crypto');
+const event = page.items[1]; // event 42 above
+createHash('sha256')
+  .update(event.prevHash + '\n')
+  .update(
+    JSON.stringify([
+      event.seq,
+      event.accountId,
+      event.event,
+      event.resourceId,
+      event.metadataJson,
+      event.createdAt,
+      event.actorId,
+    ])
+  )
+  .digest('hex'); // 'a1b973eb52695c98a54d22676df677b7d4666ca8945f164568ecd2c31c5c6dca'
+```
+
+`scripts/audit-collector.mjs` does all of this and needs only Node.js 22, no packages, so it can be copied to the collector's host. Run it from a scheduler, for example every minute:
+
+```sh
+FACTORYMIND_TOKEN=fmk_... node audit-collector.mjs \
+  --url https://factorymind.example.com \
+  --state /var/lib/factorymind-audit/state.json \
+  --out /var/log/factorymind-audit/audit.ndjson
+```
+
+Each run reads pages of 1000 positions from the position in the state file (a new file starts at 0), checks them as above, appends the records it accepted to the output file as NDJSON for the SIEM's shipper and saves the position and hash it reached; both files are created readable by their owner only. It waits out 429 responses, stops after 200 pages (the next run continues) and sends the token only over HTTPS, apart from a server on localhost. The token comes from the environment, never the command line, where other users could read it.
+
+It exits 0 when everything it read verified (`Collected 17 events up to position 60 of 60; chain verified.`), 2 on a usage or request error, and 1 when the chain fails a check, naming the position and the reason: `missing`, `out_of_order`, `pruned`, `account_changed`, `altered`, `relinked`, `unattested_anchor` or `truncated`. Records before the problem are kept and the state stays at the last good position, so every later run reports the problem until someone investigates; treat exit code 1 as a security alert. Records are appended before the state is saved, so a crash can repeat records but never loses one: deduplicate on `accountId` and `seq`. Run one collector per state file. A collector stopped for longer than the retention window reports `pruned`; once the prune schedule explains it, start a new state file, which reads the chain again from the anchor.
