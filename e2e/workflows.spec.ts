@@ -168,6 +168,38 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await expect(
     page.getByRole('table').filter({ hasText: 'Downtime by reason' })
   ).toContainText('Unclassified');
+  await page.getByLabel('SKU', { exact: true }).fill('BRG-6204');
+  await page.getByLabel('Part name').fill('Bearing 6204');
+  await page.getByLabel('Unit cost', { exact: true }).fill('10');
+  await page.getByLabel('Opening quantity').fill('6');
+  await page.getByLabel('Reorder point', { exact: true }).fill('4');
+  await page.getByRole('button', { name: 'Add part' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Part added.' })
+  ).toBeVisible();
+  await page
+    .getByText('Parts, labor and cost for Inspect browser motor')
+    .click();
+  const panel = page.locator('details').filter({
+    hasText: 'Parts, labor and cost for Inspect browser motor',
+  });
+  await expect(panel).toContainText('Total 0');
+  await panel
+    .getByLabel('Part to book')
+    .selectOption({ label: 'BRG-6204 (6 each)' });
+  await panel.getByLabel('Part quantity').fill('3');
+  await panel.getByRole('button', { name: 'Book parts' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Parts issued.' })
+  ).toBeVisible();
+  await panel.getByLabel('Technician').fill('Ana');
+  await panel.getByLabel('Hours worked').fill('2');
+  await panel.getByLabel('Hourly rate').fill('40');
+  await panel.getByRole('button', { name: 'Log labor' }).click();
+  await expect(panel).toContainText('Total 110: parts 30, labor 80 for 2 h.');
+  await expect(page.getByRole('note')).toContainText(
+    '1 at or below the reorder point: BRG-6204.'
+  );
   const productionAudit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

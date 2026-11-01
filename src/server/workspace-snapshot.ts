@@ -1,0 +1,49 @@
+import type { DatabaseSync } from 'node:sqlite';
+import * as contract from './contracts';
+import * as operations from './operations';
+import { listReports } from './reports';
+
+/**
+ * Everything the server workspace page shows, in one request. Each list keeps the limits
+ * of its own endpoint (newest 100, audit 20), so one page load or refresh costs a single
+ * request against the account budget instead of one per list.
+ */
+export function workspaceSnapshot(
+  db: DatabaseSync,
+  userId: string,
+  now = Date.now()
+) {
+  const page = { limit: 100 };
+  return {
+    summary: operations.dashboardSummary(db, userId, now),
+    assets: operations.listAssets(db, userId, 100, 0),
+    workOrders: operations.listOrders(
+      db,
+      userId,
+      contract.orderFiltersSchema.parse(page)
+    ),
+    reports: listReports(db, userId, contract.reportFiltersSchema.parse(page)),
+    audit: operations.listAudit(db, userId, 20, 0),
+    alertRules: operations.listAlertRules(
+      db,
+      userId,
+      contract.alertRuleFiltersSchema.parse(page)
+    ),
+    alerts: operations.listAlerts(
+      db,
+      userId,
+      contract.alertFiltersSchema.parse({ ...page, status: 'active' })
+    ),
+    maintenanceSchedules: operations.listSchedules(
+      db,
+      userId,
+      contract.scheduleFiltersSchema.parse(page)
+    ),
+    parts: operations.listParts(
+      db,
+      userId,
+      contract.partFiltersSchema.parse(page)
+    ),
+  };
+}
+export type WorkspaceSnapshot = ReturnType<typeof workspaceSnapshot>;

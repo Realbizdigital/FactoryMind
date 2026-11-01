@@ -11731,6 +11731,153 @@
         ],
         "x-required-scope": "work-orders:read"
       }
+    },
+    "/api/v1/account/workspace": {
+      "get": {
+        "operationId": "get_account_workspace",
+        "summary": "Everything the server workspace page shows, in one request",
+        "tags": ["Accounts"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkspaceSnapshot"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Session only. Lists use their endpoint defaults (newest 100; audit 20; alerts active only) and the call counts once against the account request budget."
+      }
     }
   },
   "components": {
@@ -15502,6 +15649,50 @@
           "totals",
           "byAsset",
           "byType"
+        ],
+        "additionalProperties": false
+      },
+      "WorkspaceSnapshot": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "assets": {
+            "$ref": "#/components/schemas/AssetPage"
+          },
+          "workOrders": {
+            "$ref": "#/components/schemas/OrderPage"
+          },
+          "reports": {
+            "$ref": "#/components/schemas/ReportPage"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/AuditPage"
+          },
+          "alertRules": {
+            "$ref": "#/components/schemas/AlertRulePage"
+          },
+          "alerts": {
+            "$ref": "#/components/schemas/AlertPage"
+          },
+          "maintenanceSchedules": {
+            "$ref": "#/components/schemas/MaintenanceSchedulePage"
+          },
+          "parts": {
+            "$ref": "#/components/schemas/PartPage"
+          }
+        },
+        "required": [
+          "summary",
+          "assets",
+          "workOrders",
+          "reports",
+          "audit",
+          "alertRules",
+          "alerts",
+          "maintenanceSchedules",
+          "parts"
         ],
         "additionalProperties": false
       }
