@@ -583,6 +583,7 @@ const publishers: Record<
   'alert.acknowledged': { event: 'alert.acknowledged', data: alertData },
   'alert.resolved': { event: 'alert.resolved', data: alertData },
   'work_order.created': { event: 'work_order.created', data: orderData },
+  'work_order.assigned': { event: 'work_order.assigned', data: orderData },
   'work_order.completed': { event: 'work_order.completed', data: orderData },
   'part.reorder_needed': {
     event: 'part.reorder_needed',

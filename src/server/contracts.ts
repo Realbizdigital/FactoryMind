@@ -240,6 +240,8 @@ export const weibullFiltersSchema = z
       path: ['correctiveCost'],
     }
   );
+/** A trade such as Mechanical or Electrical, named freely and matched ignoring case. */
+export const craftNameSchema = z.string().trim().min(1).max(60);
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -258,6 +260,18 @@ export const orderSchema = z
       .finite()
       .min(0)
       .max(527040)
+      .nullable()
+      .optional(),
+    /** The technician responsible for the work. */
+    assigneeId: idSchema.nullable().optional(),
+    /** The craft the work needs, by name from the workspace catalogue. */
+    craft: craftNameSchema.nullable().optional(),
+    /** Planned labour, in hours. */
+    estimatedHours: z
+      .number()
+      .finite()
+      .positive()
+      .max(10000)
       .nullable()
       .optional(),
   })
@@ -292,6 +306,8 @@ export const orderFiltersSchema = paginationSchema
       .optional(),
     /** With assetId, also list orders for every asset below it. */
     includeDescendants: z.enum(['true', 'false']).optional(),
+    assigneeId: idSchema.optional(),
+    craft: craftNameSchema.optional(),
   })
   .strict()
   .refine((data) => !data.includeDescendants || data.assetId, {
@@ -337,8 +353,6 @@ export const workRequestDeclineSchema = z
     version: z.number().int().positive(),
   })
   .strict();
-/** A trade such as Mechanical or Electrical, named freely and matched ignoring case. */
-export const craftNameSchema = z.string().trim().min(1).max(60);
 export const craftCreateSchema = z.object({ name: craftNameSchema }).strict();
 export const craftPatchSchema = z
   .object({

@@ -59,7 +59,7 @@ All paths below have the `/api/v1` prefix.
 | GET/POST         | /assets/{id}/telemetry                                   | Owner                   | Pagination/date-time filters / samples batch                |
 | GET              | /assets/{id}/telemetry/summary                           | Owner                   | metric, bucket, since, until                                |
 | GET              | /assets/{id}/telemetry/anomalies                         | Owner                   | metric, since, until, cutoff, projectTo                     |
-| GET/POST         | /work-orders                                             | Session                 | Pagination/status filter / work-order fields                |
+| GET/POST         | /work-orders                                             | Session                 | Pagination, status, assigneeId, craft / work-order fields   |
 | GET/PATCH        | /work-orders/{id}                                        | Owner                   | UUID / version and changed fields/status                    |
 | GET/POST         | /work-requests                                           | Session                 | status, assetId, urgency, sort / asset, title, urgency      |
 | GET              | /work-requests/{id}                                      | Owner                   | UUID                                                        |
@@ -263,6 +263,17 @@ A `memberId` that is not the owner or a current member returns 404, like any rec
 GET `/technicians` and GET `/technicians/{id}` (work-orders:read) list and read technicians by name; filter by `active` and by `craft` name. PATCH `/technicians/{id}` changes `crafts` (replacing the set; retired crafts already held may stay), `weeklyHours`, `active` and, for contractors only, `name` (400 MEMBER_NAME for a member), with `version`. Technicians are never deleted. When a member leaves the workspace or is removed, their technician record is made inactive in the same transaction (audited as `technician.updated` with `memberLeft: true`), and reactivating it before they rejoin returns 409 NOT_A_MEMBER.
 
 Creating and changing crafts and technicians needs `assets:write`, held by planners, admins and the owner, since they are workspace configuration like the failure-code catalogue. Changes are audited as `craft.created`, `craft.updated`, `technician.created` (with `kind` and `memberId`; a contractor's name is not logged) and `technician.updated`.
+
+## Assigning work
+
+Work orders carry `assigneeId` (a technician), `craft` (the craft the work needs, by name) and `estimatedHours` (planned labour, above 0 and up to 10,000). POST `/work-orders` and PATCH `/work-orders/{id}` (work-orders:write) set them; on PATCH, omitting a field keeps it and `null` clears it. Responses add `assigneeName`, the technician's current name, and give `craft` under its current name.
+
+- A new assignee must be a technician of the workspace (404 otherwise) and active (409 TECHNICIAN_INACTIVE). An inactive technician already on an order stays there until someone moves the work.
+- When the order names a craft, whoever is assigned must hold it: setting either the assignee or the craft so that they do not match returns 409 CRAFT_MISMATCH. The craft is the skill the work needs, so capacity per craft and per person stays consistent.
+- The craft must be active (400 UNKNOWN_CRAFT) unless the order already names it.
+- The assignee can change only while the order is open or in progress, judged on the status the request leaves: 409 ORDER_CLOSED asks you to reopen completed or cancelled work first, so the record of who did finished work stays put. Craft and estimate can still be corrected.
+
+Assigning is audited as `work_order.assigned` (with `assigneeId` and `previousAssigneeId`) and announced to `work_order.assigned` webhooks with the order; clearing the assignee is audited as `work_order.unassigned`. An order created with an assignee records `work_order.created` and then `work_order.assigned`. GET `/work-orders` filters by `assigneeId` and by `craft` name. Each technician reports `openOrders`, the open and in-progress orders assigned to them, and `openEstimatedHours`, the hours estimated for those orders.
 
 ## Capacity planning
 
@@ -506,7 +517,7 @@ GET `/assets?parentId={id}` lists direct children. GET `/assets/{id}/hierarchy` 
 
 Webhooks post JSON to an HTTPS endpoint when subscribed events happen. They are managed with a browser session only (API tokens receive 403 SESSION_REQUIRED) because they send account data off-site. Creating a webhook, changing its `url` and replacing its secret require the current password; the `whsec_` signing secret is returned only by create and `rotate-secret`. An account can have 10 webhooks.
 
-Events: `alert.opened`, `alert.reopened` (a new breach after recovery, or an operator returning an acknowledged alert to open), `alert.acknowledged`, `alert.resolved`, `work_order.created`, `work_order.completed`, `part.reorder_needed` (a part started needing an order: an issue or count, or a cancelled order, brought its stock plus what is on order to or below the reorder point; receipts never announce it, and staying in need does not repeat it) `purchase_order.received` (a receipt was posted, partial or final) and `work_request.created` (someone reported a problem for triage; accepting it later sends `work_order.created`). Each request body is `{ "id", "event", "createdAt", "data" }` where `data` holds the `alert`, `workOrder`, `part`, `purchaseOrder` (with its lines) or `workRequest` in its API shape at the moment of the event. Deliveries are queued in the same database transaction as the change, so a rejected change sends nothing.
+Events: `alert.opened`, `alert.reopened` (a new breach after recovery, or an operator returning an acknowledged alert to open), `alert.acknowledged`, `alert.resolved`, `work_order.created`, `work_order.assigned` (an order was given to a technician, when it was created or later; each reassignment sends it again, unassigning does not), `work_order.completed`, `part.reorder_needed` (a part started needing an order: an issue or count, or a cancelled order, brought its stock plus what is on order to or below the reorder point; receipts never announce it, and staying in need does not repeat it) `purchase_order.received` (a receipt was posted, partial or final) and `work_request.created` (someone reported a problem for triage; accepting it later sends `work_order.created`). Each request body is `{ "id", "event", "createdAt", "data" }` where `data` holds the `alert`, `workOrder`, `part`, `purchaseOrder` (with its lines) or `workRequest` in its API shape at the moment of the event. Deliveries are queued in the same database transaction as the change, so a rejected change sends nothing.
 
 Headers: `X-FactoryMind-Event`, `X-FactoryMind-Delivery` (the delivery ID, also `id` in the body; use it to deduplicate) and `X-FactoryMind-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` keyed with the signing secret. Verify the raw bytes before parsing and reject old timestamps:
 

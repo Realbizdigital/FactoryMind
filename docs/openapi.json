@@ -3491,6 +3491,27 @@
             },
             "required": false,
             "description": "With assetId, also include orders for every asset below it. 400 without assetId."
+          },
+          {
+            "in": "query",
+            "name": "assigneeId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Orders assigned to this technician."
+          },
+          {
+            "in": "query",
+            "name": "craft",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "required": false,
+            "description": "Orders needing this craft, by name."
           }
         ],
         "responses": {
@@ -3804,7 +3825,8 @@
           }
         ],
         "x-required-scope": "work-orders:write",
-        "x-workspace-roles": ["admin", "planner", "technician"]
+        "x-workspace-roles": ["admin", "planner", "technician"],
+        "description": "With assigneeId the order is audited as work_order.assigned and announced to work_order.assigned webhooks. 404 for a technician outside the workspace; 409 TECHNICIAN_INACTIVE for an inactive one and CRAFT_MISMATCH when the assignee does not hold the craft; 400 UNKNOWN_CRAFT for a craft that is not active."
       }
     },
     "/api/v1/work-orders/{id}": {
@@ -4143,7 +4165,8 @@
           }
         ],
         "x-required-scope": "work-orders:write",
-        "x-workspace-roles": ["admin", "planner", "technician"]
+        "x-workspace-roles": ["admin", "planner", "technician"],
+        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH)."
       }
     },
     "/api/v1/planning/calculate": {
@@ -23270,6 +23293,23 @@
             "minimum": 0,
             "maximum": 527040,
             "description": "Production time lost to the failure, in minutes."
+          },
+          "assigneeId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "An active technician of the workspace (GET /technicians), holding the craft when one is set; null unassigns."
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft the work needs, by name from GET /crafts, matched ignoring case; must be active unless already on the order."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "description": "Planned labour in hours."
           }
         },
         "required": ["title"],
@@ -23347,6 +23387,23 @@
             "minimum": 0,
             "maximum": 527040,
             "description": "Production time lost to the failure, in minutes."
+          },
+          "assigneeId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "An active technician of the workspace (GET /technicians), holding the craft when one is set; null unassigns."
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft the work needs, by name from GET /crafts, matched ignoring case; must be active unless already on the order."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "description": "Planned labour in hours."
           }
         },
         "required": ["version"],
@@ -23471,6 +23528,26 @@
             "type": ["string", "null"],
             "format": "uuid",
             "description": "The work request this order was accepted from."
+          },
+          "assigneeId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The technician responsible for the work."
+          },
+          "assigneeName": {
+            "type": ["string", "null"],
+            "description": "The assignee's name: a member's account name or a contractor's name."
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft the work needs, by its current name."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000
           }
         },
         "required": [
@@ -23492,7 +23569,11 @@
           "failure",
           "meterPlanId",
           "meterDue",
-          "workRequestId"
+          "workRequestId",
+          "assigneeId",
+          "assigneeName",
+          "craft",
+          "estimatedHours"
         ],
         "additionalProperties": false
       },
@@ -26956,7 +27037,7 @@
           "events": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 10,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -26966,6 +27047,7 @@
                 "alert.acknowledged",
                 "alert.resolved",
                 "work_order.created",
+                "work_order.assigned",
                 "work_order.completed",
                 "part.reorder_needed",
                 "purchase_order.received",
@@ -27005,7 +27087,7 @@
           "events": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 10,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -27015,6 +27097,7 @@
                 "alert.acknowledged",
                 "alert.resolved",
                 "work_order.created",
+                "work_order.assigned",
                 "work_order.completed",
                 "part.reorder_needed",
                 "purchase_order.received",
@@ -27105,6 +27188,7 @@
                 "alert.acknowledged",
                 "alert.resolved",
                 "work_order.created",
+                "work_order.assigned",
                 "work_order.completed",
                 "part.reorder_needed",
                 "purchase_order.received",
@@ -29536,6 +29620,16 @@
             "type": "boolean",
             "description": "Inactive technicians cannot be given new work."
           },
+          "openOrders": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Open and in-progress work orders assigned to the technician."
+          },
+          "openEstimatedHours": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The estimated hours of those orders, where given."
+          },
           "version": {
             "type": "integer",
             "minimum": 1,
@@ -29558,6 +29652,8 @@
           "crafts",
           "weeklyHours",
           "active",
+          "openOrders",
+          "openEstimatedHours",
           "version",
           "createdAt",
           "updatedAt"

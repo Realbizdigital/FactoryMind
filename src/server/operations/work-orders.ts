@@ -11,6 +11,7 @@ import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset, SUBTREE_IDS } from './assets';
 import { assertFailureCodes } from './failures';
+import { activeTechnician, assertHoldsCraft, craftId } from './technicians';
 export type WorkOrder = {
   id: string;
   assetId: string | null;
@@ -28,6 +29,13 @@ export type WorkOrder = {
   meterDue: number | null;
   /** The work request this order was accepted from. */
   workRequestId: string | null;
+  /** The technician responsible for the work, with their name. */
+  assigneeId: string | null;
+  assigneeName: string | null;
+  /** The craft the work needs, by name. */
+  craft: string | null;
+  /** Planned labour, in hours. */
+  estimatedHours: number | null;
   checklist: { total: number; done: number; requiredOpen: number };
   /** Failure report for corrective work: catalogue codes and production time lost. */
   failure: {
@@ -40,9 +48,9 @@ export type WorkOrder = {
   createdAt: string;
   updatedAt: string;
 };
-/** Work-order columns plus checklist progress, for queries over `work_orders w`. */
+/** Work-order columns, checklist progress and assignment names, for queries over `work_orders w`. */
 const ORDER_COLUMNS =
-  'w.*, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id) AS checklist_total, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.done_at IS NOT NULL) AS checklist_done, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.required = 1 AND c.done_at IS NULL) AS checklist_required_open';
+  'w.*, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id) AS checklist_total, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.done_at IS NOT NULL) AS checklist_done, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.required = 1 AND c.done_at IS NULL) AS checklist_required_open, (SELECT coalesce(t.name, u.name) FROM technicians t LEFT JOIN users u ON u.id = t.member_id WHERE t.id = w.assignee_id AND t.user_id = w.user_id) AS assignee_name, (SELECT c.name FROM crafts c WHERE c.id = w.craft_id AND c.user_id = w.user_id) AS craft_name';
 function order(row: Record<string, unknown>): WorkOrder {
   return {
     id: String(row.id),
@@ -63,6 +71,11 @@ function order(row: Record<string, unknown>): WorkOrder {
     meterDue: row.meter_due == null ? null : Number(row.meter_due),
     workRequestId:
       row.work_request_id == null ? null : String(row.work_request_id),
+    assigneeId: row.assignee_id == null ? null : String(row.assignee_id),
+    assigneeName: row.assignee_name == null ? null : String(row.assignee_name),
+    craft: row.craft_name == null ? null : String(row.craft_name),
+    estimatedHours:
+      row.estimated_hours == null ? null : Number(row.estimated_hours),
     checklist: {
       total: Number(row.checklist_total ?? 0),
       done: Number(row.checklist_done ?? 0),
@@ -108,11 +121,18 @@ export function listOrders(
     ['priority', filters.priority],
     ['asset_id', subtree ? undefined : filters.assetId],
     ['maintenance_type', filters.maintenanceType],
+    ['assignee_id', filters.assigneeId],
   ] as const) {
     if (value) {
       where.push(column + ' = ?');
       args.push(value);
     }
+  }
+  if (filters.craft) {
+    where.push(
+      'craft_id IN (SELECT id FROM crafts WHERE user_id = ? AND name = ?)'
+    );
+    args.push(userId, filters.craft);
   }
   if (filters.dueBefore) {
     where.push('due_at < ?');
@@ -167,13 +187,16 @@ export function insertOrder(
     remedyCode?: string | null;
     downtimeMinutes?: number | null;
     workRequestId?: string | null;
+    assigneeId?: string | null;
+    craftId?: string | null;
+    estimatedHours?: number | null;
   },
   now: number
 ) {
   const id = randomUUID();
   const stamp = new Date(now).toISOString();
   db.prepare(
-    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, work_request_id, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
+    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, work_request_id, assignee_id, craft_id, estimated_hours, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
   ).run(
     id,
     userId,
@@ -189,11 +212,68 @@ export function insertOrder(
     input.remedyCode ?? null,
     input.downtimeMinutes ?? null,
     input.workRequestId ?? null,
+    input.assigneeId ?? null,
+    input.craftId ?? null,
+    input.estimatedHours ?? null,
     stamp,
     stamp
   );
   return id;
 }
+
+/**
+ * Check the assignment a write leaves on an order. A new assignee must be an active
+ * technician of the workspace, and only while the work is still to be done; whoever is
+ * assigned must hold the order's craft when either of them changes.
+ */
+function assertAssignment(
+  db: DatabaseSync,
+  userId: string,
+  next: { assigneeId: string | null; craftId: string | null; status: string },
+  previous: { assigneeId: string | null; craftId: string | null }
+) {
+  const reassigned = next.assigneeId !== previous.assigneeId;
+  if (
+    reassigned &&
+    (next.status === 'completed' || next.status === 'cancelled')
+  )
+    throw new ApiError(
+      409,
+      'ORDER_CLOSED',
+      'Reopen the work order before changing who it is assigned to.'
+    );
+  if (next.assigneeId === null) return;
+  if (reassigned) activeTechnician(db, userId, next.assigneeId);
+  if (
+    next.craftId !== null &&
+    (reassigned || next.craftId !== previous.craftId)
+  )
+    assertHoldsCraft(db, userId, next.assigneeId, next.craftId);
+}
+
+/** Record who the work moved to, after the change it belongs to. */
+function auditAssignment(
+  db: DatabaseSync,
+  userId: string,
+  id: string,
+  assigneeId: string | null,
+  previousAssigneeId: string | null,
+  now: number
+) {
+  if (assigneeId === previousAssigneeId) return;
+  if (assigneeId === null)
+    audit(db, userId, 'work_order.unassigned', id, { previousAssigneeId }, now);
+  else
+    audit(
+      db,
+      userId,
+      'work_order.assigned',
+      id,
+      { assigneeId, previousAssigneeId },
+      now
+    );
+}
+
 /** Validate, insert and audit a new work order inside the caller's transaction. */
 export function openOrder(
   db: DatabaseSync,
@@ -207,14 +287,25 @@ export function openOrder(
     cause: input.causeCode,
     remedy: input.remedyCode,
   });
+  const assignment = {
+    assigneeId: input.assigneeId ?? null,
+    craftId: input.craft ? craftId(db, userId, input.craft) : null,
+  };
+  assertAssignment(
+    db,
+    userId,
+    { ...assignment, status: 'open' },
+    { assigneeId: null, craftId: null }
+  );
   if (countOrders(db, userId) >= WORK_ORDER_LIMIT)
     throw new ApiError(
       409,
       'STORAGE_LIMIT',
       'The work order account limit was reached.'
     );
-  const id = insertOrder(db, userId, input, now);
+  const id = insertOrder(db, userId, { ...input, ...assignment }, now);
   audit(db, userId, 'work_order.created', id, {}, now);
+  auditAssignment(db, userId, id, assignment.assigneeId, null, now);
   return id;
 }
 export function createOrder(
@@ -270,6 +361,31 @@ export function patchOrder(
         'INVALID_TRANSITION',
         'This work order status transition is not allowed.'
       );
+    const status = input.status ?? old.status;
+    const stored = db
+      .prepare('SELECT craft_id FROM work_orders WHERE id = ? AND user_id = ?')
+      .get(id, userId)!;
+    const oldCraftId =
+      stored.craft_id === null ? null : String(stored.craft_id);
+    const assigneeId = keep(input.assigneeId, old.assigneeId);
+    // A retired craft may stay on the order that already names it.
+    const nextCraftId =
+      input.craft === undefined
+        ? oldCraftId
+        : input.craft === null
+          ? null
+          : craftId(
+              db,
+              userId,
+              input.craft,
+              new Set(oldCraftId ? [oldCraftId] : [])
+            );
+    assertAssignment(
+      db,
+      userId,
+      { assigneeId, craftId: nextCraftId, status },
+      { assigneeId: old.assigneeId, craftId: oldCraftId }
+    );
     if (
       input.status === 'completed' &&
       old.status !== 'completed' &&
@@ -286,7 +402,6 @@ export function patchOrder(
         : input.dueAt
           ? new Date(input.dueAt).toISOString()
           : null;
-    const status = input.status ?? old.status;
     const stamp = new Date(now).toISOString();
     // Lifecycle times: starting records startedAt, completing records completedAt,
     // reopening clears both so repair-time metrics only count finished work.
@@ -304,7 +419,7 @@ export function patchOrder(
           ? null
           : old.completedAt;
     db.prepare(
-      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, assignee_id = ?, craft_id = ?, estimated_hours = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.assetId === undefined ? old.assetId : input.assetId,
       input.title ?? old.title,
@@ -321,6 +436,9 @@ export function patchOrder(
       keep(input.causeCode, old.failure.causeCode),
       keep(input.remedyCode, old.failure.remedyCode),
       keep(input.downtimeMinutes, old.failure.downtimeMinutes),
+      assigneeId,
+      nextCraftId,
+      keep(input.estimatedHours, old.estimatedHours),
       stamp,
       id,
       userId
@@ -333,6 +451,7 @@ export function patchOrder(
       { version: old.version + 1, status: input.status ?? old.status },
       now
     );
+    auditAssignment(db, userId, id, assigneeId, old.assigneeId, now);
     if (input.status === 'completed' && old.status !== 'completed')
       audit(db, userId, 'work_order.completed', id, {}, now);
     return getOrder(db, userId, id);

@@ -42,6 +42,10 @@ export type Technician = {
   crafts: string[];
   weeklyHours: number;
   active: boolean;
+  /** Open and in-progress work orders assigned to the technician. */
+  openOrders: number;
+  /** The estimated hours of those orders, where given. */
+  openEstimatedHours: number;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -64,8 +68,13 @@ function craft(row: Record<string, unknown>): Craft {
   };
 }
 
-const SELECT_TECHNICIAN =
-  'SELECT t.*, coalesce(t.name, u.name) AS display_name, (SELECT json_group_array(c.name) FROM technician_crafts tc JOIN crafts c ON c.id = tc.craft_id AND c.user_id = tc.user_id WHERE tc.technician_id = t.id AND tc.user_id = t.user_id) AS crafts_json FROM technicians t LEFT JOIN users u ON u.id = t.member_id';
+const OPEN_ASSIGNED =
+  "FROM work_orders w WHERE w.user_id = t.user_id AND w.assignee_id = t.id AND w.status IN ('open','in_progress')";
+const SELECT_TECHNICIAN = `SELECT t.*, coalesce(t.name, u.name) AS display_name,
+  (SELECT json_group_array(c.name) FROM technician_crafts tc JOIN crafts c ON c.id = tc.craft_id AND c.user_id = tc.user_id WHERE tc.technician_id = t.id AND tc.user_id = t.user_id) AS crafts_json,
+  (SELECT count(*) ${OPEN_ASSIGNED}) AS open_orders,
+  (SELECT coalesce(sum(w.estimated_hours), 0) ${OPEN_ASSIGNED}) AS open_hours
+  FROM technicians t LEFT JOIN users u ON u.id = t.member_id`;
 function technician(row: Record<string, unknown>): Technician {
   return {
     id: String(row.id),
@@ -75,6 +84,8 @@ function technician(row: Record<string, unknown>): Technician {
     crafts: (JSON.parse(String(row.crafts_json)) as string[]).sort(byName),
     weeklyHours: Number(row.weekly_hours),
     active: Number(row.active) === 1,
+    openOrders: Number(row.open_orders),
+    openEstimatedHours: Number(row.open_hours),
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -248,6 +259,45 @@ export function allTechnicians(db: DatabaseSync, userId: string) {
     )
     .all(userId)
     .map(technician);
+}
+
+/** A technician who can be given new work: one of the workspace's, and active. */
+export function activeTechnician(db: DatabaseSync, userId: string, id: string) {
+  const found = getTechnician(db, userId, id);
+  if (!found.active)
+    throw new ApiError(
+      409,
+      'TECHNICIAN_INACTIVE',
+      `${found.name} is inactive. Assign an active technician.`
+    );
+  return found;
+}
+
+/** Work that names a craft goes to someone who holds it. */
+export function assertHoldsCraft(
+  db: DatabaseSync,
+  userId: string,
+  technicianId: string,
+  craft: string
+) {
+  if (
+    db
+      .prepare(
+        'SELECT 1 FROM technician_crafts WHERE user_id = ? AND technician_id = ? AND craft_id = ?'
+      )
+      .get(userId, technicianId, craft)
+  )
+    return;
+  const names = db
+    .prepare(
+      'SELECT coalesce(t.name, u.name) AS technician, c.name AS craft FROM technicians t LEFT JOIN users u ON u.id = t.member_id JOIN crafts c ON c.user_id = t.user_id AND c.id = ? WHERE t.id = ? AND t.user_id = ?'
+    )
+    .get(craft, technicianId, userId)!;
+  throw new ApiError(
+    409,
+    'CRAFT_MISMATCH',
+    `${String(names.technician)} does not hold the ${String(names.craft)} craft.`
+  );
 }
 
 /** The workspace owner, or someone who is a member of the workspace now. */
