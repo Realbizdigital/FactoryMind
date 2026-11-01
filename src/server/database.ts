@@ -90,6 +90,14 @@ CREATE INDEX labor_entries_performed ON labor_entries(user_id, performed_at);
 CREATE INDEX part_transactions_created ON part_transactions(user_id, created_at);
 `,
   },
+  {
+    version: 9,
+    sql: `
+CREATE TABLE work_order_checklist (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), work_order_id TEXT NOT NULL REFERENCES work_orders(id), position INTEGER NOT NULL, description TEXT NOT NULL, required INTEGER NOT NULL CHECK(required IN (0,1)), done_at TEXT, note TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(work_order_id, position)) STRICT;
+CREATE INDEX work_order_checklist_order ON work_order_checklist(user_id, work_order_id, position);
+ALTER TABLE maintenance_schedules ADD COLUMN checklist_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(checklist_json));
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

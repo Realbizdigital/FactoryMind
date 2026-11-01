@@ -2,6 +2,7 @@ import { compileRoutes, matchRoute } from '../routing';
 import { accountRoutes } from './account';
 import { alertRoutes } from './alerts';
 import { authRoutes } from './auth';
+import { checklistRoutes } from './checklists';
 import { costRoutes } from './costs';
 import { inventoryRoutes } from './inventory';
 import { operationRoutes } from './operations';
@@ -20,6 +21,7 @@ export const apiRoutes = compileRoutes([
   ...productionRoutes,
   ...inventoryRoutes,
   ...costRoutes,
+  ...checklistRoutes,
 ]);
 
 /** Normalize a v1 path to its route template, without leaking identifiers or unknown segments. */

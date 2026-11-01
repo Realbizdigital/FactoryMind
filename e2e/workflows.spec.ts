@@ -200,6 +200,15 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await expect(page.getByRole('note')).toContainText(
     '1 at or below the reorder point: BRG-6204.'
   );
+  await page.getByText('Checklist for Inspect browser motor').click();
+  const checklist = page.locator('details').filter({
+    hasText: 'Checklist for Inspect browser motor',
+  });
+  await checklist.getByLabel('New checklist step').fill('Lock out motor');
+  await checklist.getByRole('button', { name: 'Add step' }).click();
+  await expect(checklist).toContainText('(0 of 1 done, 1 required open)');
+  await checklist.getByLabel('Lock out motor').check();
+  await expect(checklist).toContainText('(1 of 1 done)');
   const productionAudit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

@@ -7,10 +7,24 @@ import type {
 } from '@/server/operations';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
+/** One step per line; a leading "?" marks an optional step. */
+export function parseChecklist(text: string) {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) =>
+      line.startsWith('?')
+        ? { description: line.slice(1).trim(), required: false }
+        : { description: line, required: true }
+    )
+    .filter((step) => step.description);
+}
 export function describeRun(result: ScheduleRun) {
   const parts = [
     `${result.generated.length} work order${result.generated.length === 1 ? '' : 's'} generated.`,
@@ -72,6 +86,9 @@ export function SchedulesSection({
                   firstDueAt: new Date(
                     String(data.get('firstDueAt'))
                   ).toISOString(),
+                  checklist: parseChecklist(
+                    String(data.get('checklist') || '')
+                  ),
                 }),
               });
               form.reset();
@@ -150,6 +167,17 @@ export function SchedulesSection({
               ))}
             </select>
           </div>
+          <div className="sm:col-span-2">
+            <Label htmlFor="schedule-checklist">
+              Checklist steps (one per line; start with ? if optional)
+            </Label>
+            <Textarea
+              id="schedule-checklist"
+              name="checklist"
+              maxLength={10000}
+              placeholder={'Check guards\n? Photograph gauges'}
+            />
+          </div>
           <Button className="self-end" disabled={busy}>
             Create schedule
           </Button>
@@ -188,6 +216,9 @@ export function SchedulesSection({
                   ? `, opened ${value.leadDays} day${value.leadDays === 1 ? '' : 's'} early`
                   : ''}
                 .
+                {value.checklist?.length
+                  ? ` ${value.checklist.length} checklist step${value.checklist.length === 1 ? '' : 's'}.`
+                  : ''}
               </span>
               <Button
                 size="sm"
