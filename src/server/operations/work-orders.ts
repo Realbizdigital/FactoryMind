@@ -237,10 +237,13 @@ export function patchOrder(
         'This work order changed. Reload before editing.'
       );
     if (input.assetId) getAsset(db, userId, input.assetId);
+    // Only new codes must be active: a code retired later stays on the orders that use it.
+    const fresh = (next: string | null | undefined, stored: string | null) =>
+      next === stored ? undefined : next;
     assertFailureCodes(db, userId, {
-      problem: input.problemCode,
-      cause: input.causeCode,
-      remedy: input.remedyCode,
+      problem: fresh(input.problemCode, old.failure.problemCode),
+      cause: fresh(input.causeCode, old.failure.causeCode),
+      remedy: fresh(input.remedyCode, old.failure.remedyCode),
     });
     if (
       input.status &&

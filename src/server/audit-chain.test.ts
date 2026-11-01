@@ -128,12 +128,19 @@ describe('audit hash chain', () => {
       .get(fixture.alice.id);
     expect(anchor).toEqual({ seq: 3, hash: expect.any(String) });
     const chain = () => verifyAuditChain(fixture.db, fixture.alice.id);
+    // The prune itself is chained, naming the anchor it left behind.
     expect(chain()).toMatchObject({
       verified: true,
-      checked: 2,
+      checked: 3,
       anchor: { seq: 3 },
-      head: { seq: 5 },
+      head: { seq: 6 },
     });
+    expect(JSON.parse(String(row(6).metadata_json))).toMatchObject({
+      throughSeq: 3,
+      anchorHash: anchor!.hash,
+      removed: 3,
+    });
+    expect(row(6).event).toBe('audit.pruned');
     // A later prune moves the anchor forward without breaking the chain.
     record();
     fixture.advance(91 * 86400000);
@@ -141,16 +148,65 @@ describe('audit hash chain', () => {
     pruneDatabase(fixture.db, fixture.now(), 90);
     expect(chain()).toMatchObject({
       verified: true,
-      checked: 1,
-      anchor: { seq: 6 },
-      head: { seq: 7 },
+      checked: 2,
+      anchor: { seq: 7 },
+      head: { seq: 9 },
     });
     // Deleting the oldest remaining event is not mistaken for pruning.
     record();
     fixture.db
-      .prepare('DELETE FROM audit_events WHERE user_id = ? AND seq = 7')
+      .prepare('DELETE FROM audit_events WHERE user_id = ? AND seq = 8')
       .run(fixture.alice.id);
-    expect(chain().problem).toEqual({ seq: 7, reason: 'missing' });
+    expect(chain().problem).toEqual({ seq: 8, reason: 'missing' });
+  });
+
+  it('refuses an anchor that no prune vouches for', async () => {
+    await events(4);
+    // Recent events deleted behind a hand-made anchor look like retention, unless the
+    // anchor has to match a chained prune record.
+    fixture.db
+      .prepare(
+        'INSERT INTO audit_anchors (user_id, seq, hash, updated_at) VALUES (?, 2, ?, ?)'
+      )
+      .run(fixture.alice.id, String(row(2).hash), new Date().toISOString());
+    fixture.db
+      .prepare('DELETE FROM audit_events WHERE user_id = ? AND seq <= 2')
+      .run(fixture.alice.id);
+    expect(await verify()).toMatchObject({
+      verified: false,
+      head: null,
+      problem: { seq: 2, reason: 'unattested_anchor' },
+    });
+    // The same after a real prune: moving its anchor further is still caught.
+    fixture.advance(100 * 86400000);
+    for (let index = 0; index < 2; index += 1)
+      audit(
+        fixture.db,
+        fixture.alice.id,
+        'asset.updated',
+        null,
+        {},
+        fixture.now()
+      );
+    pruneDatabase(fixture.db, fixture.now(), 90);
+    expect(verifyAuditChain(fixture.db, fixture.alice.id).verified).toBe(true);
+    const latest = verifyAuditChain(fixture.db, fixture.alice.id).head!;
+    fixture.db
+      .prepare('UPDATE audit_anchors SET seq = ?, hash = ? WHERE user_id = ?')
+      .run(latest.seq - 1, String(row(latest.seq - 1).hash), fixture.alice.id);
+    fixture.db
+      .prepare('DELETE FROM audit_events WHERE user_id = ? AND seq < ?')
+      .run(fixture.alice.id, latest.seq);
+    expect(verifyAuditChain(fixture.db, fixture.alice.id).problem).toEqual({
+      seq: latest.seq - 1,
+      reason: 'unattested_anchor',
+    });
+  });
+
+  it('limits verification requests per workspace', async () => {
+    await events(1);
+    for (let index = 0; index < 20; index += 1) await verify();
+    expect((await fixture.request('/audit/verify')).status).toBe(429);
   });
 
   it('reports events recorded before the chain existed', async () => {

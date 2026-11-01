@@ -8,7 +8,8 @@ import { analyzeTelemetry } from '../telemetry-anomalies';
 import { body, search, type Route, type RouteContext } from '../routing';
 import { ApiError } from '../errors';
 import { PERSONAL_AUDIT_EVENTS } from '../teams';
-import { verifyAuditChain } from '../audit';
+import { verifyAuditChainInBackground } from '../audit';
+import { consumeLimits } from '../rate-limit';
 
 /** Asset-bound tokens see only their own asset, so they cannot read its place in a tree. */
 function refuseBoundTree(context: RouteContext) {
@@ -306,8 +307,19 @@ export const operationRoutes: Route[] = [
     operations: {
       GET: {
         access: 'audit:read',
-        handle: ({ db, user, requestId }) =>
-          json(verifyAuditChain(db, user.id), requestId),
+        handle: async ({ db, user, requestId, now }) => {
+          // Verification reads the whole chain, so it has its own budget per workspace.
+          consumeLimits(
+            db,
+            user.id,
+            [{ scope: 'audit-verify', maximum: 20, windowMs: 3600000 }],
+            now
+          );
+          return json(
+            await verifyAuditChainInBackground(db, user.id),
+            requestId
+          );
+        },
       },
     },
   },
@@ -400,7 +412,8 @@ export const operationRoutes: Route[] = [
           json(operations.failureCatalog(db, user.id), requestId),
       },
       POST: {
-        access: 'work-orders:write',
+        // The catalogue is workspace configuration: planners and above, like assets.
+        access: 'assets:write',
         handle: async (context) =>
           json(
             operations.createFailureCode(
@@ -419,7 +432,7 @@ export const operationRoutes: Route[] = [
     pattern: 'failure-codes/:id',
     operations: {
       PATCH: {
-        access: 'work-orders:write',
+        access: 'assets:write',
         handle: async (context) =>
           json(
             operations.patchFailureCode(

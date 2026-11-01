@@ -17655,7 +17655,7 @@
           }
         ],
         "description": "409 CODE_EXISTS when the kind already has that code (including standard codes); at most 300 per workspace.",
-        "x-required-scope": "work-orders:write",
+        "x-required-scope": "assets:write",
         "requestBody": {
           "required": true,
           "content": {
@@ -17666,7 +17666,7 @@
             }
           }
         },
-        "x-workspace-roles": ["admin", "planner", "technician"]
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/failure-codes/{id}": {
@@ -17836,7 +17836,7 @@
           }
         ],
         "description": "Retired codes are refused on new reports but stay on past work orders and in reports.",
-        "x-required-scope": "work-orders:write",
+        "x-required-scope": "assets:write",
         "requestBody": {
           "required": true,
           "content": {
@@ -17847,7 +17847,7 @@
             }
           }
         },
-        "x-workspace-roles": ["admin", "planner", "technician"]
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/reliability/pareto": {
@@ -18916,7 +18916,8 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "x-workspace-roles": ["admin", "planner"]
+        "x-workspace-roles": ["admin", "planner"],
+        "description": "Allowed 20 times per workspace per hour."
       }
     }
   },
@@ -24097,9 +24098,8 @@
           },
           "interval": {
             "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000000.0,
-            "exclusiveMinimum": 0
+            "minimum": 0.001,
+            "maximum": 1000000000000.0
           },
           "lead": {
             "type": "number",
@@ -24164,9 +24164,8 @@
           },
           "interval": {
             "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000000.0,
-            "exclusiveMinimum": 0
+            "minimum": 0.001,
+            "maximum": 1000000000000.0
           },
           "lead": {
             "type": "number",
@@ -24385,7 +24384,12 @@
                   },
                   "reason": {
                     "type": "string",
-                    "enum": ["missing", "altered", "relinked"]
+                    "enum": [
+                      "missing",
+                      "altered",
+                      "relinked",
+                      "unattested_anchor"
+                    ]
                   }
                 },
                 "required": ["seq", "reason"],

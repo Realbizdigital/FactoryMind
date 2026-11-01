@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import { audit, PRUNE_EVENT } from './audit';
 import { databasePath } from './config';
 export const migrations = [
   {
@@ -155,11 +156,12 @@ ALTER TABLE work_orders ADD COLUMN downtime_minutes REAL CHECK(downtime_minutes 
   {
     version: 15,
     sql: `
-CREATE TABLE meter_plans (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), title TEXT NOT NULL, description TEXT NOT NULL, priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), maintenance_type TEXT NOT NULL CHECK(maintenance_type IN ('preventive','inspection')), metric TEXT NOT NULL, interval REAL NOT NULL CHECK(interval > 0), lead REAL NOT NULL CHECK(lead >= 0 AND lead < interval), next_due REAL NOT NULL, last_value REAL, last_reading_at TEXT, last_generated_at TEXT, active INTEGER NOT NULL CHECK(active IN (0,1)), checklist_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(checklist_json)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE TABLE meter_plans (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), title TEXT NOT NULL, description TEXT NOT NULL, priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), maintenance_type TEXT NOT NULL CHECK(maintenance_type IN ('preventive','inspection')), metric TEXT NOT NULL, interval REAL NOT NULL CHECK(interval > 0), lead REAL NOT NULL CHECK(lead >= 0 AND lead < interval), next_due REAL NOT NULL, last_value REAL, last_reading_at TEXT, last_generated_at TEXT, active INTEGER NOT NULL CHECK(active IN (0,1)), checklist_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(checklist_json)), cycle INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
 CREATE INDEX meter_plans_asset ON meter_plans(user_id, asset_id, active);
 ALTER TABLE work_orders ADD COLUMN meter_plan_id TEXT REFERENCES meter_plans(id);
 ALTER TABLE work_orders ADD COLUMN meter_due REAL;
-CREATE UNIQUE INDEX work_orders_meter_due ON work_orders(meter_plan_id, meter_due) WHERE meter_plan_id IS NOT NULL;
+ALTER TABLE work_orders ADD COLUMN meter_cycle INTEGER;
+CREATE UNIQUE INDEX work_orders_meter_due ON work_orders(meter_plan_id, meter_cycle, meter_due) WHERE meter_plan_id IS NOT NULL;
 `,
   },
   {
@@ -272,10 +274,26 @@ function pruneAuditChain(db: DatabaseSync, cutoff: string, now: number) {
       String(last.hash),
       new Date(now).toISOString()
     );
-    removed += Number(
+    const count = Number(
       db
         .prepare('DELETE FROM audit_events WHERE user_id = ? AND seq <= ?')
         .run(String(boundary.user_id), Number(boundary.seq)).changes
+    );
+    removed += count;
+    // The prune vouches for the anchor inside the chain, so an anchor moved by hand fails
+    // verification instead of passing as retention.
+    audit(
+      db,
+      String(boundary.user_id),
+      PRUNE_EVENT,
+      null,
+      {
+        throughSeq: Number(boundary.seq),
+        anchorHash: String(last.hash),
+        removed: count,
+        cutoff,
+      },
+      now
     );
   }
   return removed;

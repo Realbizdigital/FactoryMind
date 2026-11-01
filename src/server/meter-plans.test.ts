@@ -35,6 +35,12 @@ async function readings(assetId: string, ...values: Record<string, number>[]) {
     );
   }
 }
+const base = (assetId: string) => ({
+  assetId,
+  title: 'Service',
+  metric: 'strokes',
+  interval: 100,
+});
 const generated = async (planId: string) =>
   (await data(fixture.request('/work-orders?limit=100'))).items.filter(
     (order: { meterPlanId: string | null }) => order.meterPlanId === planId
@@ -145,6 +151,100 @@ describe('usage-based maintenance plans', () => {
         'meter_plan.counter_reset',
       ])
     );
+  });
+
+  it('skips any number of service points in constant time', async () => {
+    const counter = await data(
+      send('/assets', { name: 'Counter', equipmentType: 'Sensor' })
+    );
+    const created = await data(
+      send('/meter-plans', {
+        assetId: counter.id,
+        title: 'Calibrate',
+        metric: 'pulses',
+        interval: 1,
+        nextDue: 1,
+      })
+    );
+    const started = performance.now();
+    await readings(counter.id, { pulses: 1e12 });
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(await generated(created.id)).toHaveLength(1);
+    const after = await data(fixture.request('/meter-plans/' + created.id));
+    expect(after.nextDue).toBeGreaterThan(1e12);
+    expect(after.nextDue).toBeLessThanOrEqual(1e12 + 1);
+    expect(
+      (await send('/meter-plans', { ...base(counter.id), interval: 0.0005 }))
+        .status
+    ).toBe(400);
+  });
+
+  it('reads only real readings, so built-in property names cannot break ingestion', async () => {
+    const pump = await data(
+      send('/assets', { name: 'Pump', equipmentType: 'Pump' })
+    );
+    for (const metric of ['constructor', 'toString', '__proto__'])
+      await data(send('/meter-plans', { ...base(pump.id), metric }));
+    await data(
+      send('/alert-rules', {
+        assetId: pump.id,
+        name: 'Odd key',
+        metric: 'hasOwnProperty',
+        operator: 'gt',
+        threshold: 1,
+        severity: 'warning',
+      })
+    );
+    await readings(pump.id, { temperature: 60 }, { toString: 5 });
+    const plans = (
+      await data(fixture.request('/meter-plans?assetId=' + pump.id))
+    ).items;
+    expect(
+      plans.find((item: { metric: string }) => item.metric === 'toString')
+        .lastValue
+    ).toBe(5);
+    expect(
+      plans.find((item: { metric: string }) => item.metric === 'constructor')
+        .lastValue
+    ).toBeNull();
+  });
+
+  it('opens orders again after a counter reset or a rescheduled service point', async () => {
+    const press = await data(
+      send('/assets', { name: 'Press', equipmentType: 'Press' })
+    );
+    const created = await data(
+      send('/meter-plans', {
+        ...base(press.id),
+        interval: 500,
+        nextDue: 500,
+      })
+    );
+    // Orders at 500 and 1000, then the meter is replaced and counts the same points again.
+    await readings(
+      press.id,
+      { strokes: 500 },
+      { strokes: 1000 },
+      { strokes: 0 },
+      { strokes: 500 },
+      { strokes: 1000 }
+    );
+    expect(
+      (await generated(created.id))
+        .map((order: { meterDue: number }) => order.meterDue)
+        .sort((a: number, b: number) => a - b)
+    ).toEqual([500, 500, 1000, 1000]);
+    // A planner moving the next service back to a point that already had an order.
+    const current = await data(fixture.request('/meter-plans/' + created.id));
+    await data(
+      send(
+        '/meter-plans/' + created.id,
+        { nextDue: 1000, version: current.version },
+        'PATCH'
+      )
+    );
+    await readings(press.id, { strokes: 1001 });
+    expect(await generated(created.id)).toHaveLength(5);
   });
 
   it('validates, edits, pauses and isolates plans', async () => {

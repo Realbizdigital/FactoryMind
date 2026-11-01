@@ -8,6 +8,7 @@ import {
   type AlertOperator,
   type AlertRule,
 } from './alerts';
+import { readingOf } from './readings';
 import { countOrders, insertOrder, WORK_ORDER_LIMIT } from './work-orders';
 
 /** Whether a reading breaches a rule threshold. */
@@ -90,7 +91,7 @@ export function evaluateAlertRules(
   let updated = 0;
   for (const current of rules) {
     for (const sample of ordered) {
-      const value = sample.readings[current.metric];
+      const value = readingOf(sample.readings, current.metric);
       if (value === undefined) continue;
       const recordedAt = new Date(sample.recordedAt).toISOString();
       const activeRow = activeAlert.get(current.id, userId);

@@ -11,6 +11,7 @@ import { transaction } from '../database';
 import { ApiError, notFound } from '../errors';
 import { getAsset } from './assets';
 import { appendChecklist } from './checklists';
+import { readingOf } from './readings';
 import { countOrders, insertOrder, WORK_ORDER_LIMIT } from './work-orders';
 
 /**
@@ -218,7 +219,7 @@ export function patchMeterPlan(
       );
     const stamp = new Date(now).toISOString();
     db.prepare(
-      'UPDATE meter_plans SET title = ?, description = ?, priority = ?, maintenance_type = ?, interval = ?, lead = ?, next_due = ?, active = ?, checklist_json = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE meter_plans SET title = ?, description = ?, priority = ?, maintenance_type = ?, interval = ?, lead = ?, next_due = ?, cycle = cycle + ?, active = ?, checklist_json = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.title ?? old.title,
       input.description ?? old.description,
@@ -227,6 +228,8 @@ export function patchMeterPlan(
       interval,
       lead,
       input.nextDue ?? old.nextDue,
+      // A rescheduled service point starts a new cycle, so it can open an order again.
+      input.nextDue !== undefined && input.nextDue !== old.nextDue ? 1 : 0,
       (input.active ?? old.active) ? 1 : 0,
       JSON.stringify(input.checklist ?? old.checklist),
       stamp,
@@ -263,17 +266,19 @@ export function evaluateMeterPlans(
   samples: { recordedAt: string; readings: Record<string, number> }[],
   now: number
 ) {
-  const plans = db
+  const rows = db
     .prepare(
       'SELECT * FROM meter_plans WHERE user_id = ? AND asset_id = ? AND active = 1'
     )
-    .all(userId, assetId)
-    .map(plan);
+    .all(userId, assetId);
   let opened = 0;
-  for (const current of plans) {
+  for (const row of rows) {
+    const current = plan(row);
+    // Orders are unique per plan, cycle and service point; a counter reset starts a cycle.
+    let cycle = Number(row.cycle);
     let newest: { value: number; at: string } | null = null;
     for (const sample of samples) {
-      const value = sample.readings[current.metric];
+      const value = readingOf(sample.readings, current.metric);
       if (value === undefined) continue;
       const at = new Date(sample.recordedAt).toISOString();
       if (!newest || at > newest.at) newest = { value, at };
@@ -283,6 +288,7 @@ export function evaluateMeterPlans(
     let nextDue = current.nextDue;
     if (current.lastValue !== null && newest.value < current.lastValue) {
       nextDue = newest.value + Math.max(0, current.nextDue - current.lastValue);
+      cycle += 1;
       audit(
         db,
         userId,
@@ -298,9 +304,9 @@ export function evaluateMeterPlans(
       if (
         db
           .prepare(
-            'SELECT 1 FROM work_orders WHERE meter_plan_id = ? AND meter_due = ?'
+            'SELECT 1 FROM work_orders WHERE meter_plan_id = ? AND meter_cycle = ? AND meter_due = ?'
           )
-          .get(current.id, due)
+          .get(current.id, cycle, due)
       )
         return;
       if (countOrders(db, userId) >= WORK_ORDER_LIMIT) return;
@@ -319,8 +325,8 @@ export function evaluateMeterPlans(
         now
       );
       db.prepare(
-        'UPDATE work_orders SET meter_plan_id = ?, meter_due = ? WHERE id = ?'
-      ).run(current.id, due, orderId);
+        'UPDATE work_orders SET meter_plan_id = ?, meter_cycle = ?, meter_due = ? WHERE id = ?'
+      ).run(current.id, cycle, due, orderId);
       appendChecklist(db, userId, orderId, current.checklist, now);
       audit(
         db,
@@ -336,9 +342,16 @@ export function evaluateMeterPlans(
     if (newest.value >= nextDue - current.lead) {
       open(nextDue);
       nextDue += current.interval;
-      while (newest.value >= nextDue) {
-        nextDue += current.interval;
-        skipped += 1;
+      if (newest.value >= nextDue) {
+        // Arithmetic, not a loop: one reading may cross billions of service points.
+        skipped = Math.floor((newest.value - nextDue) / current.interval) + 1;
+        nextDue += skipped * current.interval;
+        // Correct floating-point rounding at the boundary (the interval is at least 0.001,
+        // so each step moves a counter of up to 1e12).
+        for (let step = 0; step < 3 && nextDue <= newest.value; step += 1) {
+          nextDue += current.interval;
+          skipped += 1;
+        }
       }
       // The lead is shorter than the interval, so at most one more point is in reach.
       if (newest.value >= nextDue - current.lead) {
@@ -347,8 +360,8 @@ export function evaluateMeterPlans(
       }
     }
     db.prepare(
-      'UPDATE meter_plans SET next_due = ?, last_value = ?, last_reading_at = ?, last_generated_at = coalesce(?, last_generated_at) WHERE id = ?'
-    ).run(nextDue, newest.value, newest.at, generatedAt, current.id);
+      'UPDATE meter_plans SET next_due = ?, cycle = ?, last_value = ?, last_reading_at = ?, last_generated_at = coalesce(?, last_generated_at) WHERE id = ?'
+    ).run(nextDue, cycle, newest.value, newest.at, generatedAt, current.id);
     if (skipped)
       audit(
         db,
