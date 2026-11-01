@@ -7,6 +7,8 @@ const LEFT = 52;
 const RIGHT = 10;
 const TOP = 14;
 const BOTTOM = 34;
+/** Width of the label at the start of the reporting period, in chart units. */
+const REPORTING_LABEL = 48;
 /** Energy per unit soars on days of little output; the scale stops at this many medians. */
 const SCALE_MEDIANS = 3;
 const short = (value: number) =>
@@ -48,6 +50,10 @@ function Frame({
   const sy = (y: number) =>
     TOP + ((high - y) / (high - low)) * (HEIGHT - TOP - BOTTOM);
   const reporting = days.findIndex((value) => value.period === 'reporting');
+  const divider = reporting > 0 ? sx(reporting - 0.5) : null;
+  // A short reporting period starts near the right edge: label it on the left of the rule.
+  const leftward =
+    divider !== null && divider > WIDTH - RIGHT - REPORTING_LABEL;
   return (
     <>
       <g
@@ -65,10 +71,10 @@ function Frame({
         {low < 0 && high > 0 && (
           <line x1={LEFT} x2={WIDTH - RIGHT} y1={sy(0)} y2={sy(0)} />
         )}
-        {reporting > 0 && (
+        {divider !== null && (
           <line
-            x1={sx(reporting - 0.5)}
-            x2={sx(reporting - 0.5)}
+            x1={divider}
+            x2={divider}
             y1={TOP}
             y2={HEIGHT - BOTTOM}
             strokeDasharray="3 3"
@@ -87,8 +93,12 @@ function Frame({
         <text x={WIDTH - RIGHT} y={HEIGHT - BOTTOM + 12} textAnchor="end">
           {day(days[days.length - 1].date)}
         </text>
-        {reporting > 0 && (
-          <text x={sx(reporting - 0.5) + 3} y={TOP - 4}>
+        {divider !== null && (
+          <text
+            x={leftward ? divider - 3 : divider + 3}
+            y={TOP - 4}
+            textAnchor={leftward ? 'end' : 'start'}
+          >
             Reporting
           </text>
         )}

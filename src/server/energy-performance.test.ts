@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { studentTQuantile } from '@/lib/regression';
 import { backendFixture } from '@/test/backend-fixtures';
 import { energyFiltersSchema } from './contracts';
-import { energyPerformance } from './operations';
+import { ENERGY_RATE, energyPerformance } from './operations';
 import { ApiError } from './errors';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
@@ -291,7 +291,7 @@ describe('energy performance', () => {
     );
     expect(report.interpretation).toContain(', so performance has changed.');
     expect(report.interpretation).toContain(
-      '0 days used more and 27 days less than the 95% prediction interval allows.'
+      '27 days used less than the 95% prediction interval allows.'
     );
 
     // By default the compressor's own runs count as output too.
@@ -680,6 +680,34 @@ describe('GET /energy/performance', () => {
     const allowed = await as(await mint(['telemetry:read', 'production:read']));
     expect(allowed.status).toBe(200);
     expect((await allowed.json()).data.data.assets[0].readings).toBe(2017);
+  });
+
+  it('budgets analyses per workspace without counting refused requests', async () => {
+    const press = asset('Press A');
+    const query = `assetIds=${press}&metric=energy_kwh`;
+    // Requests refused before any data is read do not use the budget.
+    expect((await get(`${query}&reportingEnd=2099-01-01`)).status).toBe(400);
+    expect(
+      (await get(`assetIds=${asset('Bob press', fixture.bob.id)}&metric=x`))
+        .status
+    ).toBe(404);
+    for (let index = 0; index < ENERGY_RATE.maximum; index += 1)
+      expect((await get(query)).status).toBe(200);
+    const limited = await get(query);
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.code).toBe('RATE_LIMITED');
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+    // Another workspace keeps its own budget, and the window moves on.
+    expect(
+      (
+        await get(
+          `assetIds=${asset('Bob meter', fixture.bob.id)}&metric=x`,
+          fixture.bob.cookie
+        )
+      ).status
+    ).toBe(200);
+    fixture.advance(ENERGY_RATE.windowMs);
+    expect((await get(query)).status).toBe(200);
   });
 
   it('lets every workspace role read the owner’s energy performance', async () => {

@@ -20,6 +20,7 @@ import { MAXIMUM_RUN_MINUTES } from '@/lib/oee';
 import type { Coefficient } from '@/lib/regression';
 import type { energyFiltersSchema } from '../contracts';
 import { ApiError } from '../errors';
+import { consumeLimits } from '../rate-limit';
 import { getAsset, type Asset } from './assets';
 
 /** Lengths of the periods in days, with the defaults: eight weeks of baseline, four reported. */
@@ -31,6 +32,12 @@ export const BASELINE_DAYS = {
 export const REPORTING_DAYS = { minimum: 1, maximum: 366, default: 28 };
 /** From the baseline start to the reporting end, so the days read stay bounded. */
 export const ENERGY_SPAN_DAYS = 732;
+/**
+ * At the account limits an analysis reads 100,000 telemetry samples and 20,000 runs,
+ * about half a second, most of it parsing the samples' readings, so each workspace runs at
+ * most 20 a minute, apart from the API's per-request limit.
+ */
+export const ENERGY_RATE = { maximum: 20, windowMs: 60000 };
 
 type Filters = z.infer<typeof energyFiltersSchema>;
 type Range = { start: string; end: string; days: number };
@@ -280,10 +287,13 @@ function interpret(
         : '; that range includes 0, so the difference may be chance.'
     }`
   );
-  const { above, below } = totals.flagged;
-  if (above || below)
+  const outside = [
+    totals.flagged.above && `${plural(totals.flagged.above, 'day')} used more`,
+    totals.flagged.below && `${plural(totals.flagged.below, 'day')} used less`,
+  ].filter(Boolean);
+  if (outside.length)
     parts.push(
-      `${plural(above, 'day')} used more and ${plural(below, 'day')} less than the ${level} prediction interval allows.`
+      `${outside.join(' and ')} than the ${level} prediction interval allows.`
     );
   if (totals.extrapolated)
     parts.push(
@@ -319,6 +329,12 @@ export function energyPerformance(
   const assets = new Map<string, Asset>();
   for (const id of [...filters.assetIds, ...outputIds])
     if (!assets.has(id)) assets.set(id, getAsset(db, userId, id));
+  consumeLimits(
+    db,
+    userId,
+    [{ scope: 'energy-performance', ...ENERGY_RATE }],
+    now
+  );
   const firstDay = midnightOf(baseline.start);
   const span = daysBetween(baseline.start, reporting.end);
   const lastEnd = firstDay + span * DAY_MS;

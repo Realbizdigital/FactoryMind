@@ -396,6 +396,44 @@ it('draws charts with negative values and leaves out what it cannot draw', async
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
 });
 
+it('labels a short reporting period on the left of its rule', async () => {
+  const long = [
+    ...Array.from({ length: 30 }, (_, index) =>
+      measured(
+        new Date(Date.UTC(2026, 8, 1 + index)).toISOString().slice(0, 10),
+        'baseline',
+        100,
+        100,
+        100,
+        0
+      )
+    ),
+    measured('2026-10-01', 'reporting', 90, 100, 100, -10),
+  ];
+  vi.mocked(apiRequest).mockResolvedValueOnce({
+    ...fitted,
+    daily: long,
+  } as never);
+  setup();
+  meters('a1');
+  analyse();
+  for (const chart of await screen.findAllByRole('img'))
+    expect(within(chart).getByText('Reporting')).toHaveAttribute(
+      'text-anchor',
+      'end'
+    );
+  cleanup();
+  vi.mocked(apiRequest).mockResolvedValueOnce(fitted as never);
+  setup();
+  meters('a1');
+  analyse();
+  const [enpi] = await screen.findAllByRole('img');
+  expect(within(enpi).getByText('Reporting')).toHaveAttribute(
+    'text-anchor',
+    'start'
+  );
+});
+
 it('refuses incomplete forms and shows errors', async () => {
   setup();
   analyse();
