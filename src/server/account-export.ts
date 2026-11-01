@@ -6,6 +6,7 @@ import { migrations, transaction } from './database';
 import { listTokens } from './integration-tokens';
 import {
   allPurchaseOrders,
+  allTechnicians,
   allWorkRequests,
   checklistRow,
   getAlert,
@@ -16,6 +17,7 @@ import {
   getProductionRun,
   getSchedule,
   laborRow,
+  listCrafts,
   listWebhooks,
 } from './operations';
 import { consumeLimits } from './rate-limit';
@@ -110,6 +112,8 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       ),
       purchaseOrders: allPurchaseOrders(db, user.id),
       workRequests: allWorkRequests(db, user.id),
+      crafts: listCrafts(db, user.id).items,
+      technicians: allTechnicians(db, user.id),
       // CROSS JOIN keeps orders outermost, so lines come in index order and the LIMIT
       // stops the walk instead of sorting every line of the account.
       purchaseOrderLines: bounded(

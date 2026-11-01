@@ -13,7 +13,8 @@ export function workspaceSnapshot(
   db: DatabaseSync,
   userId: string,
   now = Date.now(),
-  role: ActingRole = 'owner'
+  role: ActingRole = 'owner',
+  actorId = userId
 ) {
   const page = { limit: 100 };
   return {
@@ -84,6 +85,23 @@ export function workspaceSnapshot(
         sort: 'triage',
       })
     ),
+    crafts: operations.listCrafts(db, userId),
+    // Every technician: a workspace keeps at most one page of them.
+    technicians: operations.listTechnicians(
+      db,
+      userId,
+      contract.technicianFiltersSchema.parse(page)
+    ),
+    myWork: operations.myWork(
+      db,
+      userId,
+      actorId,
+      contract.paginationSchema.parse(page)
+    ),
+    // Who can be linked as a technician, for those who may add one.
+    people: roleAllows(role, 'assets:write')
+      ? operations.workspacePeople(db, userId)
+      : [],
   };
 }
 export type WorkspaceSnapshot = ReturnType<typeof workspaceSnapshot>;

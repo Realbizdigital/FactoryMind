@@ -251,6 +251,19 @@ export function listTechnicians(
   };
 }
 
+/**
+ * Everyone who can be linked as a technician: the owner and current members, by name.
+ * Email addresses are never included.
+ */
+export function workspacePeople(db: DatabaseSync, userId: string) {
+  return db
+    .prepare(
+      'SELECT id, name FROM users WHERE id = ? UNION ALL SELECT u.id, u.name FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY 2 COLLATE NOCASE, 1'
+    )
+    .all(userId, userId)
+    .map((row) => ({ userId: String(row.id), name: String(row.name) }));
+}
+
 /** The technician record of a workspace member (or of the owner), if they have one. */
 export function memberTechnician(
   db: DatabaseSync,

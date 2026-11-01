@@ -194,6 +194,51 @@ it('downloads every owned record and nothing from other accounts', async () => {
   ).toBe(true);
 });
 
+it('exports crafts, technicians and assignments without other workspaces', async () => {
+  const mechanical = await post('/crafts', { name: 'Mechanical' });
+  await post('/crafts', { name: 'Welding' }, fixture.bob.cookie);
+  const own = await post('/technicians', {
+    memberId: fixture.alice.id,
+    crafts: ['Mechanical'],
+    weeklyHours: 30,
+  });
+  fixture.advance(1000);
+  const contractor = await post('/technicians', { name: 'Hydra Services' });
+  await post('/technicians', { name: 'Bob crew' }, fixture.bob.cookie);
+  const order = await post('/work-orders', {
+    title: 'Replace belt',
+    assigneeId: own.id,
+    craft: 'Mechanical',
+    estimatedHours: 2,
+  });
+  const document = JSON.parse(
+    await (await fixture.request('/account/export')).text()
+  );
+  expect(document.crafts).toEqual([{ ...mechanical, technicians: 1 }]);
+  expect(document.technicians).toMatchObject([
+    {
+      id: own.id,
+      kind: 'member',
+      name: 'alice',
+      crafts: ['Mechanical'],
+      weeklyHours: 30,
+      openOrders: 1,
+      openEstimatedHours: 2,
+    },
+    { id: contractor.id, kind: 'contractor', name: 'Hydra Services' },
+  ]);
+  expect(document.workOrders).toMatchObject([
+    {
+      id: order.id,
+      assigneeId: own.id,
+      assigneeName: 'alice',
+      craft: 'Mechanical',
+      estimatedHours: 2,
+    },
+  ]);
+  expect(JSON.stringify(document)).not.toMatch(/Welding|Bob crew/);
+});
+
 it('bounds large histories and limits repeated exports', async () => {
   const asset = await post('/assets', { name: 'Fan', equipmentType: 'Fan' });
   const stamp = new Date(fixture.now()).toISOString();

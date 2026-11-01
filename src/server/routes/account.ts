@@ -41,8 +41,8 @@ export const accountRoutes: Route[] = [
       GET: {
         access: 'session',
         team: 'member',
-        handle: ({ db, user, role, now, requestId }) =>
-          json(workspaceSnapshot(db, user.id, now, role), requestId),
+        handle: ({ db, user, actor, role, now, requestId }) =>
+          json(workspaceSnapshot(db, user.id, now, role, actor.id), requestId),
       },
     },
   },

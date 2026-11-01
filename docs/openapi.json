@@ -8874,6 +8874,20 @@
                       "items": {
                         "$ref": "#/components/schemas/WorkRequest"
                       }
+                    },
+                    "crafts": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "items": {
+                        "$ref": "#/components/schemas/Craft"
+                      }
+                    },
+                    "technicians": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "$ref": "#/components/schemas/Technician"
+                      }
                     }
                   }
                 }
@@ -26933,6 +26947,37 @@
           "workRequests": {
             "$ref": "#/components/schemas/WorkRequestPage",
             "description": "Open requests, most urgent and then oldest first."
+          },
+          "crafts": {
+            "$ref": "#/components/schemas/CraftList",
+            "description": "Every craft, by name."
+          },
+          "technicians": {
+            "$ref": "#/components/schemas/TechnicianPage",
+            "description": "Every technician, by name (a workspace has at most 100)."
+          },
+          "myWork": {
+            "$ref": "#/components/schemas/MyWork",
+            "description": "The signed-in member's open assigned orders, as GET /my-work returns them (up to 100)."
+          },
+          "people": {
+            "type": "array",
+            "maxItems": 51,
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": ["userId", "name"],
+              "additionalProperties": false
+            },
+            "description": "The owner and current members by name, who can be linked as technicians; empty for roles without assets:write. Email addresses are never included."
           }
         },
         "required": [
@@ -26949,7 +26994,11 @@
           "failureCodes",
           "meterPlans",
           "purchaseOrders",
-          "workRequests"
+          "workRequests",
+          "crafts",
+          "technicians",
+          "myWork",
+          "people"
         ],
         "additionalProperties": false
       },
