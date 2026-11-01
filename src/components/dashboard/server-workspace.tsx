@@ -11,6 +11,7 @@ import { SchedulesSection } from './workspace/schedules';
 import { ProductionSection } from './workspace/production';
 import { OeeReportSection } from './workspace/oee-report';
 import { InventorySection } from './workspace/inventory';
+import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -253,6 +254,7 @@ export function ServerWorkspace() {
           <OrdersSection
             assets={assets}
             orders={orders}
+            parts={parts}
             busy={busy}
             perform={perform}
           />
@@ -263,6 +265,7 @@ export function ServerWorkspace() {
             perform={perform}
           />
           <ReliabilitySection assets={assets} />
+          <MaintenanceCostsSection assets={assets} />
           <InventorySection parts={parts} busy={busy} perform={perform} />
           <ProductionSection assets={assets} busy={busy} perform={perform} />
           <OeeReportSection assets={assets} />

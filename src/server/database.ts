@@ -81,6 +81,15 @@ CREATE INDEX part_transactions_part ON part_transactions(user_id, part_id, creat
 CREATE INDEX part_transactions_order ON part_transactions(user_id, work_order_id, part_id);
 `,
   },
+  {
+    version: 8,
+    sql: `
+CREATE TABLE labor_entries (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), work_order_id TEXT NOT NULL REFERENCES work_orders(id), technician TEXT NOT NULL, performed_at TEXT NOT NULL, hours REAL NOT NULL CHECK(hours > 0 AND hours <= 24), hourly_rate REAL NOT NULL CHECK(hourly_rate >= 0), note TEXT NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX labor_entries_order ON labor_entries(user_id, work_order_id, performed_at);
+CREATE INDEX labor_entries_performed ON labor_entries(user_id, performed_at);
+CREATE INDEX part_transactions_created ON part_transactions(user_id, created_at);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
