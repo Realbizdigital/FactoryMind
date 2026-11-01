@@ -38,7 +38,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-type Audit = { id: string; event: string; createdAt: string };
+type Audit = {
+  id: string;
+  event: string;
+  createdAt: string;
+  actorName?: string | null;
+};
 type Summary = ReturnType<
   typeof import('@/server/operations').dashboardSummary
 >;
@@ -52,6 +57,9 @@ export function ServerWorkspace() {
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
   const [parts, setParts] = useState<Part[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [workspace, setWorkspace] = useState<
+    WorkspaceSnapshot['workspace'] | null
+  >(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,6 +79,7 @@ export function ServerWorkspace() {
     setAlerts(snapshot.alerts.items);
     setSchedules(snapshot.maintenanceSchedules.items);
     setParts(snapshot.parts.items);
+    setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
   const refresh = useCallback(() => load().then(accept), [load, accept]);
@@ -118,6 +127,16 @@ export function ServerWorkspace() {
           supports pagination and report export.
         </p>
       </div>
+      {workspace && workspace.role !== 'owner' && (
+        <p role="note" className="rounded border p-3 text-sm">
+          You are working in {workspace.ownerName}&apos;s workspace as{' '}
+          {workspace.role}. Changes are saved there and recorded under your
+          name.{' '}
+          <Link href="/dashboard/account" className="underline">
+            Switch workspace
+          </Link>
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-destructive">
           {error}
@@ -274,6 +293,7 @@ export function ServerWorkspace() {
                       {new Date(event.createdAt).toLocaleString()}
                     </time>{' '}
                     - {event.event}
+                    {event.actorName ? ` by ${event.actorName}` : ''}
                   </li>
                 ))}
               </ul>

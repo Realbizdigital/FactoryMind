@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { User } from './auth';
 import { audit } from './audit';
+import { getTeam } from './teams';
 import { migrations, transaction } from './database';
 import { listTokens } from './integration-tokens';
 import {
@@ -67,7 +68,7 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       .all(user.id, EXPORT_TELEMETRY_LIMIT + 1);
     const auditRows = db
       .prepare(
-        'SELECT id, event, resource_id, metadata_json, created_at FROM audit_events WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?'
+        'SELECT id, event, resource_id, metadata_json, created_at, actor_id FROM audit_events WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?'
       )
       .all(user.id, EXPORT_AUDIT_LIMIT + 1);
     const document = {
@@ -137,8 +138,10 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
           resourceId: row.resource_id === null ? null : String(row.resource_id),
           metadata: JSON.parse(String(row.metadata_json)),
           createdAt: String(row.created_at),
+          actorId: row.actor_id === null ? null : String(row.actor_id),
         })),
       },
+      team: getTeam(db, user.id, now),
     };
     audit(db, user.id, 'account.exported', null, {}, now);
     return document;

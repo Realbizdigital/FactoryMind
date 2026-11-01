@@ -4,6 +4,7 @@ import type { IntegrationScope } from '@/lib/integration-contracts';
 import type { BackendConfig } from './config';
 import type { User } from './auth';
 import type { TokenAccess } from './integration-tokens';
+import type { ActingRole } from './teams';
 import { query, readJson } from './http';
 
 export const routeMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
@@ -24,11 +25,25 @@ export type RouteContext = {
   requestId: string;
   now: number;
   params: Record<string, string>;
+  /** The workspace owner whose records the request reads and writes. */
   user: User | null;
+  /** The signed-in person. Differs from `user` while acting in a shared workspace. */
+  actor: User | null;
+  /** The actor's role in the workspace; `owner` in their own. */
+  role: ActingRole;
   access: TokenAccess | null;
   sessionToken: string | undefined;
 };
-export type AuthenticatedContext = RouteContext & { user: User };
+export type AuthenticatedContext = RouteContext & { user: User; actor: User };
+
+/**
+ * Who in a shared workspace may call a browser-session operation (default `owner`):
+ * - `personal`: concerns the signed-in person (password, tokens, memberships) and always
+ *   acts on their own account, whatever workspace is selected.
+ * - `member`: any member; `admin`: the owner or admins; `owner`: the owner only.
+ * Operations with an integration scope are allowed when the member's role grants it.
+ */
+export type TeamAccess = 'personal' | 'member' | 'admin' | 'owner';
 
 export type RouteOperation =
   | {
@@ -37,6 +52,7 @@ export type RouteOperation =
     }
   | {
       access: Exclude<RouteAccess, 'public'>;
+      team?: TeamAccess;
       handle: (context: AuthenticatedContext) => Response | Promise<Response>;
     };
 

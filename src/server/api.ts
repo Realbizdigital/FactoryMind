@@ -17,12 +17,21 @@ import {
   recordTokenUse,
 } from './integration-tokens';
 import { ApiError, notFound } from './errors';
+import { runAsActor } from './audit';
+import {
+  resolveWorkspace,
+  roleAllows,
+  type ActingWorkspace,
+  type WorkspaceRole,
+} from './teams';
 import { allow, errorResponse, requireOrigin } from './http';
 import {
   allowedMethods,
   matchRoute,
+  type RouteAccess,
   type RouteContext,
   type RouteMethod,
+  type RouteOperation,
 } from './routing';
 import { apiRoutes } from './routes';
 import { scheduleWebhookDispatch } from './operations/webhooks';
@@ -108,6 +117,8 @@ export function createApi(
       now,
       params: match?.params ?? {},
       user,
+      actor: user,
+      role: 'owner',
       access,
       sessionToken,
     };
@@ -135,6 +146,45 @@ export function createApi(
     if (access) recordTokenUse(db, access.credential.id, now);
     if (!match) throw notFound();
     allow(request, allowedMethods(match.route));
-    return operation!.handle({ ...context, user });
+    const chosen = operation!;
+    // Browser sessions may act in a workspace shared with them. Personal operations
+    // (sign-in security, own tokens, memberships) always act on the signed-in person.
+    let workspace: ActingWorkspace = { owner: user, role: 'owner' };
+    const personal =
+      path.startsWith('auth/') ||
+      (chosen.access === 'session' && chosen.team === 'personal');
+    if (!access && sessionToken && !personal) {
+      workspace = resolveWorkspace(db, user, sessionToken);
+      if (workspace.role !== 'owner') authorizeMember(chosen, workspace.role);
+    }
+    return runAsActor(user.id, () =>
+      chosen.handle({
+        ...context,
+        user: workspace.owner,
+        actor: user,
+        role: workspace.role,
+      })
+    );
   }
+}
+
+/** A member may call scoped operations their role grants and session ones opened to them. */
+function authorizeMember(
+  operation: Extract<
+    RouteOperation,
+    { access: Exclude<RouteAccess, 'public'> }
+  >,
+  role: WorkspaceRole
+) {
+  const allowed =
+    operation.access === 'session'
+      ? operation.team === 'member' ||
+        (operation.team === 'admin' && role === 'admin')
+      : roleAllows(role, operation.access);
+  if (!allowed)
+    throw new ApiError(
+      403,
+      'ROLE_FORBIDDEN',
+      'Your role in this workspace does not allow this action.'
+    );
 }

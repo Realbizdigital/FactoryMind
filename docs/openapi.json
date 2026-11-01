@@ -383,9 +383,20 @@
                         },
                         "registrationEnabled": {
                           "type": "boolean"
+                        },
+                        "workspace": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/ActingWorkspace"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The workspace this session acts in; null when signed out."
                         }
                       },
-                      "required": ["user", "registrationEnabled"],
+                      "required": ["user", "registrationEnabled", "workspace"],
                       "additionalProperties": false
                     },
                     "requestId": {
@@ -668,7 +679,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/logout-all": {
@@ -826,7 +838,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/password": {
@@ -994,7 +1007,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/reports": {
@@ -1212,7 +1226,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "reports:read"
+        "x-required-scope": "reports:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_reports",
@@ -1401,7 +1416,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "reports:write"
+        "x-required-scope": "reports:write",
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/reports/{id}": {
@@ -1561,7 +1577,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "reports:read"
+        "x-required-scope": "reports:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "patch": {
         "operationId": "patch_reports__id_",
@@ -1738,7 +1755,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "reports:write"
+        "x-required-scope": "reports:write",
+        "x-workspace-roles": ["admin", "planner"]
       },
       "delete": {
         "operationId": "delete_reports__id_",
@@ -1897,7 +1915,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "reports:write"
+        "x-required-scope": "reports:write",
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/reports/import": {
@@ -2081,7 +2100,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "reports:write"
+        "x-required-scope": "reports:write",
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/reports/export": {
@@ -2288,7 +2308,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "reports:read"
+        "x-required-scope": "reports:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/assets": {
@@ -2471,7 +2492,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "assets:read"
+        "x-required-scope": "assets:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_assets",
@@ -2639,7 +2661,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "assets:write"
+        "x-required-scope": "assets:write",
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/assets/{id}": {
@@ -2799,7 +2822,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "assets:read"
+        "x-required-scope": "assets:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "patch": {
         "operationId": "patch_assets__id_",
@@ -2976,7 +3000,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "assets:write"
+        "x-required-scope": "assets:write",
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/assets/{id}/telemetry": {
@@ -3176,7 +3201,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "telemetry:read"
+        "x-required-scope": "telemetry:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_assets__id__telemetry",
@@ -3365,7 +3391,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "telemetry:write"
+        "x-required-scope": "telemetry:write",
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/work-orders": {
@@ -3607,7 +3634,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:read"
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_work_orders",
@@ -3775,7 +3803,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:write"
+        "x-required-scope": "work-orders:write",
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/work-orders/{id}": {
@@ -3935,7 +3964,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:read"
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "patch": {
         "operationId": "patch_work_orders__id_",
@@ -4112,7 +4142,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:write"
+        "x-required-scope": "work-orders:write",
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/planning/calculate": {
@@ -4282,7 +4313,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "planning:calculate"
+        "x-required-scope": "planning:calculate",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/summary": {
@@ -4432,7 +4464,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "summary:read"
+        "x-required-scope": "summary:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/audit": {
@@ -4605,7 +4638,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "audit:read"
+        "x-required-scope": "audit:read",
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/health": {
@@ -4843,7 +4877,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "personal"
       },
       "post": {
         "operationId": "createIntegrationToken",
@@ -5006,7 +5041,8 @@
             },
             "description": "Exact configured APP_ORIGIN."
           }
-        ]
+        ],
+        "x-workspace-access": "personal"
       },
       "delete": {
         "operationId": "revokeAllIntegrationTokens",
@@ -5167,7 +5203,8 @@
             },
             "description": "Exact configured APP_ORIGIN."
           }
-        ]
+        ],
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/tokens/{id}": {
@@ -5331,7 +5368,8 @@
             },
             "description": "Exact configured APP_ORIGIN."
           }
-        ]
+        ],
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/assets/{id}/telemetry/summary": {
@@ -5526,7 +5564,8 @@
           }
         ],
         "description": "Inclusive bounds. Defaults to last 24 hours. Maximum 31 days hourly or 366 days daily. Empty totals have null aggregates; empty buckets are omitted. Until may not exceed now by more than five minutes.",
-        "x-required-scope": "telemetry:read"
+        "x-required-scope": "telemetry:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/alert-rules": {
@@ -5708,7 +5747,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "alerts:read"
+        "x-required-scope": "alerts:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_alert_rules",
@@ -5877,7 +5917,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/alert-rules/{id}": {
@@ -6037,7 +6078,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "alerts:read"
+        "x-required-scope": "alerts:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "patch": {
         "operationId": "patch_alert_rules__id_",
@@ -6214,7 +6256,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner"]
       },
       "delete": {
         "operationId": "delete_alert_rules__id_",
@@ -6373,7 +6416,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/alerts": {
@@ -6574,7 +6618,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "alerts:read"
+        "x-required-scope": "alerts:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/alerts/{id}": {
@@ -6734,7 +6779,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "alerts:read"
+        "x-required-scope": "alerts:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "patch": {
         "operationId": "patch_alerts__id_",
@@ -6912,7 +6958,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/v1/assets/{id}/telemetry/anomalies": {
@@ -7125,7 +7172,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "telemetry:read"
+        "x-required-scope": "telemetry:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/reliability": {
@@ -7306,7 +7354,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:read"
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/maintenance-schedules": {
@@ -7497,7 +7546,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:read"
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_maintenance_schedules",
@@ -7666,7 +7716,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/maintenance-schedules/run": {
@@ -7827,7 +7878,8 @@
           }
         ],
         "description": "Idempotent: a (schedule, due date) pair produces at most one work order. Call from a scheduler to automate generation.",
-        "x-required-scope": "work-orders:write"
+        "x-required-scope": "work-orders:write",
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/maintenance-schedules/{id}": {
@@ -7987,7 +8039,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:read"
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "patch": {
         "operationId": "patch_maintenance_schedules__id_",
@@ -8164,7 +8217,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       },
       "delete": {
         "operationId": "delete_maintenance_schedules__id_",
@@ -8323,7 +8377,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/planning/line": {
@@ -8494,7 +8549,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/account/export": {
@@ -8716,6 +8772,10 @@
                         "$ref": "#/components/schemas/Webhook"
                       },
                       "description": "Webhook settings without signing secrets."
+                    },
+                    "team": {
+                      "$ref": "#/components/schemas/Team",
+                      "description": "Members and pending invitations, without invitation codes."
                     }
                   }
                 }
@@ -8838,7 +8898,8 @@
             "sessionCookie": []
           }
         ],
-        "description": "Session only; five exports per hour. Telemetry is bounded to the newest 20,000 samples and audit to the newest 5,000 events."
+        "description": "Session only; five exports per hour. Telemetry is bounded to the newest 20,000 samples and audit to the newest 5,000 events.",
+        "x-workspace-access": "owner"
       }
     },
     "/api/metrics": {
@@ -9074,7 +9135,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "production:read"
+        "x-required-scope": "production:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_production_runs",
@@ -9243,7 +9305,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/production-runs/{id}": {
@@ -9403,7 +9466,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "production:read"
+        "x-required-scope": "production:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "patch": {
         "operationId": "patch_production_runs__id_",
@@ -9580,7 +9644,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       },
       "delete": {
         "operationId": "delete_production_runs__id_",
@@ -9739,7 +9804,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/oee": {
@@ -9919,7 +9985,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "production:read"
+        "x-required-scope": "production:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/parts": {
@@ -10120,7 +10187,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "inventory:read"
+        "x-required-scope": "inventory:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_parts",
@@ -10289,7 +10357,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/parts/{id}": {
@@ -10449,7 +10518,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "inventory:read"
+        "x-required-scope": "inventory:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "patch": {
         "operationId": "patch_parts__id_",
@@ -10626,7 +10696,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/parts/{id}/transactions": {
@@ -10808,7 +10879,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "inventory:read"
+        "x-required-scope": "inventory:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_parts__id__transactions",
@@ -10986,7 +11058,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/work-orders/{id}/parts": {
@@ -11166,7 +11239,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/work-orders/{id}/labor": {
@@ -11345,7 +11419,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/work-orders/{id}/labor/{entryId}": {
@@ -11523,7 +11598,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:write"
+        "x-required-scope": "work-orders:write",
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/work-orders/{id}/costs": {
@@ -11683,7 +11759,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:read"
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/maintenance-costs": {
@@ -11863,7 +11940,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:read"
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/account/workspace": {
@@ -12010,7 +12088,8 @@
             "sessionCookie": []
           }
         ],
-        "description": "Session only. Lists use their endpoint defaults (newest 100; audit 20; alerts active only) and the call counts once against the account request budget."
+        "description": "Session only. Lists use their endpoint defaults (newest 100; audit 20; alerts active only) and the call counts once against the account request budget.",
+        "x-workspace-access": "member"
       }
     },
     "/api/v1/work-orders/{id}/checklist": {
@@ -12170,7 +12249,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:read"
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       },
       "post": {
         "operationId": "post_work_orders__id__checklist",
@@ -12348,7 +12428,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/work-orders/{id}/checklist/{itemId}": {
@@ -12536,7 +12617,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       },
       "delete": {
         "operationId": "delete_work_orders__id__checklist__itemId_",
@@ -12712,7 +12794,8 @@
             "integrationToken": []
           }
         ],
-        "x-required-scope": "work-orders:write"
+        "x-required-scope": "work-orders:write",
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
     "/api/v1/assets/{id}/hierarchy": {
@@ -12873,7 +12956,8 @@
           }
         ],
         "description": "Asset-bound tokens receive 403 ASSET_BOUND_TOKEN because the tree reveals other assets.",
-        "x-required-scope": "assets:read"
+        "x-required-scope": "assets:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
     "/api/v1/account/webhooks": {
@@ -13029,7 +13113,8 @@
           {
             "sessionCookie": []
           }
-        ]
+        ],
+        "x-workspace-access": "owner"
       },
       "post": {
         "operationId": "post_account_webhooks",
@@ -13194,7 +13279,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "owner"
       }
     },
     "/api/v1/account/webhooks/{id}": {
@@ -13350,7 +13436,8 @@
           {
             "sessionCookie": []
           }
-        ]
+        ],
+        "x-workspace-access": "owner"
       },
       "patch": {
         "operationId": "patch_account_webhooks__id_",
@@ -13524,7 +13611,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "owner"
       },
       "delete": {
         "operationId": "delete_account_webhooks__id_",
@@ -13704,7 +13792,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "owner"
       }
     },
     "/api/v1/account/webhooks/{id}/rotate-secret": {
@@ -13879,7 +13968,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "owner"
       }
     },
     "/api/v1/account/webhooks/{id}/test": {
@@ -14045,7 +14135,8 @@
             "sessionCookie": []
           }
         ],
-        "description": "10 per 10 minutes per account. 409 WEBHOOK_DISABLED for disabled webhooks."
+        "description": "10 per 10 minutes per account. 409 WEBHOOK_DISABLED for disabled webhooks.",
+        "x-workspace-access": "owner"
       }
     },
     "/api/v1/account/webhooks/{id}/deliveries": {
@@ -14231,7 +14322,8 @@
           {
             "sessionCookie": []
           }
-        ]
+        ],
+        "x-workspace-access": "owner"
       }
     },
     "/api/v1/account/webhooks/{id}/deliveries/{deliveryId}/redeliver": {
@@ -14406,7 +14498,8 @@
             "sessionCookie": []
           }
         ],
-        "description": "30 per 10 minutes per account. 409 DELIVERY_PENDING while the original is queued; 409 WEBHOOK_DISABLED for disabled webhooks."
+        "description": "30 per 10 minutes per account. 409 DELIVERY_PENDING while the original is queued; 409 WEBHOOK_DISABLED for disabled webhooks.",
+        "x-workspace-access": "owner"
       }
     },
     "/api/v1/auth/mfa": {
@@ -14552,7 +14645,8 @@
           {
             "sessionCookie": []
           }
-        ]
+        ],
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/mfa/setup": {
@@ -14719,7 +14813,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/mfa/enable": {
@@ -14886,7 +14981,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/mfa/disable": {
@@ -15059,7 +15155,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/mfa/recovery-codes": {
@@ -15225,7 +15322,8 @@
               }
             }
           }
-        }
+        },
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/sessions": {
@@ -15381,7 +15479,8 @@
           {
             "sessionCookie": []
           }
-        ]
+        ],
+        "x-workspace-access": "personal"
       }
     },
     "/api/v1/auth/sessions/{id}": {
@@ -15568,7 +15667,1674 @@
             "sessionCookie": []
           }
         ],
-        "description": "Revoking the current session also clears its cookie and returns signedOut."
+        "description": "Revoking the current session also clears its cookie and returns signedOut.",
+        "x-workspace-access": "personal"
+      }
+    },
+    "/api/v1/account/memberships": {
+      "get": {
+        "operationId": "get_account_memberships",
+        "summary": "Workspaces the signed-in person can act in",
+        "tags": ["Accounts"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Membership"
+                          }
+                        }
+                      },
+                      "required": ["items"],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-workspace-access": "personal"
+      }
+    },
+    "/api/v1/account/memberships/accept": {
+      "post": {
+        "operationId": "post_account_memberships_accept",
+        "summary": "Join a workspace with a one-time invitation code",
+        "tags": ["Accounts"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Membership"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "404 INVITATION_INVALID for unknown, used, revoked or expired codes; 409 ALREADY_MEMBER; 409 MEMBER_LIMIT at 50 members. 10 attempts per hour.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAccept"
+              }
+            }
+          }
+        },
+        "x-workspace-access": "personal"
+      }
+    },
+    "/api/v1/account/memberships/active": {
+      "post": {
+        "operationId": "post_account_memberships_active",
+        "summary": "Choose the workspace this browser session acts in",
+        "tags": ["Accounts"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Membership"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveWorkspace"
+              }
+            }
+          }
+        },
+        "x-workspace-access": "personal"
+      }
+    },
+    "/api/v1/account/memberships/{workspaceId}": {
+      "delete": {
+        "operationId": "delete_account_memberships__workspaceId_",
+        "summary": "Leave a workspace",
+        "tags": ["Accounts"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "removed": {
+                          "const": true
+                        }
+                      },
+                      "required": ["removed"],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-workspace-access": "personal"
+      }
+    },
+    "/api/v1/account/team": {
+      "get": {
+        "operationId": "get_account_team",
+        "summary": "Members, pending invitations and settings of this workspace",
+        "tags": ["Accounts"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Team"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-workspace-access": "admin"
+      },
+      "patch": {
+        "operationId": "patch_account_team",
+        "summary": "Change workspace team settings",
+        "tags": ["Accounts"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Team"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "requireMfa refuses workspace access (403 MFA_ENROLLMENT_REQUIRED) to members without two-factor authentication.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamSettings"
+              }
+            }
+          }
+        },
+        "x-workspace-access": "owner"
+      }
+    },
+    "/api/v1/account/team/invitations": {
+      "post": {
+        "operationId": "post_account_team_invitations",
+        "summary": "Create a one-time invitation code",
+        "tags": ["Accounts"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InvitationWithCode"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Admins may invite planners, technicians and viewers; only the owner invites admins. 20 pending at most (409 INVITATION_LIMIT).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationCreate"
+              }
+            }
+          }
+        },
+        "x-workspace-access": "admin"
+      }
+    },
+    "/api/v1/account/team/invitations/{id}": {
+      "delete": {
+        "operationId": "delete_account_team_invitations__id_",
+        "summary": "Revoke a pending invitation",
+        "tags": ["Accounts"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revoked": {
+                          "const": true
+                        }
+                      },
+                      "required": ["revoked"],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-workspace-access": "admin"
+      }
+    },
+    "/api/v1/account/team/members/{userId}": {
+      "patch": {
+        "operationId": "patch_account_team_members__userId_",
+        "summary": "Change a member's role",
+        "tags": ["Accounts"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamMember"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberPatch"
+              }
+            }
+          }
+        },
+        "x-workspace-access": "admin"
+      },
+      "delete": {
+        "operationId": "delete_account_team_members__userId_",
+        "summary": "Remove a member",
+        "tags": ["Accounts"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "removed": {
+                          "const": true
+                        }
+                      },
+                      "required": ["removed"],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-workspace-access": "admin"
       }
     }
   },
@@ -16747,9 +18513,25 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "actorId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The workspace member who acted; null when the owner did."
+          },
+          "actorName": {
+            "type": ["string", "null"]
           }
         },
-        "required": ["id", "event", "resourceId", "metadata", "createdAt"],
+        "required": [
+          "id",
+          "event",
+          "resourceId",
+          "metadata",
+          "createdAt",
+          "actorId",
+          "actorName"
+        ],
         "additionalProperties": false
       },
       "ReportPage": {
@@ -19453,7 +21235,8 @@
             "$ref": "#/components/schemas/ReportPage"
           },
           "audit": {
-            "$ref": "#/components/schemas/AuditPage"
+            "$ref": "#/components/schemas/AuditPage",
+            "description": "Empty for members whose role cannot read the audit log."
           },
           "alertRules": {
             "$ref": "#/components/schemas/AlertRulePage"
@@ -19466,6 +21249,24 @@
           },
           "parts": {
             "$ref": "#/components/schemas/PartPage"
+          },
+          "workspace": {
+            "type": "object",
+            "properties": {
+              "ownerId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "role": {
+                "type": "string",
+                "enum": ["owner", "admin", "planner", "technician", "viewer"]
+              },
+              "ownerName": {
+                "type": "string"
+              }
+            },
+            "required": ["ownerId", "ownerName", "role"],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -19477,7 +21278,8 @@
           "alertRules",
           "alerts",
           "maintenanceSchedules",
-          "parts"
+          "parts",
+          "workspace"
         ],
         "additionalProperties": false
       },
@@ -20159,6 +21961,221 @@
           "userAgent",
           "current"
         ],
+        "additionalProperties": false
+      },
+      "TeamMember": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["admin", "planner", "technician", "viewer"]
+          },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mfaEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "role",
+          "joinedAt",
+          "mfaEnabled"
+        ],
+        "additionalProperties": false
+      },
+      "TeamInvitation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["admin", "planner", "technician", "viewer"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "description": "Name of the person who created it."
+          }
+        },
+        "required": ["id", "role", "createdAt", "expiresAt", "createdBy"],
+        "additionalProperties": false
+      },
+      "Team": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "$ref": "#/components/schemas/User"
+          },
+          "requireMfa": {
+            "type": "boolean"
+          },
+          "members": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/TeamMember"
+            }
+          },
+          "invitations": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/TeamInvitation"
+            }
+          }
+        },
+        "required": ["owner", "requireMfa", "members", "invitations"],
+        "additionalProperties": false
+      },
+      "InvitationCreate": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["admin", "planner", "technician", "viewer"]
+          },
+          "expiresInDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 14,
+            "default": 7
+          }
+        },
+        "required": ["role"],
+        "additionalProperties": false
+      },
+      "InvitationWithCode": {
+        "type": "object",
+        "properties": {
+          "invitation": {
+            "$ref": "#/components/schemas/TeamInvitation"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^fmi_[A-Za-z0-9_-]{32}$",
+            "description": "Shown only in this response; single use."
+          }
+        },
+        "required": ["invitation", "code"],
+        "additionalProperties": false
+      },
+      "InvitationAccept": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^fmi_[A-Za-z0-9_-]{32}$"
+          }
+        },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "Membership": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "ownerEmail": {
+            "type": "string",
+            "format": "email"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["owner", "admin", "planner", "technician", "viewer"]
+          },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "ownerName",
+          "ownerEmail",
+          "role",
+          "joinedAt"
+        ],
+        "additionalProperties": false
+      },
+      "MemberPatch": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["admin", "planner", "technician", "viewer"]
+          }
+        },
+        "required": ["role"],
+        "additionalProperties": false
+      },
+      "TeamSettings": {
+        "type": "object",
+        "properties": {
+          "requireMfa": {
+            "type": "boolean"
+          }
+        },
+        "required": ["requireMfa"],
+        "additionalProperties": false
+      },
+      "ActiveWorkspace": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": ["workspaceId"],
+        "additionalProperties": false
+      },
+      "ActingWorkspace": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["owner", "admin", "planner", "technician", "viewer"]
+          }
+        },
+        "required": ["ownerId", "ownerName", "role"],
         "additionalProperties": false
       }
     }

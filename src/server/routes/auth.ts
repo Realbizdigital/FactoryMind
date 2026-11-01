@@ -18,6 +18,7 @@ import {
   revokeSession,
 } from '../mfa';
 import { sessionCookie } from '../security';
+import { resolveWorkspace } from '../teams';
 import { body, type AuthenticatedContext, type Route } from '../routing';
 
 function signedOut(context: AuthenticatedContext) {
@@ -35,11 +36,28 @@ export const authRoutes: Route[] = [
     operations: {
       GET: {
         access: 'public',
-        handle: ({ user, config, requestId }) =>
-          json(
-            { user, registrationEnabled: Boolean(config.registrationToken) },
+        handle: ({ db, user, sessionToken, config, requestId }) => {
+          let workspace = null;
+          if (user && sessionToken)
+            try {
+              const acting = resolveWorkspace(db, user, sessionToken);
+              workspace = {
+                ownerId: acting.owner.id,
+                ownerName: acting.owner.name,
+                role: acting.role,
+              };
+            } catch {
+              // A revoked membership or missing second factor surfaces on the next call.
+            }
+          return json(
+            {
+              user,
+              workspace,
+              registrationEnabled: Boolean(config.registrationToken),
+            },
             requestId
-          ),
+          );
+        },
       },
     },
   },
