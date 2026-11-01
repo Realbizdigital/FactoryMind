@@ -19910,7 +19910,7 @@
             "integrationToken": []
           }
         ],
-        "description": "One line per active part whose suggestion, net of what is on order, is above zero, at its current average cost. 409 NOTHING_TO_ORDER when there is none and LINE_LIMIT when more than 200 parts qualify.",
+        "description": "One line per part that needs reordering, at its suggestedOrderQuantity and current average cost. 409 NOTHING_TO_ORDER when there is none and LINE_LIMIT when more than 200 parts qualify.",
         "x-required-scope": "inventory:write",
         "requestBody": {
           "required": true,
@@ -21651,7 +21651,7 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1000000000000.0,
-                "description": "Of those, parts not covered by open purchase orders."
+                "description": "Parts that need reordering (reorderNeeded): active, with stock plus what is on order at or below the reorder point."
               },
               "stockValue": {
                 "type": "number",
@@ -23943,13 +23943,13 @@
           },
           "reorderNeeded": {
             "type": "boolean",
-            "description": "Below the reorder point and not covered by open purchase orders: nothing is on order, or less than max(reorderQuantity, reorderPoint - onHand)."
+            "description": "Active, reorder point above zero and onHand + onOrder at or below it."
           },
           "suggestedOrderQuantity": {
             "type": "number",
             "minimum": 0,
             "maximum": 1000000000,
-            "description": "max(reorderQuantity, reorderPoint - onHand) minus onOrder, not below 0, when below the reorder point; otherwise 0."
+            "description": "When reorderNeeded, enough to lift onHand + onOrder above the reorder point: the fewest whole multiples of reorderQuantity that clear the gap, or the gap plus 1 when reorderQuantity is 0. Otherwise 0."
           },
           "stockValue": {
             "type": "number",

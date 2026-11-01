@@ -484,11 +484,11 @@ describe('receiving', () => {
     });
     expect(value).toMatchObject({
       reorderNeeded: true,
-      suggestedOrderQuantity: 9,
+      suggestedOrderQuantity: 12,
     });
-    const placed = await ordered(value.id, 9, 6);
+    const placed = await ordered(value.id, 12, 6);
     expect(await readPart(value.id)).toMatchObject({
-      onOrder: 9,
+      onOrder: 12,
       belowReorderPoint: true,
       reorderNeeded: false,
       suggestedOrderQuantity: 0,
@@ -498,7 +498,7 @@ describe('receiving', () => {
     );
     expect(await readPart(value.id)).toMatchObject({
       onHand: 5,
-      onOrder: 5,
+      onOrder: 8,
       reorderNeeded: false,
     });
     const cancelled = await data(patch(partial, { status: 'cancelled' }));
@@ -511,7 +511,7 @@ describe('receiving', () => {
       onHand: 5,
       onOrder: 0,
       reorderNeeded: true,
-      suggestedOrderQuantity: 5,
+      suggestedOrderQuantity: 8,
     });
     expect(
       (await data(fixture.request('/parts/' + value.id + '/transactions')))
@@ -525,7 +525,7 @@ describe('receiving', () => {
 });
 
 describe('on-order quantities', () => {
-  it('subtract open orders from suggestions, the summary and reorder events', async () => {
+  it('count toward suggestions, the summary and reorder events', async () => {
     const value = await part({
       unitCost: 5,
       initialQuantity: 12,
@@ -537,7 +537,7 @@ describe('on-order quantities', () => {
     await adjust(value.id, -11);
     expect(await readPart(value.id)).toMatchObject({
       reorderNeeded: true,
-      suggestedOrderQuantity: 9,
+      suggestedOrderQuantity: 12,
     });
     expect(await inventory()).toMatchObject({
       belowReorderPoint: 1,
@@ -547,12 +547,13 @@ describe('on-order quantities', () => {
     expect(await readPart(value.id)).toMatchObject({
       onOrder: 5,
       reorderNeeded: true,
-      suggestedOrderQuantity: 4,
+      suggestedOrderQuantity: 8,
     });
-    await ordered(value.id, 4);
+    // Short of the suggestion, but it lifts stock plus orders above the reorder point.
+    await ordered(value.id, 5);
     await draft([{ partId: value.id, quantity: 100 }]);
     expect(await readPart(value.id)).toMatchObject({
-      onOrder: 9,
+      onOrder: 10,
       belowReorderPoint: true,
       reorderNeeded: false,
       suggestedOrderQuantity: 0,
@@ -570,27 +571,74 @@ describe('on-order quantities', () => {
     await adjust(value.id, -1);
     expect(await readPart(value.id)).toMatchObject({
       reorderNeeded: true,
-      suggestedOrderQuantity: 1,
+      suggestedOrderQuantity: 4,
     });
     expect(count(await events(), 'part.reorder_needed')).toBe(2);
   });
 
-  it('never announces a need on receipt, even one that settles at the reorder point', async () => {
-    const value = await part({ initialQuantity: 2, reorderPoint: 5 });
-    const placed = await ordered(value.id, value.suggestedOrderQuantity);
-    await data(receive(placed, [{ lineId: placed.lines[0].id, quantity: 3 }]));
-    expect(await readPart(value.id)).toMatchObject({ onHand: 5, onOrder: 0 });
-    expect(count(await events(), 'part.reorder_needed')).toBe(0);
+  it('clears the need with the suggested order and never announces one on receipt', async () => {
+    const value = await part({ initialQuantity: 7, reorderPoint: 5 });
+    await adjust(value.id, -5);
+    const low = await readPart(value.id);
+    expect(low).toMatchObject({
+      onHand: 2,
+      reorderNeeded: true,
+      suggestedOrderQuantity: 4,
+    });
+    const placed = await ordered(value.id, low.suggestedOrderQuantity);
+    const [line] = placed.lines;
+    expect(await readPart(value.id)).toMatchObject({ reorderNeeded: false });
+    const partial = await data(
+      receive(placed, [{ lineId: line.id, quantity: 3 }])
+    );
+    // Stock lands on the reorder point, but what is still on order lifts it clear.
+    expect(await readPart(value.id)).toMatchObject({
+      onHand: 5,
+      onOrder: 1,
+      reorderNeeded: false,
+    });
+    await data(receive(partial, [{ lineId: line.id, quantity: 1 }]));
+    expect(await readPart(value.id)).toMatchObject({
+      onHand: 6,
+      onOrder: 0,
+      belowReorderPoint: false,
+      reorderNeeded: false,
+      suggestedOrderQuantity: 0,
+    });
+    expect(count(await events(), 'part.reorder_needed')).toBe(1);
   });
 
-  it('drafts an order from reorder suggestions net of what is on order', async () => {
+  it('announces a cancellation only when it leaves the part needing an order', async () => {
+    const value = await part({
+      initialQuantity: 2,
+      reorderPoint: 5,
+      reorderQuantity: 4,
+    });
+    const first = await ordered(value.id, 4);
+    const second = await ordered(value.id, 4);
+    await data(patch(second, { status: 'cancelled' }));
+    expect(await readPart(value.id)).toMatchObject({
+      onOrder: 4,
+      reorderNeeded: false,
+    });
+    expect(count(await events(), 'part.reorder_needed')).toBe(0);
+    await data(patch(first, { status: 'cancelled' }));
+    expect(await readPart(value.id)).toMatchObject({
+      onOrder: 0,
+      reorderNeeded: true,
+      suggestedOrderQuantity: 4,
+    });
+    expect(count(await events(), 'part.reorder_needed')).toBe(1);
+  });
+
+  it('drafts an order from reorder suggestions that count what is on order', async () => {
     const covered = await part({
       sku: 'C-1',
       name: 'Covered',
       initialQuantity: 2,
       reorderPoint: 5,
     });
-    await ordered(covered.id, 3);
+    await ordered(covered.id, 4);
     const partly = await part({
       sku: 'P-1',
       name: 'Alpha filter',
@@ -607,7 +655,7 @@ describe('on-order quantities', () => {
       reorderPoint: 4,
       reorderQuantity: 6,
     });
-    await part({
+    const healthy = await part({
       sku: 'H-1',
       name: 'Healthy',
       initialQuantity: 5,
@@ -627,9 +675,10 @@ describe('on-order quantities', () => {
       initialQuantity: 3,
       reorderPoint: 3,
     });
+    // Sitting on the reorder point still needs ordering, and always something.
     expect(level).toMatchObject({
       reorderNeeded: true,
-      suggestedOrderQuantity: 0,
+      suggestedOrderQuantity: 1,
     });
     const response = await send('/purchase-orders/from-reorder', {
       supplier: 'Acme Industrial',
@@ -640,7 +689,7 @@ describe('on-order quantities', () => {
       number: 'PO-000003',
       supplier: 'Acme Industrial',
       status: 'draft',
-      totalCost: 61,
+      totalCost: 77,
     });
     expect(
       suggested.lines.map(
@@ -651,8 +700,9 @@ describe('on-order quantities', () => {
         ]
       )
     ).toEqual([
-      ['P-1', 4, 4],
+      ['P-1', 8, 4],
       ['F-1', 6, 7.5],
+      ['L-1', 1, 0],
     ]);
     const chosen = await data(
       send('/purchase-orders/from-reorder', {
@@ -664,7 +714,7 @@ describe('on-order quantities', () => {
     await refused(
       send('/purchase-orders/from-reorder', {
         supplier: 'Acme',
-        partIds: [covered.id, level.id, retired.id],
+        partIds: [covered.id, healthy.id, retired.id],
       }),
       409,
       'NOTHING_TO_ORDER'
@@ -720,7 +770,7 @@ describe('on-order quantities', () => {
     );
     expect(capped).toMatchObject({
       lineCount: PURCHASE_ORDER_LINE_LIMIT,
-      totalCost: 1000,
+      totalCost: 1200,
     });
   });
 });

@@ -32,9 +32,9 @@ export type Part = {
   onOrder: number;
   /** On hand at or below the reorder point, whatever is on order. */
   belowReorderPoint: boolean;
-  /** Below the reorder point and not covered by open purchase orders. */
+  /** On hand plus on order at or below the reorder point. */
   reorderNeeded: boolean;
-  /** What still needs ordering after subtracting the quantity on order. */
+  /** Enough to lift on hand plus on order above the reorder point; 0 when not needed. */
   suggestedOrderQuantity: number;
   stockValue: number;
   version: number;
@@ -66,10 +66,20 @@ function part(row: Record<string, unknown>): Part {
   const reorderQuantity = Number(row.reorder_quantity);
   const active = Number(row.active) === 1;
   const below = active && reorderPoint > 0 && onHand <= reorderPoint;
-  const shortfall = below
-    ? Math.max(reorderQuantity, reorderPoint - onHand)
-    : 0;
-  const remaining = clean(shortfall - onOrder);
+  // Reorder on the inventory position (stock plus what is on order), and order enough to
+  // lift it above the reorder point: whole reorder quantities when one is set, otherwise
+  // the gap plus one unit. Ordering exactly the gap would land on the reorder point and
+  // flag the part again the moment the delivery arrives.
+  const position = onHand + onOrder;
+  const reorderNeeded = active && reorderPoint > 0 && position <= reorderPoint;
+  const gap = reorderPoint - position;
+  // EPSILON keeps a gap of whole decimal multiples (1.2 / 0.4 = 2.9999999999999996) from
+  // rounding down to one multiple too few, which would land on the reorder point again.
+  const suggested = !reorderNeeded
+    ? 0
+    : reorderQuantity > 0
+      ? reorderQuantity * (Math.floor(gap / reorderQuantity + EPSILON) + 1)
+      : gap + 1;
   return {
     id: String(row.id),
     sku: String(row.sku),
@@ -83,10 +93,8 @@ function part(row: Record<string, unknown>): Part {
     active,
     onOrder,
     belowReorderPoint: below,
-    // Open orders holding what the part needs keep it off the reorder list. With nothing
-    // on order a part at its reorder point stays listed even when the shortfall is zero.
-    reorderNeeded: below && (onOrder === 0 || remaining > 0),
-    suggestedOrderQuantity: Math.max(0, remaining),
+    reorderNeeded,
+    suggestedOrderQuantity: suggested,
     stockValue: money(onHand * Number(row.unit_cost)),
     version: Number(row.version),
     createdAt: String(row.created_at),
@@ -177,9 +185,9 @@ function assertUniqueSku(
 
 /**
  * Announce `part.reorder_needed` when a change made a part need ordering that did not
- * before: stock fell to its reorder point, an issue outgrew what is on order, or an order
- * covering it was cancelled. Staying in need does not repeat it. `before` is the part as
- * read before the change, inside the same transaction.
+ * before: stock fell, or a cancelled order took its quantity off order, so that on hand
+ * plus on order reached the reorder point. Staying in need does not repeat it. `before`
+ * is the part as read before the change, inside the same transaction.
  */
 export function announceReorder(
   db: DatabaseSync,
@@ -276,8 +284,8 @@ export function postMovement(
     { quantity: change.quantity, balance },
     now
   );
-  // Only falling stock creates a need. A receipt that completes an order exactly at the
-  // reorder point leaves the part listed again, but it was just ordered for: not news.
+  // Only falling stock creates a need. Receipts never announce one: a purchase-order
+  // receipt only moves quantity from on order to on hand, and any other receipt adds.
   if (change.quantity < 0) announceReorder(db, userId, current, now);
   return movement(
     db.prepare('SELECT * FROM part_transactions WHERE id = ?').get(id)!
@@ -440,7 +448,10 @@ export function listPartTransactions(
   };
 }
 
-/** Active parts that need ordering, by name; at most the account's part limit. */
+/**
+ * Active parts that need ordering, by name; at most the account's part limit. What is on
+ * order only adds to stock, so they are all at or below the reorder point on the shelf.
+ */
 export function partsToReorder(db: DatabaseSync, userId: string) {
   return db
     .prepare(

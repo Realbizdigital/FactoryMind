@@ -20,9 +20,9 @@ import {
 
 /**
  * Purchase orders close the spare-parts loop. A draft lists parts, quantities and unit
- * costs; placing it puts the quantities on order, so reorder suggestions stop counting
- * them; receipts post stock into the ledger at the ordered cost. Orders are never deleted:
- * cancelling closes whatever has not been received.
+ * costs; placing it puts the quantities on order, which reorder suggestions count along
+ * with the stock on hand; receipts post stock into the ledger at the ordered cost. Orders
+ * are never deleted: cancelling closes whatever has not been received.
  */
 export const PURCHASE_ORDER_LIMIT = 10000;
 export const OPEN_PURCHASE_ORDER_LIMIT = 200;
@@ -352,8 +352,8 @@ export function createPurchaseOrder(
 }
 
 /**
- * Draft one order for the parts that need ordering, each for its suggested quantity
- * (already net of what is on order) at its current average cost.
+ * Draft one order for the parts that need ordering, each for its suggested quantity (which
+ * lifts on hand plus on order above the reorder point) at its current average cost.
  */
 export function draftReorderPurchase(
   db: DatabaseSync,
@@ -365,12 +365,12 @@ export function draftReorderPurchase(
     const candidates = input.partIds
       ? input.partIds.map((id) => getPart(db, userId, id))
       : partsToReorder(db, userId);
-    const needed = candidates.filter((item) => item.suggestedOrderQuantity > 0);
+    const needed = candidates.filter((item) => item.reorderNeeded);
     if (!needed.length)
       throw new ApiError(
         409,
         'NOTHING_TO_ORDER',
-        'Nothing needs ordering: no active part is below its reorder point beyond what open purchase orders cover.'
+        'Nothing needs ordering: no active part has stock plus open purchase orders at or below its reorder point.'
       );
     if (needed.length > PURCHASE_ORDER_LINE_LIMIT)
       throw new ApiError(

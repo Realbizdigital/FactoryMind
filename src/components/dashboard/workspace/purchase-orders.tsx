@@ -31,10 +31,10 @@ export function PurchaseOrdersSection({
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Draft one order for every active part at or below its reorder point,
-          place it with the supplier, then receive deliveries into stock at the
-          ordered unit cost. Quantities on placed orders count as on order, so
-          those parts stop being suggested for reordering.
+          Draft one order for every part that needs reordering, place it with
+          the supplier, then receive deliveries into stock at the ordered unit
+          cost. Placed orders count with the stock on hand, so a part stops
+          being suggested once they lift it above its reorder point.
         </p>
         <form
           className="grid gap-3 sm:grid-cols-3"
