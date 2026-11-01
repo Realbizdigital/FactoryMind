@@ -23,6 +23,7 @@ All paths below have the `/api/v1` prefix.
 | POST             | /auth/logout-all                  | Session          | No body required                                      |
 | POST             | /auth/password                    | Session          | currentPassword, newPassword                          |
 | GET              | /account/export                   | Session          | JSON download of all owned records                    |
+| GET              | /account/workspace                | Session          | Workspace snapshot in one request                     |
 | GET              | /reports                          | Session          | limit, offset, kind, status, search, since, until     |
 | POST             | /reports                          | Session          | kind, title, summary, metrics, optional clientId      |
 | GET              | /reports/{id}                     | Owner            | UUID                                                  |
@@ -344,6 +345,10 @@ POST `/planning/line` (planning:calculate) models a serial line from `hours` (0.
 - With `demand`: `taktSeconds` = hours x 3600 / demand, `gapUnits` and `meetsDemand` compare daily output, `shortStations` lists every station whose ceiling is below the required rate, and `bottleneckMachinesNeeded` is the bottleneck machine count that would meet demand at current performance (null when it produces nothing).
 
 The model is steady state. Buffers, blocking, starving, changeovers, shared operators and variability are not modeled, so real throughput is usually lower.
+
+## Workspace snapshot
+
+GET `/account/workspace` (browser session only) returns everything the server workspace page shows: `summary`, and pages of `assets`, `workOrders`, `reports`, `alertRules`, active `alerts`, `maintenanceSchedules` and `parts` (newest 100 each, in the same shape as their own endpoints) plus the 20 newest `audit` events. It counts as one request against the 120-per-minute account budget, so refreshing after each change no longer exhausts it.
 
 ## Account data export
 

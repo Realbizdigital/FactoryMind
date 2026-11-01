@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Load the server workspace with one GET /account/workspace request instead of nine. Each change refreshed every list separately, so about a dozen actions in a minute exhausted the 120-request account budget and the page stopped updating until the minute ended.
 - Book parts and labor against work orders: issue parts at the average cost, return unused parts at the cost they were issued at, log technician hours and rates, and see each order's parts, labor and total cost. GET /maintenance-costs reports cost by asset and maintenance type. Work orders gain a cost panel and the workspace a maintenance cost report. Migration 8 adds labor_entries.
 - Add a spare parts inventory: parts with unique SKUs, a stock ledger of receipts and count adjustments with running balances, moving average costing, reorder points with suggested order quantities, inventory:read/inventory:write scopes, summary figures, a workspace panel and export of parts and movements. Migration 7 adds parts and part_transactions.
 - Account export reads every table in one transaction for a consistent snapshot, and refuses requests that browsers mark as coming from another site before spending the five-per-hour export budget.

@@ -25,6 +25,7 @@ import type {
   WorkOrder,
 } from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
+import type { WorkspaceSnapshot } from '@/server/workspace-snapshot';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -37,7 +38,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-type Page<T> = { items: T[]; total: number };
 type Audit = { id: string; event: string; createdAt: string };
 type Summary = ReturnType<
   typeof import('@/server/operations').dashboardSummary
@@ -58,47 +58,21 @@ export function ServerWorkspace() {
   const [signedOut, setSignedOut] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ServerReport | null>(null);
   const load = useCallback(
-    () =>
-      Promise.all([
-        apiRequest<Page<Asset>>('/assets?limit=100'),
-        apiRequest<Page<WorkOrder>>('/work-orders?limit=100'),
-        apiRequest<Page<ServerReport>>('/reports?limit=100'),
-        apiRequest<Summary>('/summary'),
-        apiRequest<Page<Audit>>('/audit?limit=20'),
-        apiRequest<Page<AlertRule>>('/alert-rules?limit=100'),
-        apiRequest<Page<Alert>>('/alerts?status=active&limit=100'),
-        apiRequest<Page<MaintenanceSchedule>>(
-          '/maintenance-schedules?limit=100'
-        ),
-        apiRequest<Page<Part>>('/parts?limit=100'),
-      ]),
+    () => apiRequest<WorkspaceSnapshot>('/account/workspace'),
     []
   );
-  const accept = useCallback(
-    ([
-      a,
-      w,
-      r,
-      s,
-      events,
-      ruleItems,
-      alertItems,
-      scheduleItems,
-      partItems,
-    ]: Awaited<ReturnType<typeof load>>) => {
-      setAssets(a.items);
-      setOrders(w.items);
-      setReports(r.items);
-      setSummary(s);
-      setAudit(events.items);
-      setRules(ruleItems.items);
-      setAlerts(alertItems.items);
-      setSchedules(scheduleItems.items);
-      setParts(partItems.items);
-      setSignedOut(false);
-    },
-    []
-  );
+  const accept = useCallback((snapshot: WorkspaceSnapshot) => {
+    setAssets(snapshot.assets.items);
+    setOrders(snapshot.workOrders.items);
+    setReports(snapshot.reports.items);
+    setSummary(snapshot.summary);
+    setAudit(snapshot.audit.items as Audit[]);
+    setRules(snapshot.alertRules.items);
+    setAlerts(snapshot.alerts.items);
+    setSchedules(snapshot.maintenanceSchedules.items);
+    setParts(snapshot.parts.items);
+    setSignedOut(false);
+  }, []);
   const refresh = useCallback(() => load().then(accept), [load, accept]);
   const fail = useCallback((cause: unknown) => {
     if (cause instanceof BackendRequestError && cause.status === 401)

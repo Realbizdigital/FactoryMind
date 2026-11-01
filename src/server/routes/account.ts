@@ -1,5 +1,7 @@
 import { exportAccount } from '../account-export';
 import { ApiError } from '../errors';
+import { json } from '../http';
+import { workspaceSnapshot } from '../workspace-snapshot';
 import type { Route } from '../routing';
 
 export const accountRoutes: Route[] = [
@@ -29,6 +31,16 @@ export const accountRoutes: Route[] = [
             }
           );
         },
+      },
+    },
+  },
+  {
+    pattern: 'account/workspace',
+    operations: {
+      GET: {
+        access: 'session',
+        handle: ({ db, user, now, requestId }) =>
+          json(workspaceSnapshot(db, user.id, now), requestId),
       },
     },
   },
