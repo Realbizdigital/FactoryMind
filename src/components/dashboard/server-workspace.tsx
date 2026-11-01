@@ -13,6 +13,7 @@ import { OeeReportSection } from './workspace/oee-report';
 import { InventorySection } from './workspace/inventory';
 import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import { FailureParetoSection } from './workspace/failure-pareto';
+import { MeterPlansSection } from './workspace/meter-plans';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -23,6 +24,7 @@ import type {
   Asset,
   FailureCode,
   MaintenanceSchedule,
+  MeterPlan,
   Part,
   WorkOrder,
 } from '@/server/operations';
@@ -59,6 +61,7 @@ export function ServerWorkspace() {
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
   const [parts, setParts] = useState<Part[]>([]);
   const [failureCodes, setFailureCodes] = useState<FailureCode[]>([]);
+  const [meterPlans, setMeterPlans] = useState<MeterPlan[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
@@ -83,6 +86,7 @@ export function ServerWorkspace() {
     setSchedules(snapshot.maintenanceSchedules.items);
     setParts(snapshot.parts.items);
     setFailureCodes(snapshot.failureCodes?.items ?? []);
+    setMeterPlans(snapshot.meterPlans?.items ?? []);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -259,6 +263,12 @@ export function ServerWorkspace() {
           <SchedulesSection
             assets={assets}
             schedules={schedules}
+            busy={busy}
+            perform={perform}
+          />
+          <MeterPlansSection
+            assets={assets}
+            plans={meterPlans}
             busy={busy}
             perform={perform}
           />

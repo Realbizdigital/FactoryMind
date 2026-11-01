@@ -401,6 +401,57 @@ export const scheduleFiltersSchema = paginationSchema
   })
   .strict();
 export type ScheduleInput = z.infer<typeof scheduleSchema>;
+const meterValue = z.number().finite().min(0).max(1e12);
+/** Maintenance due every `interval` units of a telemetry counter (run hours, cycles...). */
+export const meterPlanSchema = z
+  .object({
+    assetId: idSchema,
+    title: z.string().trim().min(1).max(160),
+    description: z.string().max(4000).default(''),
+    priority: priorityLevel.default('medium'),
+    maintenanceType: plannedType.default('preventive'),
+    metric: z.string().trim().min(1).max(64),
+    interval: meterValue.refine((value) => value > 0, 'Must be above zero.'),
+    lead: meterValue.default(0),
+    /** Counter value of the first service; default the latest reading plus one interval. */
+    nextDue: meterValue.optional(),
+    active: z.boolean().default(true),
+    checklist: checklistTemplateSchema.default([]),
+  })
+  .strict()
+  .refine((data) => data.lead < data.interval, {
+    message: 'lead must be smaller than interval.',
+    path: ['lead'],
+  });
+export const meterPlanPatchSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160).optional(),
+    description: z.string().max(4000).optional(),
+    priority: priorityLevel.optional(),
+    maintenanceType: plannedType.optional(),
+    interval: meterValue
+      .refine((value) => value > 0, 'Must be above zero.')
+      .optional(),
+    lead: meterValue.optional(),
+    nextDue: meterValue.optional(),
+    active: z.boolean().optional(),
+    checklist: checklistTemplateSchema.optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const meterPlanFiltersSchema = paginationSchema
+  .extend({
+    assetId: idSchema.optional(),
+    active: z.enum(['true', 'false']).optional(),
+  })
+  .strict();
 const downtimeReasonSchema = z
   .object({
     reason: z.string().trim().min(1).max(80),

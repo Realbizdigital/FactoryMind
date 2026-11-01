@@ -23,6 +23,9 @@ export type WorkOrder = {
   startedAt: string | null;
   completedAt: string | null;
   scheduleId: string | null;
+  /** Set when a usage-based plan opened the order, with the counter value it was due at. */
+  meterPlanId: string | null;
+  meterDue: number | null;
   checklist: { total: number; done: number; requiredOpen: number };
   /** Failure report for corrective work: catalogue codes and production time lost. */
   failure: {
@@ -54,6 +57,8 @@ function order(row: Record<string, unknown>): WorkOrder {
     startedAt: row.started_at === null ? null : String(row.started_at),
     completedAt: row.completed_at === null ? null : String(row.completed_at),
     scheduleId: row.schedule_id === null ? null : String(row.schedule_id),
+    meterPlanId: row.meter_plan_id == null ? null : String(row.meter_plan_id),
+    meterDue: row.meter_due == null ? null : Number(row.meter_due),
     checklist: {
       total: Number(row.checklist_total ?? 0),
       done: Number(row.checklist_done ?? 0),

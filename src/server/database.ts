@@ -152,6 +152,16 @@ ALTER TABLE work_orders ADD COLUMN remedy_code TEXT;
 ALTER TABLE work_orders ADD COLUMN downtime_minutes REAL CHECK(downtime_minutes IS NULL OR (downtime_minutes >= 0 AND downtime_minutes <= 527040));
 `,
   },
+  {
+    version: 15,
+    sql: `
+CREATE TABLE meter_plans (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id), title TEXT NOT NULL, description TEXT NOT NULL, priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), maintenance_type TEXT NOT NULL CHECK(maintenance_type IN ('preventive','inspection')), metric TEXT NOT NULL, interval REAL NOT NULL CHECK(interval > 0), lead REAL NOT NULL CHECK(lead >= 0 AND lead < interval), next_due REAL NOT NULL, last_value REAL, last_reading_at TEXT, last_generated_at TEXT, active INTEGER NOT NULL CHECK(active IN (0,1)), checklist_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(checklist_json)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX meter_plans_asset ON meter_plans(user_id, asset_id, active);
+ALTER TABLE work_orders ADD COLUMN meter_plan_id TEXT REFERENCES meter_plans(id);
+ALTER TABLE work_orders ADD COLUMN meter_due REAL;
+CREATE UNIQUE INDEX work_orders_meter_due ON work_orders(meter_plan_id, meter_due) WHERE meter_plan_id IS NOT NULL;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

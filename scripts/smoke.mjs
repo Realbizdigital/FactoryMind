@@ -393,6 +393,33 @@ try {
   assert.equal(ping.data.attempts, 1);
   assert.equal(ping.data.status, 'pending');
   assert.ok(ping.data.error);
+  // A run-hour counter crossing its service point opens a work order at ingestion.
+  const meter = await request('/meter-plans', {
+    method: 'POST',
+    body: {
+      assetId: id,
+      title: 'Service after 100 run hours',
+      metric: 'run_hours',
+      interval: 100,
+      nextDue: 100,
+    },
+  });
+  assert.equal(meter.response.status, 201);
+  await request(`/assets/${id}/telemetry`, {
+    method: 'POST',
+    body: {
+      samples: [
+        { recordedAt: new Date().toISOString(), readings: { run_hours: 101 } },
+      ],
+    },
+  });
+  const serviced = (await request('/work-orders?limit=100')).data.items.filter(
+    (order) => order.meterPlanId === meter.data.id
+  );
+  assert.equal(serviced.length, 1);
+  assert.equal(serviced[0].meterDue, 100);
+  const pareto = await request('/reliability/pareto');
+  assert.equal(pareto.response.status, 200);
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -557,7 +584,7 @@ try {
   assert.equal((await request('/auth/sessions')).data.items.length, 1);
   cookie = firstCookie;
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, webhooks, team roles and attribution, two-factor sign-in, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, webhooks, team roles and attribution, two-factor sign-in, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
