@@ -6,6 +6,7 @@ import { transaction } from './database';
 import { ApiError, notFound } from './errors';
 import { consumeLimits } from './rate-limit';
 import { digest, equalSecret, verifyPassword } from './security';
+import { openSecret, sealSecret, totpContext } from './secret-box';
 
 /**
  * Time-based one-time passwords (RFC 6238: HMAC-SHA1, 30-second steps, six digits) and
@@ -100,9 +101,14 @@ function state(db: DatabaseSync, userId: string): MfaRow {
     .get(userId);
   if (!row) throw notFound();
   return {
-    secret: row.totp_secret === null ? null : String(row.totp_secret),
+    secret:
+      row.totp_secret === null
+        ? null
+        : openSecret(String(row.totp_secret), totpContext(userId)),
     pending:
-      row.totp_pending_secret === null ? null : String(row.totp_pending_secret),
+      row.totp_pending_secret === null
+        ? null
+        : openSecret(String(row.totp_pending_secret), totpContext(userId)),
     enabledAt:
       row.totp_enabled_at === null ? null : String(row.totp_enabled_at),
     lastStep: row.totp_last_step === null ? null : Number(row.totp_last_step),
@@ -258,7 +264,7 @@ export async function beginMfaSetup(
       );
     const secret = base32Encode(randomBytes(20));
     db.prepare('UPDATE users SET totp_pending_secret = ? WHERE id = ?').run(
-      secret,
+      sealSecret(secret, totpContext(user.id)),
       user.id
     );
     audit(db, user.id, 'mfa.setup_started', user.id, {}, now);
