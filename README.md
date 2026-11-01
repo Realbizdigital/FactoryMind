@@ -56,6 +56,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Production/OEE          | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto                                                                       | Entered or integrated counts; not read from machines         |
 | Inventory               | Spare parts, stock ledger, moving average cost, reorder points and suggestions net of open orders                                                     | No supplier catalogue, price lists or invoices               |
 | Purchasing              | Purchase orders drafted from reorder suggestions, placed, received into stock at the ordered cost, partly received or cancelled                       | No supplier portal, approvals or e-mail to suppliers         |
+| Spreadsheet import      | Assets (as a tree, parents by path) and spare parts with opening stock from CSV; dry-run preview with per-row issues, all-or-nothing apply, templates | 1,000 rows per file; comma-separated CSV only; never deletes |
 | Maintenance cost        | Parts and labor booked to work orders; cost by order, asset and maintenance type                                                                      | Recorded costs and rates; not an accounting system           |
 | Accounts                | Invited registration, hashed passwords, TOTP two-factor authentication with recovery codes, session list and remote sign-out, password change         | No verification email, recovery email or SSO                 |
 | Teams                   | Shared workspaces with admin, planner, technician and viewer roles; one-time invitations; per-member audit attribution; optional mandatory two-factor | One workspace per owner account; no SSO or SCIM provisioning |
@@ -197,6 +198,12 @@ The **Weibull life analysis** panel in the server workspace tells whether an ass
 ### Spare parts and purchase orders
 
 The **Spare parts inventory** panel lists each part with its stock, average cost and status: **Reorder N** when it needs ordering, **N on order** when placed purchase orders cover it. Its note names the parts at or below the reorder point that still need ordering, and separately those already covered. In the **Purchase orders** panel, enter a supplier and select **Draft order from reorder suggestions** to draft one order for every part that needs ordering, at its suggested quantity and current average cost. A part needs ordering when its stock plus what is on order is at or below its reorder point, and the suggestion lifts it above: whole reorder quantities, or the gap plus one unit when no reorder quantity is set. Parts already on an open draft are left out of the next reorder draft and named in the message, so two planners drafting at once do not order the same need twice. Open an order to change the supplier details, quantities and unit costs, remove lines or add parts while it is a draft, then **Place order**; placing is refused for a part that another placed order already lifts above its reorder point. When goods arrive, open the order, adjust the quantity received for each line (it starts at the outstanding quantity) and **Post receipt**: stock rises and the average cost moves exactly as for a manual receipt, and the order becomes partly received or received. A receipt is posted against the order as it was shown, so a double click or a retried request cannot receive the delivery twice. **Cancel** closes an order; for a partly received one, the stock already received stays and only the rest is closed. Orders can hold 200 lines; an account keeps 200 open orders and 10,000 in all. See the [rules and errors](docs/API.md#purchase-orders-and-receiving).
+
+### Spreadsheet imports
+
+Onboarding a plant from spreadsheets uses the **Import from a spreadsheet** panel in the server workspace. Choose **Assets** or **Spare parts**, download the template, fill it in and save it as comma-separated CSV ("CSV UTF-8" in Excel), then upload the file or paste its text and select **Preview import**. Nothing changes yet: the preview lists every row as create, update, no change or has issues, with the columns an update changes and each issue next to its row, highlighted. Fix the sheet and preview again until there are no issues (**Download issues as CSV** helps with long files), then **Apply import**, which makes exactly the previewed changes in one step, or none at all if those assets or parts changed in the meantime, in which case the panel previews again.
+
+Assets are matched by their place in the tree: the `parent` column is a path such as `Plant / Line 1`, and a row updates the asset with that name there or creates it, parents before children whatever the order of the rows. An import never moves or deletes an asset. Parts are matched by SKU, and `initial_quantity` becomes the opening stock of a new part; the stock of existing parts only changes through receipts, issues and counts. Blank cells keep what is stored, so re-importing a file changes nothing. Planners and admins import assets; technicians and up import spare parts. Each file takes up to 1,000 rows, and a workspace can apply 30 imports an hour. See the [columns, rules and errors](docs/API.md#csv-imports).
 
 ### Security posture
 
@@ -366,6 +373,7 @@ Limits are persisted in the database and shared by application processes using t
 | 10 registration attempts/hour | Whole backend database                                   |
 | 5 password changes/15 minutes | Per account, including invalid current-password attempts |
 | 30 work requests/hour         | Per person or API token, across workspaces               |
+| 30 applied CSV imports/hour   | Per workspace, refused imports included; not dry runs    |
 
 Windows are fixed intervals. A 429 response includes Retry-After. Counters survive restarts; operators can prune expired windows with the retention command.
 
@@ -378,6 +386,7 @@ Windows are fixed intervals. A 429 response includes Retry-After. Counters survi
 | Browser reports        | Newest 200 per browser/origin                                   |
 | Browser import         | 1-200 validated records and bounded JSON body                   |
 | Assets                 | 1000 per account                                                |
+| CSV import             | 1000 rows and 500,000 characters per file; 500 issues listed    |
 | Work orders            | 5000 per account; descriptions at most 4000 characters          |
 | Telemetry storage      | 100000 samples per account before pruning                       |
 | Telemetry batch        | 1-100 samples, each with 1-64 named finite readings             |
