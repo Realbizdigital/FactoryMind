@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
+import { SlaBadges } from './sla';
 import { OrderCostsPanel } from './order-costs';
 import { OrderChecklistPanel } from './order-checklist';
 import { FailureReportPanel } from './failure-report';
@@ -200,6 +201,7 @@ export function OrdersSection({
                 {order.maintenanceType ? ` - ${order.maintenanceType}` : ''}
               </p>
               <p className="text-sm">{assignmentSummary(order)}</p>
+              <SlaBadges sla={order.sla} />
               <p className="break-words text-sm text-muted-foreground">
                 {order.description}
               </p>

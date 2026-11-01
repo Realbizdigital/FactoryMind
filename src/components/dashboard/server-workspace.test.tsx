@@ -477,3 +477,70 @@ it('shows the weekly load from the snapshot and offers levelling to roles that e
     screen.queryByRole('button', { name: 'Preview levelling' })
   ).not.toBeInTheDocument();
 });
+
+it('shows SLA targets and order badges from the snapshot and lets planners set targets', async () => {
+  const slaTargets = {
+    items: ['critical', 'high', 'medium', 'low'].map((priority) => ({
+      priority,
+      responseHours: priority === 'critical' ? 1 : null,
+      resolutionHours: priority === 'critical' ? 4 : null,
+      version: priority === 'critical' ? 1 : 0,
+      updatedAt: null,
+    })),
+  };
+  const order = {
+    id: 'order-sla',
+    assetId: null,
+    title: 'Boiler trip',
+    description: '',
+    priority: 'critical',
+    status: 'open',
+    dueAt: null,
+    maintenanceType: 'corrective',
+    assigneeId: null,
+    assigneeName: null,
+    craft: null,
+    estimatedHours: null,
+    scheduledWeek: null,
+    sla: {
+      response: {
+        targetHours: 1,
+        dueAt: '2026-10-28T01:00:00.000Z',
+        stoppedAt: null,
+        state: 'breached',
+        breachedAt: '2026-10-28T01:00:00.000Z',
+      },
+      resolution: null,
+    },
+    version: 1,
+  };
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) =>
+      path === '/account/workspace'
+        ? ({
+            ...snapshot,
+            workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+            workOrders: { ...empty, items: [order], total: 1 },
+            slaTargets,
+          } as never)
+        : (empty as never)
+    );
+  as('planner');
+  render(<ServerWorkspace />);
+  expect(
+    await screen.findByLabelText('Critical response target (hours)')
+  ).toHaveValue(1);
+  expect(screen.getByText(/^Response breached/)).toBeVisible();
+  expect(
+    screen.getByRole('button', { name: 'Calculate compliance' })
+  ).toBeVisible();
+  cleanup();
+  as('technician');
+  render(<ServerWorkspace />);
+  expect(
+    await screen.findByText('Critical: start within 1 h, complete within 4 h.')
+  ).toBeVisible();
+  expect(
+    screen.queryByLabelText('Critical response target (hours)')
+  ).not.toBeInTheDocument();
+});

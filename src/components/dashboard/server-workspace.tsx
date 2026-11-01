@@ -20,6 +20,7 @@ import { WeibullSection } from './workspace/weibull';
 import { TechniciansSection } from './workspace/technicians';
 import { MyWorkSection } from './workspace/my-work';
 import { CapacitySection } from './workspace/capacity';
+import { SlaComplianceSection, SlaTargetsSection } from './workspace/sla';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -34,6 +35,7 @@ import type {
   MeterPlan,
   Part,
   PurchaseOrder,
+  SlaTarget,
   Technician,
   WorkOrder,
   WorkRequest,
@@ -83,6 +85,7 @@ export function ServerWorkspace() {
   const [capacity, setCapacity] = useState<
     WorkspaceSnapshot['capacity'] | null
   >(null);
+  const [slaTargets, setSlaTargets] = useState<SlaTarget[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
@@ -115,6 +118,7 @@ export function ServerWorkspace() {
     setPeople(snapshot.people ?? []);
     setMyWork(snapshot.myWork ?? null);
     setCapacity(snapshot.capacity ?? null);
+    setSlaTargets(snapshot.slaTargets?.items ?? []);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -324,6 +328,15 @@ export function ServerWorkspace() {
             busy={busy}
             perform={perform}
           />
+          <SlaTargetsSection
+            targets={slaTargets}
+            // Targets are configuration: planners and above (assets:write).
+            canManage={['owner', 'admin', 'planner'].includes(
+              workspace?.role ?? ''
+            )}
+            busy={busy}
+            perform={perform}
+          />
           <SchedulesSection
             assets={assets}
             schedules={schedules}
@@ -339,6 +352,7 @@ export function ServerWorkspace() {
             perform={perform}
           />
           <ReliabilitySection assets={assets} />
+          <SlaComplianceSection assets={assets} />
           <MaintenanceCostsSection assets={assets} />
           <FailureParetoSection assets={assets} />
           <WeibullSection

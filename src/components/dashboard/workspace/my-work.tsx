@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
 import { planSummary } from './assignment';
+import { SlaBadges } from './sla';
 const hours = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
@@ -110,6 +111,7 @@ function AssignedOrder({
           .filter(Boolean)
           .join(' - ')}
       </p>
+      <SlaBadges sla={order.sla} />
       <p>
         {order.dueAt ? (
           <>
