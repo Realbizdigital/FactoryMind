@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir -p security-reports
           semgrep scan --config .semgrep.yml --metrics off --disable-version-check --strict --error --sarif --output security-reports/semgrep.sarif src scripts
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: local-security-analysis
@@ -62,7 +62,7 @@ jobs:
         run: |
           mkdir -p security-reports
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=--all --report-format=sarif --report-path=security-reports/gitleaks.sarif .
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: redacted-secret-scan

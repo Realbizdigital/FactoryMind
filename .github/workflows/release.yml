@@ -120,7 +120,7 @@ jobs:
             gh release create "$RELEASE_TAG" --verify-tag --title "FactoryMind $RELEASE_TAG" --notes-file "$notes" --repo "$GITHUB_REPOSITORY"
           fi
           gh release upload "$RELEASE_TAG" release-assets/* --repo "$GITHUB_REPOSITORY"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-image-digest
           path: image-digest.txt
