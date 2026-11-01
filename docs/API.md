@@ -14,53 +14,55 @@ All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{da
 
 All paths below have the `/api/v1` prefix.
 
-| Method           | Path                              | Auth             | Body/query                                            |
-| ---------------- | --------------------------------- | ---------------- | ----------------------------------------------------- |
-| POST             | /auth/register                    | Invitation       | email, name, password, registrationToken              |
-| POST             | /auth/login                       | Public           | email, password                                       |
-| GET              | /auth/me                          | Optional session | Returns nullable user, registrationEnabled            |
-| POST             | /auth/logout                      | Session          | No body required                                      |
-| POST             | /auth/logout-all                  | Session          | No body required                                      |
-| POST             | /auth/password                    | Session          | currentPassword, newPassword                          |
-| GET              | /account/export                   | Session          | JSON download of all owned records                    |
-| GET              | /account/workspace                | Session          | Workspace snapshot in one request                     |
-| GET              | /reports                          | Session          | limit, offset, kind, status, search, since, until     |
-| POST             | /reports                          | Session          | kind, title, summary, metrics, optional clientId      |
-| GET              | /reports/{id}                     | Owner            | UUID                                                  |
-| PATCH            | /reports/{id}                     | Owner            | version and title/summary/status changes              |
-| DELETE           | /reports/{id}                     | Owner            | version                                               |
-| POST             | /reports/import                   | Session          | records: 1-200 browser-format records                 |
-| GET              | /reports/export                   | Session          | Report filters; pagination ignored for export         |
-| GET/POST         | /assets                           | Session          | Pagination / asset fields                             |
-| GET/PATCH        | /assets/{id}                      | Owner            | UUID / version and changed metadata                   |
-| GET/POST         | /assets/{id}/telemetry            | Owner            | Pagination/date-time filters / samples batch          |
-| GET              | /assets/{id}/telemetry/summary    | Owner            | metric, bucket, since, until                          |
-| GET              | /assets/{id}/telemetry/anomalies  | Owner            | metric, since, until, cutoff, projectTo               |
-| GET/POST         | /work-orders                      | Session          | Pagination/status filter / work-order fields          |
-| GET/PATCH        | /work-orders/{id}                 | Owner            | UUID / version and changed fields/status              |
-| POST             | /work-orders/{id}/parts           | Owner            | partId, quantity, kind issue/return, note             |
-| POST             | /work-orders/{id}/labor           | Owner            | technician, hours, hourlyRate, performedAt, note      |
-| DELETE           | /work-orders/{id}/labor/{entryId} | Owner            | UUIDs                                                 |
-| GET              | /work-orders/{id}/costs           | Owner            | UUID                                                  |
-| GET              | /maintenance-costs                | Session          | since, until, assetId                                 |
-| GET              | /reliability                      | Session          | since, until, assetId                                 |
-| GET/POST         | /maintenance-schedules            | Session          | limit, offset, assetId, active / schedule fields      |
-| POST             | /maintenance-schedules/run        | Session          | No body; opens due work orders                        |
-| GET/PATCH/DELETE | /maintenance-schedules/{id}       | Owner            | UUID / version and changed fields / version           |
-| GET/POST         | /production-runs                  | Session          | limit, offset, assetId, since, until / run fields     |
-| GET/PATCH/DELETE | /production-runs/{id}             | Owner            | UUID / version and changed fields / version           |
-| GET              | /oee                              | Session          | since, until, assetId                                 |
-| GET/POST         | /parts                            | Session          | limit, offset, search, lowStock, active / part fields |
-| GET/PATCH        | /parts/{id}                       | Owner            | UUID / version and changed fields                     |
-| GET/POST         | /parts/{id}/transactions          | Owner            | limit, offset / receive or adjust movement            |
-| POST             | /planning/calculate               | Session          | Full capacity plan input                              |
-| POST             | /planning/line                    | Session          | hours, stations, optional demand                      |
-| GET              | /summary                          | Session          | Account totals                                        |
-| GET              | /audit                            | Session          | limit, offset                                         |
-| GET/POST         | /alert-rules                      | Session          | limit, offset, assetId / rule fields                  |
-| GET/PATCH/DELETE | /alert-rules/{id}                 | Owner            | UUID / version and changed fields / version           |
-| GET              | /alerts                           | Session          | limit, offset, status, severity, assetId              |
-| GET/PATCH        | /alerts/{id}                      | Owner            | UUID / status and version                             |
+| Method           | Path                                 | Auth             | Body/query                                            |
+| ---------------- | ------------------------------------ | ---------------- | ----------------------------------------------------- |
+| POST             | /auth/register                       | Invitation       | email, name, password, registrationToken              |
+| POST             | /auth/login                          | Public           | email, password                                       |
+| GET              | /auth/me                             | Optional session | Returns nullable user, registrationEnabled            |
+| POST             | /auth/logout                         | Session          | No body required                                      |
+| POST             | /auth/logout-all                     | Session          | No body required                                      |
+| POST             | /auth/password                       | Session          | currentPassword, newPassword                          |
+| GET              | /account/export                      | Session          | JSON download of all owned records                    |
+| GET              | /account/workspace                   | Session          | Workspace snapshot in one request                     |
+| GET              | /reports                             | Session          | limit, offset, kind, status, search, since, until     |
+| POST             | /reports                             | Session          | kind, title, summary, metrics, optional clientId      |
+| GET              | /reports/{id}                        | Owner            | UUID                                                  |
+| PATCH            | /reports/{id}                        | Owner            | version and title/summary/status changes              |
+| DELETE           | /reports/{id}                        | Owner            | version                                               |
+| POST             | /reports/import                      | Session          | records: 1-200 browser-format records                 |
+| GET              | /reports/export                      | Session          | Report filters; pagination ignored for export         |
+| GET/POST         | /assets                              | Session          | Pagination / asset fields                             |
+| GET/PATCH        | /assets/{id}                         | Owner            | UUID / version and changed metadata                   |
+| GET/POST         | /assets/{id}/telemetry               | Owner            | Pagination/date-time filters / samples batch          |
+| GET              | /assets/{id}/telemetry/summary       | Owner            | metric, bucket, since, until                          |
+| GET              | /assets/{id}/telemetry/anomalies     | Owner            | metric, since, until, cutoff, projectTo               |
+| GET/POST         | /work-orders                         | Session          | Pagination/status filter / work-order fields          |
+| GET/PATCH        | /work-orders/{id}                    | Owner            | UUID / version and changed fields/status              |
+| POST             | /work-orders/{id}/parts              | Owner            | partId, quantity, kind issue/return, note             |
+| POST             | /work-orders/{id}/labor              | Owner            | technician, hours, hourlyRate, performedAt, note      |
+| DELETE           | /work-orders/{id}/labor/{entryId}    | Owner            | UUIDs                                                 |
+| GET              | /work-orders/{id}/costs              | Owner            | UUID                                                  |
+| GET/POST         | /work-orders/{id}/checklist          | Owner            | UUID / description, required                          |
+| PATCH/DELETE     | /work-orders/{id}/checklist/{itemId} | Owner            | done, note / UUIDs                                    |
+| GET              | /maintenance-costs                   | Session          | since, until, assetId                                 |
+| GET              | /reliability                         | Session          | since, until, assetId                                 |
+| GET/POST         | /maintenance-schedules               | Session          | limit, offset, assetId, active / schedule fields      |
+| POST             | /maintenance-schedules/run           | Session          | No body; opens due work orders                        |
+| GET/PATCH/DELETE | /maintenance-schedules/{id}          | Owner            | UUID / version and changed fields / version           |
+| GET/POST         | /production-runs                     | Session          | limit, offset, assetId, since, until / run fields     |
+| GET/PATCH/DELETE | /production-runs/{id}                | Owner            | UUID / version and changed fields / version           |
+| GET              | /oee                                 | Session          | since, until, assetId                                 |
+| GET/POST         | /parts                               | Session          | limit, offset, search, lowStock, active / part fields |
+| GET/PATCH        | /parts/{id}                          | Owner            | UUID / version and changed fields                     |
+| GET/POST         | /parts/{id}/transactions             | Owner            | limit, offset / receive or adjust movement            |
+| POST             | /planning/calculate                  | Session          | Full capacity plan input                              |
+| POST             | /planning/line                       | Session          | hours, stations, optional demand                      |
+| GET              | /summary                             | Session          | Account totals                                        |
+| GET              | /audit                               | Session          | limit, offset                                         |
+| GET/POST         | /alert-rules                         | Session          | limit, offset, assetId / rule fields                  |
+| GET/PATCH/DELETE | /alert-rules/{id}                    | Owner            | UUID / version and changed fields / version           |
+| GET              | /alerts                              | Session          | limit, offset, status, severity, assetId              |
+| GET/PATCH        | /alerts/{id}                         | Owner            | UUID / status and version                             |
 
 Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). GET /api/metrics serves Prometheus metrics only to a scraper presenting the operator's FACTORYMIND_METRICS_TOKEN and answers 404 when none is configured. Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
@@ -386,3 +388,9 @@ POST `/work-orders/{id}/parts` (inventory:write) books `quantity` of an owned pa
 POST `/work-orders/{id}/labor` (work-orders:write) records `technician`, `hours` (above 0, up to 24), `hourlyRate` (default 0), `performedAt` (default now; at most five minutes ahead) and `note`. DELETE `/work-orders/{id}/labor/{entryId}` removes an entry. Cancelled work orders refuse parts and labor with 409 ORDER_CANCELLED. These calls and GET `/work-orders/{id}/costs` (work-orders:read) return the order's net parts by part, its labor entries and `totals` (`partsCost`, `laborHours`, `laborCost`, `totalCost`).
 
 GET `/maintenance-costs` (work-orders:read) totals parts booked (issues net of returns, by movement time) and labor performed (by `performedAt`) in a window (default the 90 days before now, up to 366 days), optionally for one owned asset. `byAsset` lists up to 50 assets, highest cost first, with work not linked to an asset as "No specific asset"; `byType` groups by maintenance type, with unclassified orders as `unclassified`. Costs are the recorded unit costs and hourly rates, not accounting valuations.
+
+## Work-order checklists
+
+Work orders carry an ordered checklist of up to 50 steps, each with a `description` (1-200), a `required` flag (default true), `done`, `doneAt` and a `note`. GET `/work-orders/{id}/checklist` (work-orders:read) lists it with `total`, `done` and `requiredOpen`; every work order response includes the same counts as `checklist`. POST appends a step, PATCH `/work-orders/{id}/checklist/{itemId}` ticks or unticks it (`done`) or sets its `note`, and DELETE removes it (work-orders:write). Ticking an already-done step keeps its original `doneAt`. Steps can change only while the order is open or in progress (409 ORDER_CLOSED). Completing a work order with required steps not done returns 409 CHECKLIST_INCOMPLETE, naming how many remain.
+
+Maintenance schedules accept a `checklist` template (`[{description, required}]`, up to 50). It is copied into every work order the schedule generates; editing the template later does not change orders already generated.

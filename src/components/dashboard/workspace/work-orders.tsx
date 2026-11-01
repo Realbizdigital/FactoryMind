@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
 import { OrderCostsPanel } from './order-costs';
+import { OrderChecklistPanel } from './order-checklist';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 export function OrdersSection({
   assets,
@@ -169,6 +170,13 @@ export function OrdersSection({
                   </Button>
                 ))}
               </div>
+              {order.checklist && (
+                <OrderChecklistPanel
+                  order={order}
+                  busy={busy}
+                  perform={perform}
+                />
+              )}
               <OrderCostsPanel
                 order={order}
                 parts={parts}

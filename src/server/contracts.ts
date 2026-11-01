@@ -271,6 +271,13 @@ const leadBeforeInterval = (data: {
   data.leadDays === undefined ||
   data.intervalDays === undefined ||
   data.leadDays < data.intervalDays;
+export const checklistItemSchema = z
+  .object({
+    description: z.string().trim().min(1).max(200),
+    required: z.boolean().default(true),
+  })
+  .strict();
+export const checklistTemplateSchema = z.array(checklistItemSchema).max(50);
 export const scheduleSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -282,6 +289,7 @@ export const scheduleSchema = z
     leadDays: z.number().int().min(0).max(365).default(0),
     firstDueAt: z.string().datetime({ offset: true }),
     active: z.boolean().default(true),
+    checklist: checklistTemplateSchema.default([]),
   })
   .strict()
   .refine(leadBeforeInterval, {
@@ -299,6 +307,7 @@ export const schedulePatchSchema = z
     leadDays: z.number().int().min(0).max(365).optional(),
     nextDueAt: z.string().datetime({ offset: true }).optional(),
     active: z.boolean().optional(),
+    checklist: checklistTemplateSchema.optional(),
     version: z.number().int().positive(),
   })
   .strict()
@@ -466,3 +475,13 @@ export const maintenanceCostFiltersSchema = z
     until: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
+export const checklistPatchSchema = z
+  .object({
+    done: z.boolean().optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.done !== undefined || data.note !== undefined,
+    'Provide done or note.'
+  );

@@ -11,6 +11,7 @@ import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset } from './assets';
 import { countOrders, insertOrder, WORK_ORDER_LIMIT } from './work-orders';
+import { appendChecklist } from './checklists';
 
 const DAY = 86400000;
 export const SCHEDULE_LIMIT = 500;
@@ -27,6 +28,7 @@ export type MaintenanceSchedule = {
   nextDueAt: string;
   active: boolean;
   lastGeneratedAt: string | null;
+  checklist: { description: string; required: boolean }[];
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -54,6 +56,7 @@ function schedule(row: Record<string, unknown>): MaintenanceSchedule {
     active: Number(row.active) === 1,
     lastGeneratedAt:
       row.last_generated_at === null ? null : String(row.last_generated_at),
+    checklist: JSON.parse(String(row.checklist_json ?? '[]')),
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -128,7 +131,7 @@ export function createSchedule(
     const id = randomUUID();
     const stamp = new Date(now).toISOString();
     db.prepare(
-      'INSERT INTO maintenance_schedules VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)'
+      'INSERT INTO maintenance_schedules (id, user_id, asset_id, title, description, priority, maintenance_type, interval_days, lead_days, next_due_at, active, last_generated_at, version, created_at, updated_at, checklist_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?)'
     ).run(
       id,
       userId,
@@ -142,7 +145,8 @@ export function createSchedule(
       new Date(input.firstDueAt).toISOString(),
       input.active ? 1 : 0,
       stamp,
-      stamp
+      stamp,
+      JSON.stringify(input.checklist)
     );
     audit(db, userId, 'maintenance_schedule.created', id, {}, now);
     return getSchedule(db, userId, id);
@@ -173,7 +177,7 @@ export function patchSchedule(
         'leadDays must be shorter than intervalDays.'
       );
     db.prepare(
-      'UPDATE maintenance_schedules SET asset_id = ?, title = ?, description = ?, priority = ?, maintenance_type = ?, interval_days = ?, lead_days = ?, next_due_at = ?, active = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE maintenance_schedules SET asset_id = ?, title = ?, description = ?, priority = ?, maintenance_type = ?, interval_days = ?, lead_days = ?, next_due_at = ?, active = ?, checklist_json = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.assetId === undefined ? old.assetId : input.assetId,
       input.title ?? old.title,
@@ -184,6 +188,7 @@ export function patchSchedule(
       leadDays,
       input.nextDueAt ? new Date(input.nextDueAt).toISOString() : old.nextDueAt,
       (input.active ?? old.active) ? 1 : 0,
+      JSON.stringify(input.checklist ?? old.checklist),
       new Date(now).toISOString(),
       id,
       userId
@@ -290,6 +295,7 @@ export function runSchedules(
         },
         now
       );
+      appendChecklist(db, userId, workOrderId, value.checklist, now);
       audit(
         db,
         userId,

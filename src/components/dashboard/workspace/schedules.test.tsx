@@ -6,7 +6,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { describeRun, SchedulesSection } from './schedules';
+import { describeRun, parseChecklist, SchedulesSection } from './schedules';
 import { apiRequest } from '@/lib/api-client';
 import type { Asset, MaintenanceSchedule } from '@/server/operations';
 import type { Perform } from './types';
@@ -28,6 +28,7 @@ const schedule: MaintenanceSchedule = {
   nextDueAt: '2026-11-30T08:00:00.000Z',
   active: true,
   lastGeneratedAt: null,
+  checklist: [],
   version: 5,
   createdAt: '2026-10-01T00:00:00.000Z',
   updatedAt: '2026-10-01T00:00:00.000Z',
@@ -106,6 +107,12 @@ it('creates a schedule from the planned task fields', async () => {
   fireEvent.change(screen.getByLabelText('Planned priority'), {
     target: { value: 'high' },
   });
+  fireEvent.change(
+    screen.getByLabelText(
+      'Checklist steps (one per line; start with ? if optional)'
+    ),
+    { target: { value: 'Check belts\n\n? Photograph wear' } }
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }));
   await waitFor(() =>
     expect(apiRequest).toHaveBeenCalledWith('/maintenance-schedules', {
@@ -118,6 +125,10 @@ it('creates a schedule from the planned task fields', async () => {
         intervalDays: 14,
         leadDays: 2,
         firstDueAt: new Date('2026-11-15T07:30').toISOString(),
+        checklist: [
+          { description: 'Check belts', required: true },
+          { description: 'Photograph wear', required: false },
+        ],
       }),
     })
   );
@@ -190,4 +201,30 @@ it('runs generation, pauses, resumes and deletes with current versions', async (
 it('names unlisted assets', () => {
   view([{ ...schedule, assetId: 'gone' }]);
   expect(screen.getByText(/on an unlisted asset/)).toBeInTheDocument();
+});
+
+it('parses checklist templates with optional steps', () => {
+  expect(parseChecklist(' One \n?Two\n? \n\nThree')).toEqual([
+    { description: 'One', required: true },
+    { description: 'Two', required: false },
+    { description: 'Three', required: true },
+  ]);
+  expect(parseChecklist('')).toEqual([]);
+});
+it('shows how many checklist steps a schedule carries', () => {
+  view([
+    { ...schedule, checklist: [{ description: 'Check', required: true }] },
+  ]);
+  expect(screen.getByText(/1 checklist step\./)).toBeInTheDocument();
+  cleanup();
+  view([
+    {
+      ...schedule,
+      checklist: [
+        { description: 'A', required: true },
+        { description: 'B', required: false },
+      ],
+    },
+  ]);
+  expect(screen.getByText(/2 checklist steps\./)).toBeInTheDocument();
 });

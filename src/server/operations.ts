@@ -9,3 +9,4 @@ export * from './operations/schedules';
 export * from './operations/production';
 export * from './operations/inventory';
 export * from './operations/costs';
+export * from './operations/checklists';
