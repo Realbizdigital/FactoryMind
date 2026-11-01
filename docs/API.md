@@ -92,6 +92,10 @@ All paths below have the `/api/v1` prefix.
 | POST             | /purchase-orders/from-reorder                            | Session                 | supplier, optional partIds                                  |
 | GET/PATCH        | /purchase-orders/{id}                                    | Owner                   | UUID / version, draft fields or status                      |
 | POST             | /purchase-orders/{id}/receipts                           | Owner                   | lines (lineId, quantity), note, version                     |
+| POST             | /imports/assets                                          | Session                 | csv, dryRun, planHash; asset rows matched by path           |
+| GET              | /imports/assets/template                                 | Session                 | CSV header row of an asset import                           |
+| POST             | /imports/parts                                           | Session                 | csv, dryRun, planHash; part rows matched by SKU             |
+| GET              | /imports/parts/template                                  | Session                 | CSV header row of a part import                             |
 | POST             | /planning/calculate                                      | Session                 | Full capacity plan input                                    |
 | POST             | /planning/line                                           | Session                 | hours, stations, optional demand                            |
 | GET              | /summary                                                 | Session                 | Account totals                                              |
@@ -251,21 +255,21 @@ POST /planning/calculate requires hours, machines, cycleSeconds, availability, p
 
 ## Errors and client behavior
 
-| Status | Typical codes                                                                            | Client action                                                        |
-| ------ | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 400    | VALIDATION_ERROR, INVALID_JSON, INVALID_QUERY, INVALID_TIMESTAMP                         | Correct input; do not retry unchanged                                |
-| 401    | AUTH_REQUIRED, INVALID_CREDENTIALS                                                       | Sign in or correct credentials                                       |
-| 403    | ORIGIN_REJECTED, REGISTRATION_DISABLED                                                   | Match configured origin or obtain valid invitation                   |
-| 404    | NOT_FOUND                                                                                | Treat as missing/unavailable; foreign IDs intentionally look missing |
-| 405    | METHOD_NOT_ALLOWED                                                                       | Follow Allow and documented method                                   |
-| 409    | VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, STORAGE_LIMIT, ASSET_RETIRED | Reload/reconcile or resolve resource/retention policy                |
-| 413    | BODY_TOO_LARGE                                                                           | Reduce the actual streamed request size                              |
-| 415    | UNSUPPORTED_MEDIA_TYPE                                                                   | Use application/json                                                 |
-| 429    | RATE_LIMITED                                                                             | Back off using Retry-After; avoid retry storms                       |
-| 500    | INTERNAL_ERROR                                                                           | Retain requestId for operator diagnostics                            |
-| 503    | BACKEND_UNAVAILABLE                                                                      | Operator must fix configuration or storage                           |
+| Status | Typical codes                                                                                          | Client action                                                        |
+| ------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| 400    | VALIDATION_ERROR, INVALID_JSON, INVALID_QUERY, INVALID_TIMESTAMP, IMPORT_INVALID                       | Correct input; do not retry unchanged                                |
+| 401    | AUTH_REQUIRED, INVALID_CREDENTIALS                                                                     | Sign in or correct credentials                                       |
+| 403    | ORIGIN_REJECTED, REGISTRATION_DISABLED                                                                 | Match configured origin or obtain valid invitation                   |
+| 404    | NOT_FOUND                                                                                              | Treat as missing/unavailable; foreign IDs intentionally look missing |
+| 405    | METHOD_NOT_ALLOWED                                                                                     | Follow Allow and documented method                                   |
+| 409    | VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, STORAGE_LIMIT, ASSET_RETIRED, PLAN_CHANGED | Reload/reconcile or resolve resource/retention policy                |
+| 413    | BODY_TOO_LARGE                                                                                         | Reduce the actual streamed request size                              |
+| 415    | UNSUPPORTED_MEDIA_TYPE                                                                                 | Use application/json                                                 |
+| 429    | RATE_LIMITED                                                                                           | Back off using Retry-After; avoid retry storms                       |
+| 500    | INTERNAL_ERROR                                                                                         | Retain requestId for operator diagnostics                            |
+| 503    | BACKEND_UNAVAILABLE                                                                                    | Operator must fix configuration or storage                           |
 
-Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
+Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), telemetry 256000, planning 8000, CSV imports 1600000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
 
 Private API traffic also uses a 120/minute account cap. Login, registration and password changes have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
 
@@ -289,7 +293,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | Scope              | Operations                                                               |
 | ------------------ | ------------------------------------------------------------------------ |
 | assets:read        | List/get owned assets                                                    |
-| assets:write       | Create/edit owned assets                                                 |
+| assets:write       | Create/edit owned assets; import them from CSV                           |
 | telemetry:read     | List telemetry, summaries and anomaly scans                              |
 | telemetry:write    | Ingest telemetry                                                         |
 | reports:read       | List/get/export reports                                                  |
@@ -304,7 +308,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | production:read    | List/get production runs; OEE report                                     |
 | production:write   | Record/edit/delete production runs                                       |
 | inventory:read     | List/get parts and their stock ledger                                    |
-| inventory:write    | Parts, stock movements, issue/return to orders                           |
+| inventory:write    | Parts, stock movements, issue/return to orders; import parts from CSV    |
 | requests:write     | POST /work-requests (report a problem)                                   |
 
 Each operation's required scope is also published as `x-required-scope` in OpenAPI.
@@ -477,6 +481,24 @@ Maintenance schedules accept a `checklist` template (`[{description, required}]`
 Assets can be nested up to six levels (for example site, area, line, cell, machine, component). Send `parentId` when creating an asset, or PATCH `/assets/{id}` with `parentId` to move it and everything below it; `null` moves it to the top level. A parent the account does not own returns 404. Placing an asset under itself or one of its descendants returns 409 ASSET_CYCLE, and a move that would push any asset below the sixth level returns 409 HIERARCHY_TOO_DEEP. Moves are audited as `asset.updated` with `moved: true`.
 
 GET `/assets?parentId={id}` lists direct children. GET `/assets/{id}/hierarchy` (assets:read) returns the `asset`, its `ancestors` from the top of the tree down to the parent, every `descendant` with its `depth` below the asset, and `totals` with the subtree's asset count and counts by status. GET `/work-orders?assetId={id}&includeDescendants=true` lists work orders for the asset and everything below it, so a line's backlog includes its machines. Asset-bound tokens can still read their own asset (including its `parentId`) but receive 403 ASSET_BOUND_TOKEN from the hierarchy endpoint and the `parentId` filter, which would reveal other assets.
+
+## CSV imports
+
+POST `/imports/assets` (assets:write) and POST `/imports/parts` (inventory:write) register assets or spare parts from a spreadsheet. The JSON body is `{ "csv": "...", "dryRun": true, "planHash": "..." }`. `csv` is RFC 4180 text of up to 500,000 characters: a header row naming the columns, then at most 1,000 rows. Quoted cells may hold commas, line breaks and quotes written twice (`""`); a UTF-8 byte-order mark and CRLF or LF line breaks are accepted, and rows whose cells are all empty are skipped. Header names ignore case, spaces, hyphens and underscores (`Unit cost` is `unit_cost`) and columns may come in any order; an unknown or repeated column is an issue, never ignored. GET `/imports/assets/template` and GET `/imports/parts/template` (same scopes) download the header row as a UTF-8 CSV file.
+
+| Import | Columns                                                                                                            | A row matches                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Assets | `name` (required), `equipment_type`, `location`, `status`, `parent`                                                | The asset at its path: `parent`, such as `Plant / Line 1`, then `name`, compared without case |
+| Parts  | `sku` (required), `name`, `unit`, `unit_cost`, `initial_quantity`, `reorder_point`, `reorder_quantity`, `location` | The part with that SKU, compared without case like the unique SKUs themselves                 |
+
+A row that matches updates the record; one that does not creates it. Blank cells keep the stored value of a record being updated and take the default of POST `/assets` or POST `/parts` for a new one, so an import never clears a field. Values meet the same limits as those endpoints; statuses ignore case. Numbers are plain decimals such as `12.5`, `.75` or `1E+06`: `1,5` or `$3` are reported, not guessed at.
+
+- Assets: the path identifies an asset, so an import never moves one and cannot form a cycle. A parent must already exist or be created by another row, in any order, and parents are created before their children. Paths have at most six levels, and names in an import cannot contain `/`. Two stored assets with the same name under the same parent make a row at that path an issue until one is renamed. New assets count toward the 1,000-asset limit.
+- Parts: `initial_quantity` is received into the stock ledger as the opening balance of a new part at its `unit_cost`, exactly like `initialQuantity` on POST `/parts`. The stock of a stored part never changes through an import (record a count adjustment instead), so `initial_quantity` is ignored for it and importing the same file twice changes nothing. A changed `unit_cost` revalues the part, as PATCH does. New parts count toward the 5,000-part limit and opening balances toward the 200,000-movement ledger limit.
+
+`dryRun` defaults to true, which only reports what the import would do: `{kind, dryRun, applied, summary, rows, issues, planHash}`. `summary` counts `rows`, `create`, `update`, `unchanged`, `invalid` and `issues`. `rows` gives each data row's `row` number as a spreadsheet numbers it (the header is row 1), its `key` (the path or SKU as written), its `action` and, for an update, the columns it `changes`. `issues` lists the first 500 problems as `{row, field, message}`; `field` is the column, or null for the whole row, and `row` is null for the whole file. A file that cannot be parsed, has more than 1,000 rows or an unreadable header has no rows, only that issue. `planHash` identifies the writes and the versions of the records they update, and is null while there are issues.
+
+With `dryRun: false` the import plans again inside one transaction and writes everything or nothing. Any issue answers 400 IMPORT_INVALID with `error.issues`. Send the `planHash` of the dry run that was reviewed: if the import would now write something else (a record a row updates was edited, or a matching record was added, since the preview), it answers 409 PLAN_CHANGED and writes nothing, and a new dry run shows the difference. Without `planHash` the import applies whatever the file means at that moment. The response is the report with `applied: true`. Records are audited as `asset.created`, `asset.updated`, `part.created` or `part.updated` with `source: "import"`, opening balances as `part.receive`, and each import that writes as `import.applied` with its counts.
 
 ## Webhooks
 
