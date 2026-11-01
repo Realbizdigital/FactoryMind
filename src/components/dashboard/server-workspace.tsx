@@ -18,6 +18,7 @@ import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import { FailureParetoSection } from './workspace/failure-pareto';
 import { MeterPlansSection } from './workspace/meter-plans';
 import { WeibullSection } from './workspace/weibull';
+import { ReliabilityGrowthSection } from './workspace/reliability-growth';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -310,6 +311,10 @@ export function ServerWorkspace() {
             failureCodes={failureCodes}
             busy={busy}
             perform={perform}
+          />
+          <ReliabilityGrowthSection
+            assets={assets}
+            failureCodes={failureCodes}
           />
           <InventorySection parts={parts} busy={busy} perform={perform} />
           <PurchaseOrdersSection
