@@ -269,7 +269,7 @@ Use work-orders:read scope for this query; restricted asset tokens retain their 
 
 ## Condition monitoring alerts
 
-Alert rules watch one numeric telemetry metric on one owned asset. POST `/alert-rules` accepts `assetId`, `name` (1-120), `metric` (1-64, the literal reading key), `operator` (`gt`, `gte`, `lt`, `lte`), finite `threshold`, optional `severity=warning|critical` (default warning), `enabled` (default true) and `createWorkOrder` (default false). Accounts may keep 200 rules. PATCH requires `version` plus at least one changed field; omitted fields keep their stored values. DELETE requires `version`, resolves the rule's active alert and keeps alert history with `ruleId: null`.
+Alert rules watch one numeric telemetry metric on one owned asset. POST `/alert-rules` accepts `assetId`, `name` (1-120), `metric` (1-64, the literal reading key), `operator` (`gt`, `gte`, `lt`, `lte`), finite `threshold`, optional `severity=warning|critical` (default warning), `enabled` (default true) and `createWorkOrder` (default false). Accounts may keep 200 rules. PATCH requires `version` plus at least one changed field; omitted fields keep their stored values. Changing `metric`, `operator` or `threshold` resolves the rule's active alert (audit reason `rule_changed`), so the next breach opens a new alert with the new condition; other edits leave it open. DELETE requires `version`, resolves the rule's active alert (reason `rule_deleted`) and keeps alert history with `ruleId: null`.
 
 Enabled rules are evaluated inside the telemetry ingestion transaction, in recorded-time order, for every newly stored sample that contains the metric. Replayed batches are not evaluated again, and alerting never rejects telemetry.
 
