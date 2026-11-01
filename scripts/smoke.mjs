@@ -270,6 +270,23 @@ try {
   const oee = await request('/oee');
   assert.equal(oee.data.runCount, 1);
   assert.equal(oee.data.downtime[0].reason, 'Changeover');
+  const part = await request('/parts', {
+    method: 'POST',
+    body: {
+      sku: 'SMOKE-1',
+      name: 'Smoke bearing',
+      unitCost: 10,
+      initialQuantity: 4,
+      reorderPoint: 5,
+    },
+  });
+  assert.equal(part.response.status, 201);
+  assert.equal(part.data.belowReorderPoint, true);
+  const receipt = await request(`/parts/${part.data.id}/transactions`, {
+    method: 'POST',
+    body: { kind: 'receive', quantity: 4, unitCost: 14 },
+  });
+  assert.equal(receipt.data.part.unitCost, 12);
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -347,7 +364,7 @@ try {
   );
   assert.equal((await request('/assets', { bearer })).response.status, 401);
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

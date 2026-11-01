@@ -377,3 +377,68 @@ export const oeeFiltersSchema = z
   })
   .strict();
 export type ProductionRunInput = z.infer<typeof productionRunSchema>;
+const quantity = z.number().finite().positive().max(1e9);
+const money = z.number().finite().min(0).max(1e9);
+export const partSchema = z
+  .object({
+    sku: z.string().trim().min(1).max(64),
+    name: z.string().trim().min(1).max(120),
+    unit: z.string().trim().min(1).max(16).default('each'),
+    unitCost: money.default(0),
+    initialQuantity: z.number().finite().min(0).max(1e9).default(0),
+    reorderPoint: z.number().finite().min(0).max(1e9).default(0),
+    reorderQuantity: z.number().finite().min(0).max(1e9).default(0),
+    location: z.string().trim().max(120).default(''),
+  })
+  .strict();
+export const partPatchSchema = z
+  .object({
+    sku: z.string().trim().min(1).max(64).optional(),
+    name: z.string().trim().min(1).max(120).optional(),
+    unit: z.string().trim().min(1).max(16).optional(),
+    unitCost: money.optional(),
+    reorderPoint: z.number().finite().min(0).max(1e9).optional(),
+    reorderQuantity: z.number().finite().min(0).max(1e9).optional(),
+    location: z.string().trim().max(120).optional(),
+    active: z.boolean().optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const partFiltersSchema = paginationSchema
+  .extend({
+    search: z.string().trim().max(120).optional(),
+    lowStock: z.enum(['true', 'false']).optional(),
+    active: z.enum(['true', 'false']).optional(),
+  })
+  .strict();
+export const stockMovementSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('receive'),
+      quantity,
+      unitCost: money.optional(),
+      note: z.string().trim().max(500).default(''),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('adjust'),
+      quantity: z
+        .number()
+        .finite()
+        .min(-1e9)
+        .max(1e9)
+        .refine((value) => value !== 0, 'Adjust by a nonzero quantity.'),
+      note: z.string().trim().min(1).max(500),
+    })
+    .strict(),
+]);
+export type PartInput = z.infer<typeof partSchema>;
+export type StockMovement = z.infer<typeof stockMovementSchema>;
