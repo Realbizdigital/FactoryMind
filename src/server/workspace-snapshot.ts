@@ -102,6 +102,13 @@ export function workspaceSnapshot(
     people: roleAllows(role, 'assets:write')
       ? operations.workspacePeople(db, userId)
       : [],
+    // The weekly load board's default horizon.
+    capacity: operations.capacityReport(
+      db,
+      userId,
+      contract.capacityFiltersSchema.parse({}),
+      now
+    ),
   };
 }
 export type WorkspaceSnapshot = ReturnType<typeof workspaceSnapshot>;

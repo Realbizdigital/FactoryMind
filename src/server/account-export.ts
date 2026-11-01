@@ -12,6 +12,7 @@ import {
   getAlert,
   getAlertRule,
   getAsset,
+  getMeterPlan,
   getOrder,
   getPart,
   getProductionRun,
@@ -85,6 +86,9 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       workOrders: owned('work_orders').map((id) => getOrder(db, user.id, id)),
       maintenanceSchedules: owned('maintenance_schedules').map((id) =>
         getSchedule(db, user.id, id)
+      ),
+      meterPlans: owned('meter_plans').map((id) =>
+        getMeterPlan(db, user.id, id)
       ),
       alertRules: owned('alert_rules').map((id) =>
         getAlertRule(db, user.id, id)

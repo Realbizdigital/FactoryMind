@@ -8634,6 +8634,13 @@
                         "$ref": "#/components/schemas/MaintenanceSchedule"
                       }
                     },
+                    "meterPlans": {
+                      "type": "array",
+                      "maxItems": 500,
+                      "items": {
+                        "$ref": "#/components/schemas/MeterPlan"
+                      }
+                    },
                     "alertRules": {
                       "type": "array",
                       "items": {
@@ -27396,6 +27403,10 @@
               "additionalProperties": false
             },
             "description": "The owner and current members by name, who can be linked as technicians; empty for roles without assets:write. Email addresses are never included."
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/CapacityReport",
+            "description": "GET /planning/capacity for the default four weeks, for the weekly load board."
           }
         },
         "required": [
@@ -27416,7 +27427,8 @@
           "crafts",
           "technicians",
           "myWork",
-          "people"
+          "people",
+          "capacity"
         ],
         "additionalProperties": false
       },

@@ -72,6 +72,9 @@ it('returns every workspace list with the same content as the individual endpoin
     title: 'Tension belt',
     assigneeId: own.id,
     priority: 'high',
+    craft: 'Mechanical',
+    estimatedHours: 3,
+    scheduledWeek: '2026-W45',
   });
   await post(
     '/assets',
@@ -111,6 +114,8 @@ it('returns every workspace list with the same content as the individual endpoin
   expect(snapshot.people).toEqual([
     { userId: fixture.alice.id, name: 'alice' },
   ]);
+  expect(snapshot.capacity).toEqual(await single('/planning/capacity'));
+  expect(snapshot.capacity.weeks).toHaveLength(4);
   expect(snapshot.summary).toEqual(await single('/summary'));
   expect(snapshot.audit.limit).toBe(20);
   expect(

@@ -239,6 +239,53 @@ it('exports crafts, technicians and assignments without other workspaces', async
   expect(JSON.stringify(document)).not.toMatch(/Welding|Bob crew/);
 });
 
+it('exports planned weeks and the planned work of schedules and meter plans', async () => {
+  await post('/crafts', { name: 'Mechanical' });
+  const press = await post('/assets', {
+    name: 'Press',
+    equipmentType: 'Press',
+  });
+  const schedule = await post('/maintenance-schedules', {
+    title: 'Grease press',
+    intervalDays: 30,
+    firstDueAt: new Date(fixture.now() + 86400000).toISOString(),
+    craft: 'Mechanical',
+    estimatedHours: 1.5,
+  });
+  const plan = await post('/meter-plans', {
+    assetId: press.id,
+    title: 'Replace seals',
+    metric: 'strokes',
+    interval: 100000,
+    estimatedHours: 6,
+  });
+  const foreign = await post(
+    '/assets',
+    { name: 'Foreign press', equipmentType: 'Press' },
+    fixture.bob.cookie
+  );
+  const bobs = await post(
+    '/meter-plans',
+    { assetId: foreign.id, title: 'Not mine', metric: 'x', interval: 1 },
+    fixture.bob.cookie
+  );
+  expect(bobs.title).toBe('Not mine');
+  const order = await post('/work-orders', {
+    title: 'Align press',
+    scheduledWeek: '2026-W46',
+  });
+  const document = JSON.parse(
+    await (await fixture.request('/account/export')).text()
+  );
+  expect(document.maintenanceSchedules).toMatchObject([
+    { id: schedule.id, craft: 'Mechanical', estimatedHours: 1.5 },
+  ]);
+  expect(document.meterPlans).toEqual([plan]);
+  expect(document.workOrders).toMatchObject([
+    { id: order.id, scheduledWeek: '2026-W46' },
+  ]);
+});
+
 it('bounds large histories and limits repeated exports', async () => {
   const asset = await post('/assets', { name: 'Fan', equipmentType: 'Fan' });
   const stamp = new Date(fixture.now()).toISOString();
