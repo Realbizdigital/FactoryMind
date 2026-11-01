@@ -126,7 +126,7 @@ CREATE TABLE recovery_codes (user_id TEXT NOT NULL REFERENCES users(id) ON DELET
 ALTER TABLE sessions ADD COLUMN id TEXT;
 ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN last_seen_ms INTEGER;
-UPDATE sessions SET id = lower(hex(randomblob(16))) WHERE id IS NULL;
+UPDATE sessions SET id = (SELECT lower(substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-4' || substr(h, 14, 3) || '-8' || substr(h, 18, 3) || '-' || substr(h, 21, 12)) FROM (SELECT hex(randomblob(16)) AS h WHERE sessions.token_hash IS NOT NULL)) WHERE id IS NULL;
 CREATE UNIQUE INDEX sessions_public_id ON sessions(id);
 `,
   },
