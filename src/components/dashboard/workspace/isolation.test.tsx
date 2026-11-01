@@ -318,6 +318,9 @@ describe('permit panel', () => {
       .parentElement!;
     const second = screen.getByText('2. Hydraulic - Valve HV-2').parentElement!;
     expect(screen.getByText(/1 of 2 points isolated/)).toBeInTheDocument();
+    const print = screen.getByRole('link', { name: 'Print PTW-000002' });
+    expect(print).toHaveAttribute('href', '/permits/ptw-2');
+    expect(print).toHaveAttribute('target', '_blank');
     expect(first).toHaveTextContent('Applied by Ana Ruiz at');
     expect(first).toHaveTextContent('(recorded by Alice)');
     expect(second).toHaveTextContent('Not applied.');
@@ -510,6 +513,10 @@ it('lists the permits in force with how far each isolates its asset', () => {
     /PTW-000002Press 4Replace dieAlice, .*1 of 2 isolated - not safe to work/
   );
   expect(rows[1]).toHaveTextContent(/PTW-000003.*1 of 1 isolated$/);
+  expect(screen.getByRole('link', { name: 'PTW-000003' })).toHaveAttribute(
+    'href',
+    '/permits/ptw-3'
+  );
   cleanup();
   render(<PermitsInForceSection permits={[]} />);
   expect(screen.getByText('No permits in force.')).toBeInTheDocument();

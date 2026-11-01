@@ -359,7 +359,7 @@ Work orders report `isolation`: `required` when their asset has a procedure, and
 - While a permit is in force the order cannot be completed or moved to another asset (409 PERMIT_OPEN): record every isolation removed and close the permit first.
 - Cancelling the order closes its permit as `cancelled`, audited as `permit.cancelled` with `stillApplied`, the points never recorded as removed; cancelling says nothing about the locks, so the permit keeps showing them as applied. Closed and cancelled permits stay closed: reopened work needs a new permit to start.
 
-Every path that opens work (POST `/work-orders`, accepted requests, schedules, usage-based plans and alert rules) opens it as `open`, so it all starts under the same rule, and the database refuses the same changes itself whatever writes them. Work started before its asset had a procedure can still be completed, since no permit is in force to hold it. These records support a site's lockout/tagout practice; they do not lock anything.
+Every path that opens work (POST `/work-orders`, accepted requests, schedules, usage-based plans and alert rules) opens it as `open`, so it all starts under the same rule, and the database refuses the same changes itself whatever writes them. Work started before its asset had a procedure can still be completed, since no permit is in force to hold it. The app prints a permit at `/permits/{id}` (a page for a signed-in browser, not part of the API): its equipment, work and note, each isolation point with what has been recorded against it and blanks for the rest, and blanks for the issuer's, the person in charge's and the hand-back signatures. These records support a site's lockout/tagout practice; they do not lock anything.
 
 ## Capacity planning
 

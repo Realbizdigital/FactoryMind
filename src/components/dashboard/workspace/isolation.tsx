@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useState } from 'react';
+import Link from 'next/link';
 import { apiRequest } from '@/lib/api-client';
 import type {
   Asset,
@@ -308,6 +309,20 @@ export function permitSummary(order: Pick<WorkOrder, 'status' | 'isolation'>) {
   return ended ?? 'none issued';
 }
 
+/** The printable permit, in a new tab so the workspace stays where it was. */
+function PrintLink({ permit, label }: { permit: Permit; label?: string }) {
+  return (
+    <Link
+      href={`/permits/${permit.id}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline"
+    >
+      {label ?? `Print ${permit.number}`}
+    </Link>
+  );
+}
+
 function StepRecord({ point }: { point: PermitIsolation }) {
   const steps = (['applied', 'verified', 'removed'] as const).filter(
     (name) => point[name]
@@ -396,7 +411,7 @@ export function PermitPanel({
               {current.number} issued by {current.issuedByName} at{' '}
               <time dateTime={current.issuedAt}>{when(current.issuedAt)}</time>.{' '}
               {isolatedPoints(current)} of {current.isolations.length} points
-              isolated.
+              isolated. <PrintLink permit={current} />
             </p>
             {current.note && (
               <p className="break-words text-muted-foreground">
@@ -540,7 +555,8 @@ export function PermitPanel({
                 </time>
                 {permit.restored
                   ? '.'
-                  : ', with isolations not recorded as removed.'}
+                  : ', with isolations not recorded as removed.'}{' '}
+                <PrintLink permit={permit} />
               </li>
             ))}
           </ul>
@@ -581,7 +597,7 @@ export function PermitsInForceSection({ permits }: { permits: Permit[] }) {
               {permits.map((permit) => (
                 <tr key={permit.id} className="border-t">
                   <th scope="row" className="py-2 font-normal">
-                    {permit.number}
+                    <PrintLink permit={permit} label={permit.number} />
                   </th>
                   <td>{permit.assetName}</td>
                   <td>{permit.workOrderTitle}</td>
