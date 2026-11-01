@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Maintenance
+
+- Add crafts, technicians and work assignment. Each workspace keeps a catalogue of crafts (free names of up to 60 characters, unique ignoring case, 50 per workspace) and up to 100 technicians: a member, the owner included, linked by user ID and shown under their account name, or a contractor with a unique name, each with up to 20 crafts and 0-168 available hours a week. Both are read under work-orders:read, configured under assets:write (planners and above), versioned, retired rather than deleted and audited; a member who leaves or is removed has their technician record retired in the same transaction. Work orders gain `assigneeId`, `craft` (by name) and `estimatedHours` (up to 10,000), set on create and by PATCH under work-orders:write: a new assignee must be an active technician of the workspace, whoever is assigned must hold the order's craft (409 CRAFT_MISMATCH), and the assignee changes only while the order is open or in progress (409 ORDER_CLOSED). Assigning is audited as `work_order.assigned` and sent to the new `work_order.assigned` webhook event; unassigning is audited as `work_order.unassigned`. GET /work-orders filters by assignee and craft, technicians report their open orders and estimated hours, and GET /my-work lists the signed-in member's open assigned orders by priority, then due date, then age (an API token acts as its owner). The server workspace gains a crafts and technicians panel, assignment fields on work orders and a My work panel; crafts and technicians are in the workspace snapshot and the account export. Migration 19 adds crafts, technicians and technician_crafts and the assignment columns on work_orders.
+
 ## 0.8.0 - 2026-11-01
 
 From recording maintenance to running a maintenance department. Operators report problems into a triaged queue, reliability engineers see whether equipment wears out and what replacement interval is cheapest, planners order and receive spare parts against the reorder list, and owners see their workspace's security weaknesses ranked with the fix for each.
