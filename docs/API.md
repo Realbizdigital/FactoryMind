@@ -89,6 +89,11 @@ All paths below have the `/api/v1` prefix.
 | GET              | /sla/targets                                             | Owner                   | Response and resolution targets by priority                 |
 | PATCH            | /sla/targets/{priority}                                  | Owner                   | version, responseHours, resolutionHours                     |
 | GET              | /reports/sla                                             | Owner                   | since, until, assetId; compliance by priority, asset, month |
+| GET/PATCH        | /assets/{id}/isolation-procedure                         | Owner                   | UUID / version, points (replaces all)                       |
+| GET/POST         | /permits                                                 | Session                 | status, assetId, workOrderId / workOrderId, note            |
+| GET              | /permits/{id}                                            | Owner                   | UUID                                                        |
+| POST             | /permits/{id}/steps                                      | Owner                   | position, step, by, version                                 |
+| POST             | /permits/{id}/close                                      | Owner                   | version                                                     |
 | GET/POST         | /maintenance-schedules                                   | Session                 | limit, offset, assetId, active / schedule fields            |
 | POST             | /maintenance-schedules/run                               | Session                 | No body; opens due work orders                              |
 | GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner                   | UUID / version and changed fields / version                 |
@@ -340,6 +345,22 @@ A breach is recorded once per clock, as the audit event `work_order.sla_breached
 
 GET `/reports/sla` (work-orders:read, every role) reports compliance for the work orders opened in a window, `since` to `until` (default the 90 days before now, at most 366 days, ending no more than five minutes ahead; 400 INVALID_DATE_RANGE otherwise), optionally for one `assetId`, that carry a target. `overall`, each priority in `byPriority` (most urgent first), the 50 assets with the most breaches in `byAsset` (`name` is "No specific asset" for orders without one) and every UTC month of the window in `byMonth` (by the month the orders were opened) give `orders` and, for `response` and `resolution`, `met`, `breached` and `running` clocks, `compliancePercent` (met out of met and breached, null when there are neither), and `medianHours` and `p90Hours`, the time from opening to the first start or completion over the clocks that stopped, interpolated between ranks. Each clock counts as the order reports it at the time of the request, so work still open past its due time counts as breached; orders cancelled before a target was met or breached are left out. Overdue clocks are recorded before the report is built.
 
+## Lockout/tagout and permits to work
+
+An asset can carry an energy isolation procedure: up to 30 ordered points, each with an `energyType` (`electrical`, `pneumatic`, `hydraulic`, `thermal`, `chemical`, `mechanical` or `gravity`), a `location` (1-150 characters), a `method` (1-300) and a `verification` step (1-300). GET `/assets/{id}/isolation-procedure` (assets:read) returns `{ assetId, points, version, updatedAt }` with each point's `position`; an asset that never had a procedure has no points and `version` 0. PATCH (assets:write, planners and above) replaces every point with `points` and needs the `version` read, 0 for the first save; an empty list removes the procedure. Changes are audited as `isolation_procedure.updated` with the number of points. While a permit on the asset is in force the procedure cannot change (409 PERMIT_OPEN), so the points people are working under never move.
+
+Work on an asset with a procedure runs under a permit to work. POST `/permits` (assets:write) with `workOrderId` and an optional `note` (up to 1000) issues one for an open or in-progress order on such an asset (otherwise 409 ORDER_CLOSED or NO_ISOLATION_PROCEDURE), numbered per account as `PTW-000001`, and copies the procedure's points. An order has one permit in force at a time (409 PERMIT_OPEN) and at most 20 in all; an account keeps up to 10,000 (409 PERMIT_LIMIT, STORAGE_LIMIT). Issuing is audited as `permit.issued`. A permit carries its work order and asset by ID and name, the `procedureVersion` it copied, `status` (`issued` while in force, then `closed` or `cancelled`), the `note`, who issued and closed it and when, and `isolations`: each point with `applied`, `verified` and `removed`, null until recorded and then `{ by, at, recordedBy }`, the person named, the server's time and the account that recorded it. `isolated` is true while the permit is in force with every point applied and verified and none removed; `restored` while no point is applied without having been removed. GET `/permits` (work-orders:read) lists permits newest first, filtered by `status`, `assetId` or `workOrderId`, and GET `/permits/{id}` returns one.
+
+POST `/permits/{id}/steps` (work-orders:write, technicians and above) records a `step`, `applied`, `verified` or `removed`, for the point at `position`, done `by` the person named (1-80 characters, as on their lock and tag), with the permit's `version`, and answers 201 with the permit. Points are applied in the procedure's order and removed in reverse; a point is verified after it is applied and before it is removed; each step is recorded once and never changed (409 ISOLATION_SEQUENCE). Steps are recorded only while the permit is in force (409 PERMIT_CLOSED), and a stale version returns 409 VERSION_CONFLICT, so a retried request never records a step twice. POST `/permits/{id}/close` (assets:write) with `version` closes the permit once every applied point is recorded removed (409 ISOLATION_APPLIED otherwise); a permit nothing was applied under can be closed the same way to withdraw it. Steps and closing are audited as `permit.isolation_applied`, `permit.isolation_verified`, `permit.isolation_removed` and `permit.closed` with the permit number, the position and its energy type; named people stay out of the audit log, which records the acting account.
+
+Work orders report `isolation`: `required` when their asset has a procedure, and `permit`, the newest permit's `id`, `number`, `status`, `isolated` and `restored`. On PATCH `/work-orders/{id}`:
+
+- Starting work on an asset with a procedure, or moving in-progress work onto one, needs the order's permit in force with every point applied and verified: 409 PERMIT_REQUIRED without a permit, ISOLATION_INCOMPLETE with the number of points still missing. The check is on where the work ends up, so work moved to an asset without a procedure as it starts needs none.
+- While a permit is in force the order cannot be completed or moved to another asset (409 PERMIT_OPEN): record every isolation removed and close the permit first.
+- Cancelling the order closes its permit as `cancelled`, audited as `permit.cancelled` with `stillApplied`, the points never recorded as removed; cancelling says nothing about the locks, so the permit keeps showing them as applied. Closed and cancelled permits stay closed: reopened work needs a new permit to start.
+
+Every path that opens work (POST `/work-orders`, accepted requests, schedules, usage-based plans and alert rules) opens it as `open`, so it all starts under the same rule, and the database refuses the same changes itself whatever writes them. Work started before its asset had a procedure can still be completed, since no permit is in force to hold it. These records support a site's lockout/tagout practice; they do not lock anything.
+
 ## Capacity planning
 
 POST /planning/calculate requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff. Ranges and formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner uses the same pure calculation locally without authentication.
@@ -386,26 +407,26 @@ Session-only operations:
 
 Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array. Limits: 20 active tokens; five creation attempts per 15 minutes; 60 API requests per minute per token and 120 per minute per account. Current password proof is required for creation. Password replacement revokes every token. Browser logout does not. Full secrets are returned once; listings contain only metadata, a prefix and timestamps.
 
-| Scope              | Operations                                                                 |
-| ------------------ | -------------------------------------------------------------------------- |
-| assets:read        | List/get owned assets                                                      |
-| assets:write       | Create/edit owned assets; failure codes, crafts, technicians, SLA targets  |
-| telemetry:read     | List telemetry, summaries and anomaly scans                                |
-| telemetry:write    | Ingest telemetry                                                           |
-| reports:read       | List/get/export reports                                                    |
-| reports:write      | Create/import/edit/delete reports                                          |
-| work-orders:read   | Work orders, requests, schedules, reliability, costs, crews, capacity, SLA |
-| work-orders:write  | Work orders, schedules, runs, levelling; labor; accept/decline requests    |
-| planning:calculate | POST /planning/calculate and /planning/line                                |
-| summary:read       | GET /summary                                                               |
-| audit:read         | GET /audit                                                                 |
-| alerts:read        | List/get alert rules and alerts                                            |
-| alerts:write       | Create/edit/delete rules; change alert status                              |
-| production:read    | List/get production runs; OEE report                                       |
-| production:write   | Record/edit/delete production runs                                         |
-| inventory:read     | List/get parts and their stock ledger                                      |
-| inventory:write    | Parts, stock movements, issue/return to orders                             |
-| requests:write     | POST /work-requests (report a problem)                                     |
+| Scope              | Operations                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| assets:read        | List/get owned assets                                                                                                |
+| assets:write       | Create/edit owned assets, isolation procedures; failure codes, crafts, technicians, SLA targets; issue/close permits |
+| telemetry:read     | List telemetry, summaries and anomaly scans                                                                          |
+| telemetry:write    | Ingest telemetry                                                                                                     |
+| reports:read       | List/get/export reports                                                                                              |
+| reports:write      | Create/import/edit/delete reports                                                                                    |
+| work-orders:read   | Work orders, requests, schedules, reliability, costs, crews, capacity, SLA, permits                                  |
+| work-orders:write  | Work orders, schedules, runs, levelling; labor; accept/decline requests; isolation steps                             |
+| planning:calculate | POST /planning/calculate and /planning/line                                                                          |
+| summary:read       | GET /summary                                                                                                         |
+| audit:read         | GET /audit                                                                                                           |
+| alerts:read        | List/get alert rules and alerts                                                                                      |
+| alerts:write       | Create/edit/delete rules; change alert status                                                                        |
+| production:read    | List/get production runs; OEE report                                                                                 |
+| production:write   | Record/edit/delete production runs                                                                                   |
+| inventory:read     | List/get parts and their stock ledger                                                                                |
+| inventory:write    | Parts, stock movements, issue/return to orders                                                                       |
+| requests:write     | POST /work-requests (report a problem)                                                                               |
 
 Each operation's required scope is also published as `x-required-scope` in OpenAPI.
 

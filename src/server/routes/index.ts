@@ -14,6 +14,7 @@ import { workRequestRoutes } from './work-requests';
 import { technicianRoutes } from './technicians';
 import { planningRoutes } from './planning';
 import { slaRoutes } from './sla';
+import { permitRoutes } from './permits';
 import { teamRoutes } from './teams';
 
 /** Every /api/v1 operation. Token scopes, method checks and log templates derive from this table. */
@@ -26,6 +27,7 @@ export const apiRoutes = compileRoutes([
   ...technicianRoutes,
   ...planningRoutes,
   ...slaRoutes,
+  ...permitRoutes,
   ...alertRoutes,
   ...scheduleRoutes,
   ...productionRoutes,
