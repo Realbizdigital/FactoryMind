@@ -199,8 +199,8 @@ export function authenticateToken(
 /**
  * Authorize a Bearer token against the matched route. Session-only routes are refused,
  * unknown paths are refused without revealing whether they exist, and asset-bound
- * tokens may only reach their own asset. Unsupported methods on a known route are
- * left for the router to answer with 405.
+ * tokens may only reach their own asset. Unsupported methods on a known route pass
+ * the scope check and are answered by the router with 405, after the asset binding.
  */
 export function authorizeToken(
   access: TokenAccess,
@@ -215,9 +215,14 @@ export function authorizeToken(
       'Account and credential management require a browser session.'
     );
   const operation = match?.route.operations[method as RouteMethod];
-  if (match && !operation) return;
+  // A known route with an unsupported method is answered with 405 by the router, but
+  // only after the asset binding below, so bound tokens learn nothing about other assets.
+  const unsupportedMethod = Boolean(match && !operation);
   const scope = operation?.access;
-  if (!scope || !access.credential.scopes.includes(scope as IntegrationScope))
+  if (
+    !unsupportedMethod &&
+    (!scope || !access.credential.scopes.includes(scope as IntegrationScope))
+  )
     throw new ApiError(
       403,
       'INSUFFICIENT_SCOPE',
