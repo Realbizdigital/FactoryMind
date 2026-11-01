@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
+import { IsolationProcedurePanel } from './isolation';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 
 type Node = { asset: Asset; children: Node[] };
@@ -40,10 +41,13 @@ function subtreeIds(node: Node, into = new Set<string>()) {
 
 export function AssetsSection({
   assets,
+  canManage = false,
   busy,
   perform,
 }: {
   assets: Asset[];
+  /** Edit isolation procedures (assets:write). */
+  canManage?: boolean;
   busy: boolean;
   perform: Perform;
 }) {
@@ -123,6 +127,12 @@ export function AssetsSection({
             ))}
           </select>
         </div>
+        <IsolationProcedurePanel
+          asset={asset}
+          canManage={canManage}
+          busy={busy}
+          perform={perform}
+        />
         {node.children.length > 0 && (
           <ul
             aria-label={'Assets under ' + asset.name}

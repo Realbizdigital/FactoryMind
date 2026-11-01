@@ -20,6 +20,7 @@ import { SlaBadges } from './sla';
 import { OrderCostsPanel } from './order-costs';
 import { OrderChecklistPanel } from './order-checklist';
 import { FailureReportPanel } from './failure-report';
+import { PermitPanel } from './isolation';
 import {
   AssignmentPanel,
   assignmentSummary,
@@ -34,6 +35,8 @@ export function OrdersSection({
   failureCodes = [],
   technicians = [],
   crafts = [],
+  canIssuePermits = false,
+  canRecordIsolation = false,
   busy,
   perform,
 }: {
@@ -43,6 +46,10 @@ export function OrdersSection({
   failureCodes?: FailureCode[];
   technicians?: Technician[];
   crafts?: Craft[];
+  /** Issue and close permits (assets:write). */
+  canIssuePermits?: boolean;
+  /** Record isolation points applied, verified and removed (work-orders:write). */
+  canRecordIsolation?: boolean;
   busy: boolean;
   perform: Perform;
 }) {
@@ -253,6 +260,15 @@ export function OrdersSection({
                   </Button>
                 ))}
               </div>
+              {(order.isolation?.required || order.isolation?.permit) && (
+                <PermitPanel
+                  order={order}
+                  canIssue={canIssuePermits}
+                  canRecord={canRecordIsolation}
+                  busy={busy}
+                  perform={perform}
+                />
+              )}
               <AssignmentPanel
                 order={order}
                 technicians={technicians}

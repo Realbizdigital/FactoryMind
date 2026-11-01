@@ -21,6 +21,7 @@ import { TechniciansSection } from './workspace/technicians';
 import { MyWorkSection } from './workspace/my-work';
 import { CapacitySection } from './workspace/capacity';
 import { SlaComplianceSection, SlaTargetsSection } from './workspace/sla';
+import { PermitsInForceSection } from './workspace/isolation';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -34,6 +35,7 @@ import type {
   MaintenanceSchedule,
   MeterPlan,
   Part,
+  Permit,
   PurchaseOrder,
   SlaTarget,
   Technician,
@@ -86,6 +88,7 @@ export function ServerWorkspace() {
     WorkspaceSnapshot['capacity'] | null
   >(null);
   const [slaTargets, setSlaTargets] = useState<SlaTarget[]>([]);
+  const [permits, setPermits] = useState<Permit[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
@@ -119,6 +122,7 @@ export function ServerWorkspace() {
     setMyWork(snapshot.myWork ?? null);
     setCapacity(snapshot.capacity ?? null);
     setSlaTargets(snapshot.slaTargets?.items ?? []);
+    setPermits(snapshot.permits?.items ?? []);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -143,6 +147,8 @@ export function ServerWorkspace() {
       active = false;
     };
   }, [load, accept, fail]);
+  // Planners and above hold assets:write, which configuration and permits need.
+  const planner = ['owner', 'admin', 'planner'].includes(workspace?.role ?? '');
   const perform: Perform = async (run, success) => {
     setBusy(true);
     setError('');
@@ -291,7 +297,13 @@ export function ServerWorkspace() {
             busy={busy}
             perform={perform}
           />
-          <AssetsSection assets={assets} busy={busy} perform={perform} />
+          <AssetsSection
+            assets={assets}
+            // Isolation procedures are part of the asset record: assets:write.
+            canManage={planner}
+            busy={busy}
+            perform={perform}
+          />
           <WorkRequestsSection
             assets={assets}
             requests={workRequests}
@@ -307,17 +319,19 @@ export function ServerWorkspace() {
             failureCodes={failureCodes}
             technicians={technicians}
             crafts={crafts}
+            // Issuing and closing permits hands equipment over: assets:write.
+            canIssuePermits={planner}
+            canRecordIsolation={workspace?.role !== 'viewer'}
             busy={busy}
             perform={perform}
           />
+          <PermitsInForceSection permits={permits} />
           <TechniciansSection
             crafts={crafts}
             technicians={technicians}
             people={people}
             // Crafts and technicians are configuration: planners and above (assets:write).
-            canManage={['owner', 'admin', 'planner'].includes(
-              workspace?.role ?? ''
-            )}
+            canManage={planner}
             busy={busy}
             perform={perform}
           />
@@ -331,9 +345,7 @@ export function ServerWorkspace() {
           <SlaTargetsSection
             targets={slaTargets}
             // Targets are configuration: planners and above (assets:write).
-            canManage={['owner', 'admin', 'planner'].includes(
-              workspace?.role ?? ''
-            )}
+            canManage={planner}
             busy={busy}
             perform={perform}
           />

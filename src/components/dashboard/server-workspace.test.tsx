@@ -544,3 +544,102 @@ it('shows SLA targets and order badges from the snapshot and lets planners set t
     screen.queryByLabelText('Critical response target (hours)')
   ).not.toBeInTheDocument();
 });
+
+it('shows permits in force and gives each role the permit actions its scopes allow', async () => {
+  const press = {
+    id: 'press',
+    parentId: null,
+    name: 'Press 4',
+    equipmentType: 'Press',
+    location: '',
+    status: 'active',
+    version: 1,
+  };
+  const order = {
+    id: 'order-die',
+    assetId: 'press',
+    title: 'Replace die',
+    description: '',
+    priority: 'medium',
+    status: 'open',
+    dueAt: null,
+    maintenanceType: null,
+    assigneeId: null,
+    assigneeName: null,
+    craft: null,
+    estimatedHours: null,
+    scheduledWeek: null,
+    sla: { response: null, resolution: null },
+    isolation: { required: true, permit: null },
+    version: 1,
+  };
+  const inForce = {
+    id: 'ptw-1',
+    number: 'PTW-000001',
+    workOrderId: 'order-other',
+    workOrderTitle: 'Change tooling',
+    assetName: 'Press 4',
+    issuedAt: '2026-11-01T08:00:00.000Z',
+    issuedByName: 'Alice',
+    isolated: true,
+    isolations: [
+      { verified: { by: 'Ana' }, removed: null },
+      { verified: { by: 'Ana' }, removed: null },
+    ],
+  };
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) => {
+      if (path === '/account/workspace')
+        return {
+          ...snapshot,
+          workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+          assets: { ...empty, items: [press], total: 1 },
+          workOrders: { ...empty, items: [order], total: 1 },
+          permits: { ...empty, items: [inForce], total: 1 },
+        } as never;
+      if (path === '/assets/press/isolation-procedure')
+        return {
+          assetId: 'press',
+          points: [],
+          version: 0,
+          updatedAt: null,
+        } as never;
+      return empty as never;
+    });
+  const expand = async (summary: string) => {
+    (await screen.findByText(summary)).closest('details')!.open = true;
+  };
+  as('planner');
+  render(<ServerWorkspace />);
+  expect(
+    await screen.findByRole('table', { name: 'Permits in force' })
+  ).toHaveTextContent('PTW-000001Press 4Change tooling');
+  await expand('Isolation procedure for Press 4');
+  expect(await screen.findByLabelText('Energy type for Press 4')).toBeVisible();
+  await expand(
+    'Permit to work for Replace die: needed before work starts, none issued'
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Issue permit' })
+  ).toBeVisible();
+  for (const role of ['technician', 'viewer']) {
+    cleanup();
+    as(role);
+    render(<ServerWorkspace />);
+    await expand('Isolation procedure for Press 4');
+    expect(
+      await screen.findByText(
+        'No isolation procedure: work on Press 4 starts without a permit.'
+      )
+    ).toBeVisible();
+    expect(screen.queryByLabelText('Energy type for Press 4')).toBeNull();
+    await expand(
+      'Permit to work for Replace die: needed before work starts, none issued'
+    );
+    expect(
+      await screen.findByText(
+        'A planner issues the permit before this work starts.'
+      )
+    ).toBeVisible();
+  }
+});
