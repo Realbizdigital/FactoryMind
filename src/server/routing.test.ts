@@ -204,4 +204,42 @@ describe('dispatch through the route table', () => {
     });
     expect(unknown.status).toBe(403);
   });
+  it('applies asset binding before answering unsupported methods', async () => {
+    const own = await (
+      await fixture.request('/assets', {
+        method: 'POST',
+        body: { name: 'Own', equipmentType: 'Motor' },
+      })
+    ).json();
+    const other = await (
+      await fixture.request('/assets', {
+        method: 'POST',
+        body: { name: 'Other', equipmentType: 'Motor' },
+      })
+    ).json();
+    const minted = await fixture.request('/auth/tokens', {
+      method: 'POST',
+      body: {
+        name: 'Collector',
+        password: 'Test-only-password-2026',
+        scopes: ['assets:read', 'telemetry:write'],
+        expiresInDays: 1,
+        assetId: own.data.id,
+      },
+    });
+    const secret = (await minted.json()).data.secret;
+    const as = (path: string) =>
+      fixture.request(path, {
+        cookie: '',
+        origin: '',
+        method: 'DELETE',
+        body: {},
+        headers: { Authorization: 'Bearer ' + secret },
+      });
+    expect((await as('/assets/' + other.data.id)).status).toBe(404);
+    expect((await as('/work-orders')).status).toBe(404);
+    const ownAsset = await as('/assets/' + own.data.id);
+    expect(ownAsset.status).toBe(405);
+    expect(ownAsset.headers.get('Allow')).toBe('GET, PATCH');
+  });
 });
