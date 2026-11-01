@@ -9,6 +9,7 @@ import { logger, type ServiceLog } from '../logger';
 import { consumeLimits } from '../rate-limit';
 import { verifyPassword } from '../security';
 import { consumeSecondFactor, requireSecondFactor } from '../mfa';
+import { openSecret, sealSecret, webhookContext } from '../secret-box';
 import {
   createWebhookTransport,
   signPayload,
@@ -126,6 +127,18 @@ export type WebhookDelivery = {
   completedAt: string | null;
 };
 
+/** The first characters of the signing secret, so owners can match it to a receiver. */
+function secretPrefix(row: Record<string, unknown>) {
+  try {
+    return openSecret(String(row.secret), webhookContext(String(row.id))).slice(
+      0,
+      12
+    );
+  } catch {
+    // Listing must not fail because a key is missing; delivery reports the problem.
+    return 'unavailable';
+  }
+}
 function webhook(row: Record<string, unknown>): Webhook {
   return {
     id: String(row.id),
@@ -133,7 +146,7 @@ function webhook(row: Record<string, unknown>): Webhook {
     url: String(row.url),
     events: JSON.parse(String(row.events_json)),
     enabled: Number(row.enabled) === 1,
-    secretPrefix: String(row.secret).slice(0, 12),
+    secretPrefix: secretPrefix(row),
     failureStreak: Number(row.failure_streak),
     lastDeliveryAt:
       row.last_delivery_at === null ? null : String(row.last_delivery_at),
@@ -257,7 +270,7 @@ export async function createWebhook(
       user.id,
       input.name,
       input.url,
-      secret,
+      sealSecret(secret, webhookContext(id)),
       JSON.stringify(input.events),
       stamp,
       stamp
@@ -363,7 +376,12 @@ export async function rotateWebhookSecret(
     const secret = newSecret();
     db.prepare(
       'UPDATE webhooks SET secret = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
-    ).run(secret, new Date(now).toISOString(), id, user.id);
+    ).run(
+      sealSecret(secret, webhookContext(id)),
+      new Date(now).toISOString(),
+      id,
+      user.id
+    );
     audit(
       db,
       user.id,
@@ -668,6 +686,10 @@ async function deliverOne(db: DatabaseSync, id: string, now: number) {
   let status: number | null = null;
   let error: string | null = null;
   try {
+    const secret = openSecret(
+      String(row.secret),
+      webhookContext(String(row.webhook_id))
+    );
     const response = await runtime.config.transport({
       url: String(row.url),
       body,
@@ -676,7 +698,7 @@ async function deliverOne(db: DatabaseSync, id: string, now: number) {
         'User-Agent': 'FactoryMind-Webhooks/1',
         'X-FactoryMind-Event': String(row.event),
         'X-FactoryMind-Delivery': id,
-        'X-FactoryMind-Signature': signPayload(String(row.secret), body, now),
+        'X-FactoryMind-Signature': signPayload(secret, body, now),
       },
     });
     status = response.status;

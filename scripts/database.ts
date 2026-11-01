@@ -6,23 +6,22 @@ import { databasePath } from '../src/server/config';
 import { getDatabase, migrations, pruneDatabase } from '../src/server/database';
 import { operatorResetMfa } from '../src/server/mfa';
 import { verifyAuditChain } from '../src/server/audit';
+import { sealStoredSecrets } from '../src/server/secret-box';
 config({ path: '.env.local', quiet: true });
 config({ quiet: true });
 const command = process.argv[2] || 'migrate';
+const commands = [
+  'migrate',
+  'integrity',
+  'backup',
+  'prune',
+  'reset-mfa',
+  'verify-audit',
+  'encrypt-secrets',
+];
 try {
-  const supported =
-    'Supported commands: migrate, integrity, backup, prune, reset-mfa, verify-audit.';
-  if (
-    ![
-      'migrate',
-      'integrity',
-      'backup',
-      'prune',
-      'reset-mfa',
-      'verify-audit',
-    ].includes(command)
-  )
-    throw new Error(supported);
+  const supported = `Supported commands: ${commands.join(', ')}.`;
+  if (!commands.includes(command)) throw new Error(supported);
   const db =
     command === 'integrity' || command === 'verify-audit'
       ? new DatabaseSync(databasePath(), { readOnly: true })
@@ -63,6 +62,9 @@ try {
         'Provide the account email: npm run db:reset-mfa -- person@example.com'
       );
     console.log(JSON.stringify(operatorResetMfa(db, process.argv[3])));
+  } else if (command === 'encrypt-secrets') {
+    // Seals plain secrets and re-keys ones sealed with the previous key.
+    console.log(JSON.stringify({ status: 'sealed', ...sealStoredSecrets(db) }));
   } else if (command === 'verify-audit') {
     // Read-only: one line per account, failing when any chain is broken.
     const accounts = db

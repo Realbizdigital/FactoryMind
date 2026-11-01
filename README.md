@@ -288,6 +288,21 @@ Backup uses SQLite VACUUM INTO to produce a consistent copy including committed 
 
 These are backup/integrity tools, not automatic disaster recovery or encrypted backup hosting.
 
+### Encryption of stored secrets
+
+TOTP seeds and webhook signing secrets must be readable by the server, so they cannot be hashed like passwords. With `FACTORYMIND_ENCRYPTION_KEY` (or `_FILE`) set, they are stored with AES-256-GCM, each bound to its own account or webhook so a value copied elsewhere fails to open.
+
+```sh
+# Once, after first setting the key: seal values stored before it existed
+npm run db:encrypt-secrets
+
+# Rotation: set the new key, move the old one to FACTORYMIND_ENCRYPTION_PREVIOUS_KEY,
+# run the command again to re-key every value, then remove the previous key
+npm run db:encrypt-secrets
+```
+
+The command changes nothing unless every value opens. At startup the server logs `secrets.unencrypted` or `secrets.unsealed` when plain values remain, and `secrets.key_missing` when values are sealed with a key it does not have: two-factor sign-in and webhook delivery for those records fail until the key is restored. Back the key up separately from the database; a backup without it cannot restore those secrets.
+
 ### Audit log verification
 
 ```sh

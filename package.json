@@ -17,6 +17,7 @@
     "db:prune": "tsx scripts/database.ts prune",
     "db:reset-mfa": "tsx scripts/database.ts reset-mfa",
     "db:verify-audit": "tsx scripts/database.ts verify-audit",
+    "db:encrypt-secrets": "tsx scripts/database.ts encrypt-secrets",
     "test:backend": "vitest run src/server src/app/api/ready",
     "test:smoke": "node scripts/smoke.mjs",
     "test:e2e": "node scripts/browser-tests.mjs",

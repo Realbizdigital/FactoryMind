@@ -35,6 +35,7 @@ import {
 } from './routing';
 import { apiRoutes } from './routes';
 import { scheduleWebhookDispatch } from './operations/webhooks';
+import { secretHealth } from './secret-box';
 import { recordRequest, registry, type MetricsRegistry } from './metrics';
 
 export function createApi(
@@ -46,6 +47,7 @@ export function createApi(
 ) {
   // Resume deliveries queued before a restart; retries then wake themselves.
   scheduleWebhookDispatch(db);
+  reportSecretHealth(db, log);
   return async (request: Request) => {
     const requestId = randomUUID();
     const started = Date.now();
@@ -187,4 +189,25 @@ function authorizeMember(
       'ROLE_FORBIDDEN',
       'Your role in this workspace does not allow this action.'
     );
+}
+
+/** Say at startup when stored secrets are unprotected or cannot be read. */
+function reportSecretHealth(db: DatabaseSync, log: ServiceLog) {
+  try {
+    const health = secretHealth(db);
+    if (health.unreadable)
+      log.error({
+        event: 'secrets.key_missing',
+        unreadable: health.unreadable,
+      });
+    else if (health.plain && health.encryption)
+      log.warn({ event: 'secrets.unsealed', plain: health.plain });
+    else if (health.plain)
+      log.warn({ event: 'secrets.unencrypted', plain: health.plain });
+  } catch (error) {
+    log.error({
+      event: 'secrets.configuration_invalid',
+      message: error instanceof Error ? error.message : 'Invalid key.',
+    });
+  }
 }
