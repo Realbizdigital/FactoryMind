@@ -238,7 +238,7 @@ Currency labels the entered tariff; there is no exchange conversion. Active powe
 
 Normal responses contain `{ "data": ..., "requestId": "..." }`. Errors contain `{ "error": { "code": "...", "message": "..." }, "requestId": "..." }`. Validation may include field errors. CSV is returned as text/csv; successful report deletion has an empty 204 response.
 
-API responses use no-store caching, generated X-Request-ID, and nosniff. No permissive CORS is enabled. The public OpenAPI document is metadata with its own cache policy.
+API responses carry a generated X-Request-ID and nosniff. Successful reads carry a strong ETag and `private, no-cache`, so only the caller's own cache keeps them and revalidates them with If-None-Match; writes and errors are no-store. No permissive CORS is enabled. The public OpenAPI document is metadata with its own cache policy.
 
 POSIX-shell example (on PowerShell use curl.exe/equivalent quoting, or Invoke-RestMethod):
 

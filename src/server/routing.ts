@@ -5,7 +5,8 @@ import type { BackendConfig } from './config';
 import type { User } from './auth';
 import type { TokenAccess } from './integration-tokens';
 import type { ActingRole } from './teams';
-import { query, readJson } from './http';
+import { ApiError } from './errors';
+import { entityTag, notModified, query, readJson } from './http';
 
 export const routeMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
 export type RouteMethod = (typeof routeMethods)[number];
@@ -120,6 +121,48 @@ export function isSessionRoute(route: Route) {
     (operation) =>
       operation.access === 'public' || operation.access === 'session'
   );
+}
+
+/** A successful read may be kept by the caller's own cache, revalidated on every use. */
+const REVALIDATE = {
+  'Cache-Control': 'private, no-cache',
+  // The answer depends on who asks: the session cookie or the integration token.
+  Vary: 'Authorization, Cookie',
+};
+
+/**
+ * Run an operation under the HTTP conditional request rules (RFC 9110 section 13). A
+ * successful GET carries a strong ETag and answers 304 Not Modified, without a body, when
+ * If-None-Match already names it. The operation still runs first, so access checks and
+ * not-found answers come before any precondition.
+ */
+export async function conditional<C extends RouteContext>(
+  context: C,
+  run: (context: C) => Response | Promise<Response>
+): Promise<Response> {
+  const { request } = context;
+  const ifNoneMatch = request.headers.get('if-none-match');
+  if (request.method !== 'GET') {
+    if (ifNoneMatch !== null)
+      throw new ApiError(
+        400,
+        'INVALID_PRECONDITION',
+        'If-None-Match applies to GET requests only.'
+      );
+    return run(context);
+  }
+  const response = await run(context);
+  if (response.status !== 200) return response;
+  const tag = await entityTag(response);
+  if (ifNoneMatch !== null && notModified(ifNoneMatch, tag))
+    return new Response(null, {
+      status: 304,
+      headers: { ETag: tag, ...REVALIDATE },
+    });
+  response.headers.set('ETag', tag);
+  for (const [name, value] of Object.entries(REVALIDATE))
+    response.headers.set(name, value);
+  return response;
 }
 
 export async function body<T extends z.ZodType>(

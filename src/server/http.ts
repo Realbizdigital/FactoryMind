@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ApiError } from './errors';
 import type { BackendConfig } from './config';
@@ -78,8 +78,37 @@ export function allow(request: Request, methods: string[]) {
     throw error;
   }
 }
-export function json(data: unknown, requestId: string, status = 200) {
-  return Response.json({ data, requestId }, { status });
+/** A value JSON.stringify serializes (it would drop undefined). */
+type JsonData = object | string | number | boolean | null;
+/** The serialized `data` of each response built by `json`, which its entity tag covers. */
+const representations = new WeakMap<Response, string>();
+export function json(data: JsonData, requestId: string, status = 200) {
+  const representation = JSON.stringify(data);
+  const response = new Response(
+    `{"data":${representation},"requestId":${JSON.stringify(requestId)}}`,
+    { status, headers: { 'Content-Type': 'application/json' } }
+  );
+  representations.set(response, representation);
+  return response;
+}
+/**
+ * The strong entity tag of a response: the SHA-256 of the `data` it was built from (the
+ * envelope's requestId differs on every response), or of the whole body, such as a CSV.
+ */
+export async function entityTag(response: Response) {
+  const representation =
+    representations.get(response) ??
+    new Uint8Array(await response.clone().arrayBuffer());
+  return `"${createHash('sha256').update(representation).digest('hex')}"`;
+}
+/** RFC 9110 weak comparison: If-None-Match names the current tag, or is `*`. */
+export function notModified(ifNoneMatch: string, tag: string) {
+  return (
+    ifNoneMatch.trim() === '*' ||
+    ifNoneMatch
+      .split(',')
+      .some((candidate) => candidate.trim().replace(/^W\//, '') === tag)
+  );
 }
 export function errorResponse(error: unknown, requestId = randomUUID()) {
   const headers = new Headers({
