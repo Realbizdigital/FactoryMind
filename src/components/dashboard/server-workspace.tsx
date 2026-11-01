@@ -13,6 +13,7 @@ import { ProductionSection } from './workspace/production';
 import { OeeReportSection } from './workspace/oee-report';
 import { InventorySection } from './workspace/inventory';
 import { PurchaseOrdersSection } from './workspace/purchase-orders';
+import { StockOptimisationSection } from './workspace/stock-optimisation';
 import { WorkRequestsSection } from './workspace/work-requests';
 import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import { FailureParetoSection } from './workspace/failure-pareto';
@@ -317,6 +318,12 @@ export function ServerWorkspace() {
             failureCodes={failureCodes}
           />
           <InventorySection parts={parts} busy={busy} perform={perform} />
+          <StockOptimisationSection
+            // Viewers read the analysis; applying needs inventory:write.
+            canApply={!!workspace && workspace.role !== 'viewer'}
+            busy={busy}
+            perform={perform}
+          />
           <PurchaseOrdersSection
             orders={purchaseOrders}
             parts={parts}
