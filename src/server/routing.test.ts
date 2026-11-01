@@ -167,6 +167,7 @@ describe('API route table', () => {
     expect(shared.sort()).toEqual([
       'DELETE account/team/invitations/:id (admin)',
       'DELETE account/team/members/:userId (admin)',
+      'GET account/security-posture (admin)',
       'GET account/team (admin)',
       'GET account/workspace (member)',
       'PATCH account/team/members/:userId (admin)',

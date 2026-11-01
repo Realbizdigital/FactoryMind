@@ -69,6 +69,21 @@ export function workspaceSnapshot(
       userId,
       contract.partFiltersSchema.parse(page)
     ),
+    purchaseOrders: operations.listPurchaseOrders(
+      db,
+      userId,
+      contract.purchaseOrderFiltersSchema.parse(page)
+    ),
+    // The triage queue: open requests, most urgent and then oldest first.
+    workRequests: operations.listWorkRequests(
+      db,
+      userId,
+      contract.workRequestFiltersSchema.parse({
+        ...page,
+        status: 'open',
+        sort: 'triage',
+      })
+    ),
   };
 }
 export type WorkspaceSnapshot = ReturnType<typeof workspaceSnapshot>;

@@ -30,9 +30,15 @@ export type ActingRole = WorkspaceRole | 'owner';
 const reads = integrationScopes.filter(
   (scope) => scope.endsWith(':read') && scope !== 'audit:read'
 );
-const technician: IntegrationScope[] = [
+// Reporting a problem is the one write everyone in a workspace may make: it only adds a
+// request to the triage queue, and turning it into work needs work-orders:write.
+const viewer: IntegrationScope[] = [
   ...reads,
   'planning:calculate',
+  'requests:write',
+];
+const technician: IntegrationScope[] = [
+  ...viewer,
   'telemetry:write',
   'work-orders:write',
   'inventory:write',
@@ -47,7 +53,7 @@ const planner: IntegrationScope[] = [
 ];
 /** The API scopes each role may use in a shared workspace. */
 export const roleScopes: Record<WorkspaceRole, readonly IntegrationScope[]> = {
-  viewer: [...reads, 'planning:calculate'],
+  viewer,
   technician,
   planner,
   admin: integrationScopes,

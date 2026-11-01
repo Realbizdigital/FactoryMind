@@ -5,6 +5,8 @@ import { getTeam } from './teams';
 import { migrations, transaction } from './database';
 import { listTokens } from './integration-tokens';
 import {
+  allPurchaseOrders,
+  allWorkRequests,
   checklistRow,
   getAlert,
   getAlertRule,
@@ -104,6 +106,22 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
           balanceAfter: Number(row.balance_after),
           note: String(row.note),
           createdAt: String(row.created_at),
+        })
+      ),
+      purchaseOrders: allPurchaseOrders(db, user.id),
+      workRequests: allWorkRequests(db, user.id),
+      // CROSS JOIN keeps orders outermost, so lines come in index order and the LIMIT
+      // stops the walk instead of sorting every line of the account.
+      purchaseOrderLines: bounded(
+        'SELECT l.* FROM purchase_orders o CROSS JOIN purchase_order_lines l ON l.user_id = o.user_id AND l.purchase_order_id = o.id WHERE o.user_id = ? ORDER BY o.number DESC, l.position LIMIT ?',
+        (row) => ({
+          id: String(row.id),
+          purchaseOrderId: String(row.purchase_order_id),
+          partId: String(row.part_id),
+          position: Number(row.position),
+          quantity: Number(row.quantity),
+          unitCost: Number(row.unit_cost),
+          receivedQuantity: Number(row.received_quantity),
         })
       ),
       laborEntries: bounded(

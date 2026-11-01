@@ -26,6 +26,8 @@ export type WorkOrder = {
   /** Set when a usage-based plan opened the order, with the counter value it was due at. */
   meterPlanId: string | null;
   meterDue: number | null;
+  /** The work request this order was accepted from. */
+  workRequestId: string | null;
   checklist: { total: number; done: number; requiredOpen: number };
   /** Failure report for corrective work: catalogue codes and production time lost. */
   failure: {
@@ -59,6 +61,8 @@ function order(row: Record<string, unknown>): WorkOrder {
     scheduleId: row.schedule_id === null ? null : String(row.schedule_id),
     meterPlanId: row.meter_plan_id == null ? null : String(row.meter_plan_id),
     meterDue: row.meter_due == null ? null : Number(row.meter_due),
+    workRequestId:
+      row.work_request_id == null ? null : String(row.work_request_id),
     checklist: {
       total: Number(row.checklist_total ?? 0),
       done: Number(row.checklist_done ?? 0),
@@ -162,13 +166,14 @@ export function insertOrder(
     causeCode?: string | null;
     remedyCode?: string | null;
     downtimeMinutes?: number | null;
+    workRequestId?: string | null;
   },
   now: number
 ) {
   const id = randomUUID();
   const stamp = new Date(now).toISOString();
   db.prepare(
-    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
+    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, work_request_id, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
   ).run(
     id,
     userId,
@@ -183,9 +188,33 @@ export function insertOrder(
     input.causeCode ?? null,
     input.remedyCode ?? null,
     input.downtimeMinutes ?? null,
+    input.workRequestId ?? null,
     stamp,
     stamp
   );
+  return id;
+}
+/** Validate, insert and audit a new work order inside the caller's transaction. */
+export function openOrder(
+  db: DatabaseSync,
+  userId: string,
+  input: OrderInput & { workRequestId?: string },
+  now: number
+) {
+  if (input.assetId) getAsset(db, userId, input.assetId);
+  assertFailureCodes(db, userId, {
+    problem: input.problemCode,
+    cause: input.causeCode,
+    remedy: input.remedyCode,
+  });
+  if (countOrders(db, userId) >= WORK_ORDER_LIMIT)
+    throw new ApiError(
+      409,
+      'STORAGE_LIMIT',
+      'The work order account limit was reached.'
+    );
+  const id = insertOrder(db, userId, input, now);
+  audit(db, userId, 'work_order.created', id, {}, now);
   return id;
 }
 export function createOrder(
@@ -194,23 +223,9 @@ export function createOrder(
   input: OrderInput,
   now = Date.now()
 ) {
-  return transaction(db, () => {
-    if (input.assetId) getAsset(db, userId, input.assetId);
-    assertFailureCodes(db, userId, {
-      problem: input.problemCode,
-      cause: input.causeCode,
-      remedy: input.remedyCode,
-    });
-    if (countOrders(db, userId) >= WORK_ORDER_LIMIT)
-      throw new ApiError(
-        409,
-        'STORAGE_LIMIT',
-        'The work order account limit was reached.'
-      );
-    const id = insertOrder(db, userId, input, now);
-    audit(db, userId, 'work_order.created', id, {}, now);
-    return getOrder(db, userId, id);
-  });
+  return transaction(db, () =>
+    getOrder(db, userId, openOrder(db, userId, input, now))
+  );
 }
 /** PATCH semantics: undefined keeps the stored value, null clears it. */
 const keep = <T>(next: T | null | undefined, current: T | null) =>

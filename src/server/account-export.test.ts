@@ -39,12 +39,29 @@ it('downloads every owned record and nothing from other accounts', async () => {
     intervalDays: 30,
     firstDueAt: new Date(fixture.now() + 86400000).toISOString(),
   });
-  await post('/parts', {
+  const brick = await post('/parts', {
     sku: 'REF-1',
     name: 'Refractory brick',
     initialQuantity: 50,
     unitCost: 2,
   });
+  const purchase = await post('/purchase-orders', {
+    supplier: 'Kiln Supplies',
+    supplierEmail: 'orders@kiln.example',
+    lines: [{ partId: brick.id, quantity: 100, unitCost: 2.5 }],
+  });
+  const reported = await post('/work-requests', {
+    assetId: asset.id,
+    title: 'Door seal glowing',
+    location: 'Kiln door',
+    urgency: 'urgent',
+  });
+  const declined = await post('/work-requests', { title: 'Paint the kiln' });
+  await post(`/work-requests/${declined.id}/decline`, {
+    version: 1,
+    reason: 'Cosmetic',
+  });
+  await post('/work-requests', { title: 'Not exported' }, fixture.bob.cookie);
   const order = (await (await fixture.request('/work-orders')).json()).data
     .items[0];
   await post('/work-orders/' + order.id + '/labor', {
@@ -105,6 +122,46 @@ it('downloads every owned record and nothing from other accounts', async () => {
     truncated: false,
     items: [{ kind: 'receive', quantity: 50, balanceAfter: 50 }],
   });
+  expect(document.purchaseOrders).toMatchObject([
+    {
+      id: purchase.id,
+      number: 'PO-000001',
+      supplier: 'Kiln Supplies',
+      supplierEmail: 'orders@kiln.example',
+      status: 'draft',
+      totalCost: 250,
+    },
+  ]);
+  expect(document.purchaseOrderLines).toEqual({
+    truncated: false,
+    items: [
+      {
+        id: purchase.lines[0].id,
+        purchaseOrderId: purchase.id,
+        partId: brick.id,
+        position: 1,
+        quantity: 100,
+        unitCost: 2.5,
+        receivedQuantity: 0,
+      },
+    ],
+  });
+  expect(document.workRequests).toMatchObject([
+    {
+      id: reported.id,
+      number: 'WR-000001',
+      title: 'Door seal glowing',
+      location: 'Kiln door',
+      status: 'open',
+      requestedByName: 'alice',
+    },
+    {
+      id: declined.id,
+      number: 'WR-000002',
+      status: 'declined',
+      decisionNote: 'Cosmetic',
+    },
+  ]);
   expect(document.laborEntries).toMatchObject({
     truncated: false,
     items: [{ workOrderId: order.id, technician: 'Ana', hours: 1.5 }],

@@ -101,7 +101,7 @@ it('tests, disables, deletes and redelivers', async () => {
   render(<Webhooks />);
   expect(await screen.findByText('Pager')).toBeInTheDocument();
   expect(
-    screen.getByText(/Alert opened, Part reached its reorder point\./)
+    screen.getByText(/Alert opened, Part needs reordering\./)
   ).toHaveTextContent('2 event(s) in a row could not be delivered.');
   fireEvent.click(
     screen.getByRole('button', { name: 'Send test event to Pager' })

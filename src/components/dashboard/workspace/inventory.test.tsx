@@ -26,7 +26,9 @@ const base: Part = {
   reorderQuantity: 60,
   location: 'Store A',
   active: true,
+  onOrder: 0,
   belowReorderPoint: true,
+  reorderNeeded: true,
   suggestedOrderQuantity: 60,
   stockValue: 42,
   version: 4,
@@ -43,7 +45,10 @@ const parts: Part[] = [
     unit: 'each',
     location: '',
     onHand: 8,
+    reorderPoint: 4,
     belowReorderPoint: false,
+    reorderNeeded: false,
+    suggestedOrderQuantity: 0,
     stockValue: 80,
     version: 2,
   },
@@ -53,6 +58,8 @@ const parts: Part[] = [
     sku: 'OLD-1',
     active: false,
     belowReorderPoint: false,
+    reorderNeeded: false,
+    suggestedOrderQuantity: 0,
     stockValue: 0,
   },
 ];
@@ -78,6 +85,39 @@ it('summarizes stock value, reorder needs and part states', () => {
   expect(rows[1]).toHaveTextContent('Reorder 60');
   expect(rows[2]).toHaveTextContent('In stock');
   expect(rows[3]).toHaveTextContent('Inactive');
+});
+
+it('counts parts covered by open purchase orders apart from those to reorder', () => {
+  view([
+    // 12 on hand and 6 on order is still at or below the reorder point of 20.
+    { ...base, onOrder: 6 },
+    {
+      ...base,
+      id: 'flt',
+      sku: 'FLT-10',
+      onOrder: 60,
+      reorderNeeded: false,
+      suggestedOrderQuantity: 0,
+    },
+    {
+      ...parts[1],
+      onOrder: 5,
+    },
+  ]);
+  expect(screen.getByRole('note')).toHaveTextContent(
+    '1 at or below the reorder point: OIL-46. 1 covered by open purchase orders: FLT-10.'
+  );
+  const rows = screen.getAllByRole('row');
+  expect(rows[1]).toHaveTextContent('Reorder 60, 6 on order');
+  expect(rows[2]).toHaveTextContent('60 on order');
+  expect(rows[3]).toHaveTextContent('5 on order');
+  cleanup();
+  view([
+    { ...base, reorderNeeded: false, suggestedOrderQuantity: 0, onOrder: 60 },
+  ]);
+  expect(screen.getByRole('note')).toHaveTextContent(
+    'Nothing needs reordering. 1 covered by open purchase orders: OIL-46.'
+  );
 });
 
 it('adds a part with only the fields entered', async () => {

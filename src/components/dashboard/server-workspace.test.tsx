@@ -37,7 +37,7 @@ const snapshot = {
     assetStatus: { active: 0, maintenance: 0, offline: 0, retired: 0 },
     telemetryHealth: { windowHours: 24, assetsWithoutRecentSamples: 0 },
     alerts: { open: 4, acknowledged: 1, critical: 2 },
-    inventory: { belowReorderPoint: 3, stockValue: 1200 },
+    inventory: { belowReorderPoint: 4, toReorder: 3, stockValue: 1200 },
     assets: 0,
     openWorkOrders: 0,
     reports: 1,
@@ -151,6 +151,58 @@ it('tells members whose workspace they are changing and who changed what', async
     "You are working in Alice's workspace as technician."
   );
   expect(screen.getByText(/work_order.created by Bob/)).toBeInTheDocument();
+});
+it('shows the triage queue from the snapshot and keeps triage from viewers', async () => {
+  const open = {
+    id: 'request-one',
+    number: 'WR-000004',
+    assetId: null,
+    title: 'Guard loose on saw',
+    description: '',
+    location: 'Cutting bay',
+    urgency: 'urgent',
+    status: 'open',
+    requestedBy: 'bob',
+    requestedByName: 'Bob',
+    requestedVia: 'session',
+    apiTokenId: null,
+    workOrderId: null,
+    decisionNote: '',
+    decidedBy: null,
+    decidedByName: null,
+    decidedAt: null,
+    version: 1,
+    createdAt: '2026-10-28T00:00:00.000Z',
+    updatedAt: '2026-10-28T00:00:00.000Z',
+  };
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) =>
+      path === '/account/workspace'
+        ? ({
+            ...snapshot,
+            workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+            workRequests: { ...empty, items: [open], total: 1 },
+          } as never)
+        : (empty as never)
+    );
+  as('planner');
+  render(<ServerWorkspace />);
+  expect(
+    await screen.findByText('WR-000004: Guard loose on saw')
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Accept WR-000004' })
+  ).toBeInTheDocument();
+  cleanup();
+  as('viewer');
+  render(<ServerWorkspace />);
+  expect(
+    await screen.findByText('WR-000004: Guard loose on saw')
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Report problem' })).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: 'Accept WR-000004' })
+  ).not.toBeInTheDocument();
 });
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {
   vi.mocked(apiRequest).mockRejectedValue(

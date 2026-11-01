@@ -8777,6 +8777,80 @@
                     "team": {
                       "$ref": "#/components/schemas/Team",
                       "description": "Members and pending invitations, without invitation codes."
+                    },
+                    "purchaseOrders": {
+                      "type": "array",
+                      "maxItems": 10000,
+                      "items": {
+                        "$ref": "#/components/schemas/PurchaseOrder"
+                      }
+                    },
+                    "purchaseOrderLines": {
+                      "type": "object",
+                      "properties": {
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "maxItems": 20000,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "purchaseOrderId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "partId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "position": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "quantity": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 1000000000
+                              },
+                              "unitCost": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1000000000
+                              },
+                              "receivedQuantity": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1000000000
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "purchaseOrderId",
+                              "partId",
+                              "position",
+                              "quantity",
+                              "unitCost",
+                              "receivedQuantity"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["truncated", "items"],
+                      "additionalProperties": false
+                    },
+                    "workRequests": {
+                      "type": "array",
+                      "maxItems": 10000,
+                      "items": {
+                        "$ref": "#/components/schemas/WorkRequest"
+                      }
                     }
                   }
                 }
@@ -18042,6 +18116,243 @@
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
+    "/api/v1/reliability/weibull": {
+      "get": {
+        "operationId": "get_reliability_weibull",
+        "summary": "Weibull life analysis and the cheapest age-replacement interval",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Analyse one owned asset. Give exactly one of assetId and equipmentType."
+          },
+          {
+            "in": "query",
+            "name": "equipmentType",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "description": "Pool every asset of this equipment type as identical items."
+          },
+          {
+            "in": "query",
+            "name": "problemCode",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{2,20}$"
+            },
+            "required": false,
+            "description": "Analyse one failure mode; failures of other modes end lives as suspensions."
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: until minus 1096 days; range up to 3653 days."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "preventiveCost",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000
+            },
+            "required": false,
+            "description": "Cost of a planned replacement. Give both costs or neither."
+          },
+          {
+            "in": "query",
+            "name": "correctiveCost",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000
+            },
+            "required": false,
+            "description": "Cost of a failure, including lost output. Give both costs or neither."
+          },
+          {
+            "in": "query",
+            "name": "ages",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+(\\.\\d+)?(,\\d+(\\.\\d+)?){0,5}$",
+              "default": "168,720,2160,8760"
+            },
+            "required": false,
+            "description": "Up to six comma-separated ages in hours (above 0, at most 1000000) for survival percentages."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WeibullAnalysis"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Fits a two-parameter Weibull distribution to lives traced from completed work orders: a failure is a completed order that is corrective or has a problem code, a completed preventive order ends a life as a suspension, and so does the time from the last renewal to until. Reports median-rank regression and maximum likelihood fits, the headline fit (likelihood from 10 failures), MTTF, B10 life, survival, the failure pattern and, with both costs, the age-replacement interval of least cost. Lives without spread (a shape above 20) or spanning many orders of magnitude (below 0.1) give insufficient-data. An interval is recommended only for wear-out (beta above 1.05) and at least one hour. At most 20,000 orders are read.",
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
     "/api/v1/meter-plans": {
       "get": {
         "operationId": "get_meter_plans",
@@ -18916,8 +19227,2136 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "x-workspace-roles": ["admin", "planner"],
-        "description": "Allowed 20 times per workspace per hour."
+        "description": "Allowed 20 times per workspace per hour.",
+        "x-workspace-roles": ["admin", "planner"]
+      }
+    },
+    "/api/v1/account/security-posture": {
+      "get": {
+        "operationId": "get_account_security_posture",
+        "summary": "Ranked security findings for this workspace, with a score and grade",
+        "tags": ["Accounts"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PostureReport"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Session only, for the owner and admins. Read-only: computed on each request from the workspace two-factor settings, API tokens, webhooks, stored secrets, invitations, the owner's sessions and the audit chain. Never returns secrets, token values or hashes. The owner's own sign-in security is for the owner only: admins get neither a finding nor a pass for owner-mfa-off and owner-sessions-many, and their secrets-unencrypted count leaves out the owner's two-factor seeds.",
+        "x-workspace-access": "admin"
+      }
+    },
+    "/api/v1/purchase-orders": {
+      "get": {
+        "operationId": "get_purchase_orders",
+        "summary": "List purchase orders, newest first",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "ordered",
+                "partially_received",
+                "received",
+                "cancelled",
+                "open"
+              ]
+            },
+            "required": false,
+            "description": "open = draft, ordered or partially received"
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "required": false,
+            "description": "Supplier name or reference, or an order number such as PO-000042."
+          },
+          {
+            "in": "query",
+            "name": "partId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Orders with a line for this part."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PurchaseOrderPage"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "inventory:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      },
+      "post": {
+        "operationId": "post_purchase_orders",
+        "summary": "Draft a purchase order",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PurchaseOrderDetail"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "409 PART_INACTIVE for a deactivated part, OPEN_ORDER_LIMIT at 200 open orders and STORAGE_LIMIT at 10,000 orders per account.",
+        "x-required-scope": "inventory:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderCreate"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/purchase-orders/from-reorder": {
+      "post": {
+        "operationId": "post_purchase_orders_from_reorder",
+        "summary": "Draft an order from the reorder suggestions",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReorderDraft"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "One line per part that needs reordering, at its suggestedOrderQuantity and current average cost. Parts already on an open draft are left out and listed in skipped. 409 NOTHING_TO_ORDER when no part needs ordering, ALREADY_DRAFTED when every one is already on a draft, and LINE_LIMIT when more than 200 parts are left to order.",
+        "x-required-scope": "inventory:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderFromReorder"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/purchase-orders/{id}": {
+      "get": {
+        "operationId": "get_purchase_orders__id_",
+        "summary": "Read a purchase order with its lines",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PurchaseOrderDetail"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "inventory:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      },
+      "patch": {
+        "operationId": "patch_purchase_orders__id_",
+        "summary": "Edit a draft, place it or cancel an order",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PurchaseOrderDetail"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "409 VERSION_CONFLICT for a stale version, ORDER_NOT_DRAFT for edits after placing, INVALID_TRANSITION and PART_INACTIVE. Placing returns 409 ALREADY_ON_ORDER when a part's stock is at or below its reorder point but another placed order already lifts stock plus on order above it. Cancelling keeps receipts and closes the remainder.",
+        "x-required-scope": "inventory:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderPatch"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/purchase-orders/{id}/receipts": {
+      "post": {
+        "operationId": "post_purchase_orders__id__receipts",
+        "summary": "Receive quantities into stock at the ordered unit cost",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PurchaseOrderDetail"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Posts a receipt per line to the stock ledger in one transaction, dated now. 409 VERSION_CONFLICT for a stale version (a retried receipt), ORDER_NOT_PLACED, ORDER_CLOSED or OVER_RECEIPT.",
+        "x-required-scope": "inventory:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseReceipt"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/work-requests": {
+      "get": {
+        "operationId": "get_work_requests",
+        "summary": "List work requests",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": ["open", "accepted", "declined", "decided"]
+            },
+            "required": false,
+            "description": "decided = accepted or declined"
+          },
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "urgency",
+            "schema": {
+              "type": "string",
+              "enum": ["low", "normal", "urgent"]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+              "enum": ["newest", "triage"],
+              "default": "newest"
+            },
+            "required": false,
+            "description": "triage = most urgent first, then oldest first"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequestPage"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      },
+      "post": {
+        "operationId": "post_work_requests",
+        "summary": "Report a problem for triage",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequest"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Every workspace role may report. The reporter comes from the session or token. 409 DUPLICATE_REQUEST (with error.existingId and the request number for callers holding work-orders:read, which every role has) when an open request for the same asset (or for no asset) with the same title, ignoring case, punctuation and spacing, was reported in the last 24 hours; OPEN_REQUEST_LIMIT at 1,000 open and STORAGE_LIMIT at 10,000 requests per account. 30 reports per hour per person or token (429).",
+        "x-required-scope": "requests:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRequestCreate"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/work-requests/{id}": {
+      "get": {
+        "operationId": "get_work_requests__id_",
+        "summary": "Read a work request",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequest"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/work-requests/{id}/accept": {
+      "post": {
+        "operationId": "post_work_requests__id__accept",
+        "summary": "Accept a request into a new work order",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequestAccepted"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Opens the work order in the same transaction, with the checks and limits of POST /work-orders, and links both records. 409 VERSION_CONFLICT for a stale version, REQUEST_DECIDED when already accepted or declined, STORAGE_LIMIT at the work order limit.",
+        "x-required-scope": "work-orders:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRequestAccept"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/work-requests/{id}/decline": {
+      "post": {
+        "operationId": "post_work_requests__id__decline",
+        "summary": "Decline a request with a reason",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequest"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "409 VERSION_CONFLICT for a stale version and REQUEST_DECIDED when already accepted or declined.",
+        "x-required-scope": "work-orders:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRequestDecline"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
       }
     }
   },
@@ -19821,6 +22260,11 @@
           "meterDue": {
             "type": ["number", "null"],
             "description": "Counter value the usage-based plan was due at."
+          },
+          "workRequestId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The work request this order was accepted from."
           }
         },
         "required": [
@@ -19841,7 +22285,8 @@
           "checklist",
           "failure",
           "meterPlanId",
-          "meterDue"
+          "meterDue",
+          "workRequestId"
         ],
         "additionalProperties": false
       },
@@ -19978,6 +22423,11 @@
                     "type": "string"
                   }
                 }
+              },
+              "existingId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "With 409 DUPLICATE_REQUEST, for callers who may read requests (work-orders:read): the open request that already reports the problem."
               }
             },
             "required": ["code", "message"],
@@ -20118,7 +22568,14 @@
               "belowReorderPoint": {
                 "type": "number",
                 "minimum": 0,
-                "maximum": 1000000000000.0
+                "maximum": 1000000000000.0,
+                "description": "Active parts with on-hand stock at or below the reorder point."
+              },
+              "toReorder": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000000.0,
+                "description": "Parts that need reordering (reorderNeeded): active, with stock plus what is on order at or below the reorder point."
               },
               "stockValue": {
                 "type": "number",
@@ -20126,7 +22583,7 @@
                 "maximum": 1000000000
               }
             },
-            "required": ["belowReorderPoint", "stockValue"],
+            "required": ["belowReorderPoint", "toReorder", "stockValue"],
             "additionalProperties": false
           }
         },
@@ -20368,7 +22825,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 17,
+            "maxItems": 18,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -20389,7 +22846,8 @@
                 "production:read",
                 "production:write",
                 "inventory:read",
-                "inventory:write"
+                "inventory:write",
+                "requests:write"
               ]
             }
           },
@@ -20441,7 +22899,8 @@
                 "production:read",
                 "production:write",
                 "inventory:read",
-                "inventory:write"
+                "inventory:write",
+                "requests:write"
               ]
             }
           },
@@ -22282,9 +24741,18 @@
             "default": 0
           },
           "reorderQuantity": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 0
+              },
+              {
+                "type": "number",
+                "minimum": 0.001,
+                "maximum": 1000000000
+              }
+            ],
+            "description": "0 for none, otherwise at least 0.001.",
             "default": 0
           },
           "location": {
@@ -22327,9 +24795,18 @@
             "maximum": 1000000000
           },
           "reorderQuantity": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 0
+              },
+              {
+                "type": "number",
+                "minimum": 0.001,
+                "maximum": 1000000000
+              }
+            ],
+            "description": "0 for none, otherwise at least 0.001."
           },
           "location": {
             "type": "string",
@@ -22389,7 +24866,8 @@
           "reorderQuantity": {
             "type": "number",
             "minimum": 0,
-            "maximum": 1000000000
+            "maximum": 1000000000,
+            "description": "0 for none. Values below 0.001 can only remain from before 0.8."
           },
           "location": {
             "type": "string",
@@ -22398,15 +24876,25 @@
           "active": {
             "type": "boolean"
           },
+          "onOrder": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Open quantity on ordered or partially received purchase orders."
+          },
           "belowReorderPoint": {
             "type": "boolean",
-            "description": "Active, reorder point above zero and on hand at or below it."
+            "description": "Active, reorder point above zero and on hand at or below it, whatever is on order."
+          },
+          "reorderNeeded": {
+            "type": "boolean",
+            "description": "Active, reorder point above zero and onHand + onOrder at or below it."
           },
           "suggestedOrderQuantity": {
             "type": "number",
             "minimum": 0,
             "maximum": 1000000000,
-            "description": "max(reorderQuantity, reorderPoint - onHand) when below the reorder point, otherwise 0."
+            "description": "When reorderNeeded, enough to lift onHand + onOrder above the reorder point: the fewest whole multiples of reorderQuantity that clear the gap, or the gap plus 1 when reorderQuantity is 0, at most 1e9 (the most one purchase order line takes). Otherwise 0."
           },
           "stockValue": {
             "type": "number",
@@ -22438,7 +24926,9 @@
           "reorderQuantity",
           "location",
           "active",
+          "onOrder",
           "belowReorderPoint",
+          "reorderNeeded",
           "suggestedOrderQuantity",
           "stockValue",
           "version",
@@ -22974,6 +25464,13 @@
             },
             "required": ["items", "total", "limit", "offset"],
             "additionalProperties": false
+          },
+          "purchaseOrders": {
+            "$ref": "#/components/schemas/PurchaseOrderPage"
+          },
+          "workRequests": {
+            "$ref": "#/components/schemas/WorkRequestPage",
+            "description": "Open requests, most urgent and then oldest first."
           }
         },
         "required": [
@@ -22988,7 +25485,9 @@
           "parts",
           "workspace",
           "failureCodes",
-          "meterPlans"
+          "meterPlans",
+          "purchaseOrders",
+          "workRequests"
         ],
         "additionalProperties": false
       },
@@ -23262,7 +25761,9 @@
                 "alert.resolved",
                 "work_order.created",
                 "work_order.completed",
-                "part.reorder_needed"
+                "part.reorder_needed",
+                "purchase_order.received",
+                "work_request.created"
               ]
             }
           },
@@ -23309,7 +25810,9 @@
                 "alert.resolved",
                 "work_order.created",
                 "work_order.completed",
-                "part.reorder_needed"
+                "part.reorder_needed",
+                "purchase_order.received",
+                "work_request.created"
               ]
             }
           },
@@ -23397,7 +25900,9 @@
                 "alert.resolved",
                 "work_order.created",
                 "work_order.completed",
-                "part.reorder_needed"
+                "part.reorder_needed",
+                "purchase_order.received",
+                "work_request.created"
               ]
             }
           },
@@ -24063,6 +26568,270 @@
         "required": ["by", "window", "totals", "vitalFew", "rows", "truncated"],
         "additionalProperties": false
       },
+      "WeibullAnalysis": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "assetId": {
+                "type": ["string", "null"],
+                "format": "uuid"
+              },
+              "equipmentType": {
+                "type": ["string", "null"]
+              },
+              "problemCode": {
+                "type": ["string", "null"]
+              },
+              "assets": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Assets registered by until."
+              }
+            },
+            "required": ["assetId", "equipmentType", "problemCode", "assets"],
+            "additionalProperties": false
+          },
+          "window": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Where lives are traced from: the oldest order read when truncated."
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["since", "until"],
+            "additionalProperties": false
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "failures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "suspensions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "excluded": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Orders with no life of their own: reported while earlier work was unfinished or before the window."
+              },
+              "ordersRead": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "More than 20,000 orders matched; the oldest were left out."
+              }
+            },
+            "required": [
+              "failures",
+              "suspensions",
+              "excluded",
+              "ordersRead",
+              "truncated"
+            ],
+            "additionalProperties": false
+          },
+          "status": {
+            "type": "string",
+            "enum": ["fitted", "insufficient-data"],
+            "description": "A fit needs at least 3 failures with distinct lives and a headline shape between 0.1 and 20; interpretation says why otherwise."
+          },
+          "regression": {
+            "type": ["object", "null"],
+            "properties": {
+              "beta": {
+                "type": "number",
+                "description": "Shape."
+              },
+              "eta": {
+                "type": "number",
+                "description": "Scale in hours."
+              },
+              "rSquared": {
+                "type": "number",
+                "description": "Of the probability plot."
+              }
+            },
+            "required": ["beta", "eta", "rSquared"],
+            "additionalProperties": false,
+            "description": "Median-rank regression of X on Y with Bernard's ranks and Johnson's adjustment for suspensions."
+          },
+          "likelihood": {
+            "type": ["object", "null"],
+            "properties": {
+              "beta": {
+                "type": "number",
+                "description": "Shape."
+              },
+              "eta": {
+                "type": "number",
+                "description": "Scale in hours."
+              },
+              "logLikelihood": {
+                "type": "number"
+              }
+            },
+            "required": ["beta", "eta", "logLikelihood"],
+            "additionalProperties": false,
+            "description": "Maximum likelihood with right censoring; null when the shape falls outside 0.01-100."
+          },
+          "headline": {
+            "type": ["object", "null"],
+            "properties": {
+              "beta": {
+                "type": "number",
+                "description": "Shape."
+              },
+              "eta": {
+                "type": "number",
+                "description": "Scale in hours."
+              },
+              "method": {
+                "type": "string",
+                "enum": ["median-rank-regression", "maximum-likelihood"],
+                "description": "maximum-likelihood from 10 failures, unless that fit has no solution; median-rank regression otherwise."
+              }
+            },
+            "required": ["beta", "eta", "method"],
+            "additionalProperties": false
+          },
+          "derived": {
+            "type": ["object", "null"],
+            "properties": {
+              "mttfHours": {
+                "type": "number"
+              },
+              "b10Hours": {
+                "type": "number",
+                "description": "Age by which 10% have failed."
+              },
+              "survival": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hours": {
+                      "type": "number"
+                    },
+                    "percent": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["hours", "percent"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["mttfHours", "b10Hours", "survival"],
+            "additionalProperties": false
+          },
+          "pattern": {
+            "type": ["string", "null"],
+            "enum": ["infant-mortality", "random", "wear-out", null],
+            "description": "Beta below 0.95, 0.95-1.05, above 1.05."
+          },
+          "interpretation": {
+            "type": "string"
+          },
+          "interval": {
+            "type": ["object", "null"],
+            "properties": {
+              "recommended": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": ["string", "null"],
+                "description": "Why no interval is recommended: no wear-out (beta of 1.05 or less), a failure no dearer than a planned replacement, a saving under 1%, or a cheapest age under one hour."
+              },
+              "hours": {
+                "type": ["number", "null"],
+                "description": "Replacement age in hours in service."
+              },
+              "days": {
+                "type": ["number", "null"]
+              },
+              "costRate": {
+                "type": ["number", "null"],
+                "description": "Cost per hour when replacing at that age or at failure."
+              },
+              "runToFailureCostRate": {
+                "type": "number",
+                "description": "correctiveCost divided by MTTF."
+              },
+              "savingPercent": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": [
+              "recommended",
+              "reason",
+              "hours",
+              "days",
+              "costRate",
+              "runToFailureCostRate",
+              "savingPercent"
+            ],
+            "additionalProperties": false,
+            "description": "Null without both costs or without a fit."
+          },
+          "plot": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hours": {
+                      "type": "number"
+                    },
+                    "unreliability": {
+                      "type": "number",
+                      "description": "Median rank."
+                    }
+                  },
+                  "required": ["hours", "unreliability"],
+                  "additionalProperties": false
+                }
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": ["points", "truncated"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "scope",
+          "window",
+          "data",
+          "status",
+          "regression",
+          "likelihood",
+          "headline",
+          "derived",
+          "pattern",
+          "interpretation",
+          "interval",
+          "plot"
+        ],
+        "additionalProperties": false
+      },
       "MeterPlanCreate": {
         "type": "object",
         "properties": {
@@ -24415,6 +27184,1012 @@
           "problem",
           "unchainedEvents"
         ],
+        "additionalProperties": false
+      },
+      "PostureFinding": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "owner-mfa-off",
+              "members-mfa-off",
+              "team-mfa-optional",
+              "tokens-unused",
+              "tokens-broad",
+              "tokens-expiring",
+              "webhooks-disabled",
+              "webhook-secrets-stale",
+              "webhook-secrets-unreadable",
+              "secrets-unencrypted",
+              "invitations-stale",
+              "invitations-admin",
+              "owner-sessions-many",
+              "audit-unchained"
+            ],
+            "description": "Stable identifier of the check that raised the finding."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "high", "medium", "low"]
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "What was found. Names the owner's API tokens and webhooks only when the owner asks; members are named for admins too."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many members, tokens, webhooks, secrets, invitations, sessions or events are affected."
+          },
+          "remediation": {
+            "type": "string",
+            "description": "Who fixes it and how."
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "title",
+          "detail",
+          "count",
+          "remediation"
+        ],
+        "additionalProperties": false
+      },
+      "PostureReport": {
+        "type": "object",
+        "properties": {
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "100 less each finding: critical 40 (at most 80 in total), high 20 (40), medium 10 (30), low 3 (10)."
+          },
+          "grade": {
+            "type": "string",
+            "enum": ["A", "B", "C", "D", "F"],
+            "description": "A from 90, B from 75, C from 60, D from 40, otherwise F."
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "findings": {
+            "type": "array",
+            "maxItems": 14,
+            "items": {
+              "$ref": "#/components/schemas/PostureFinding"
+            },
+            "description": "Ranked by severity, then by count, largest first."
+          },
+          "passed": {
+            "type": "array",
+            "maxItems": 14,
+            "items": {
+              "type": "string",
+              "enum": [
+                "owner-mfa-off",
+                "members-mfa-off",
+                "team-mfa-optional",
+                "tokens-unused",
+                "tokens-broad",
+                "tokens-expiring",
+                "webhooks-disabled",
+                "webhook-secrets-stale",
+                "webhook-secrets-unreadable",
+                "secrets-unencrypted",
+                "invitations-stale",
+                "invitations-admin",
+                "owner-sessions-many",
+                "audit-unchained"
+              ]
+            },
+            "description": "Checks that found nothing, in report order. An admin's report omits the owner-only checks from both lists."
+          }
+        },
+        "required": ["score", "grade", "checkedAt", "findings", "passed"],
+        "additionalProperties": false
+      },
+      "PurchaseOrderCreate": {
+        "type": "object",
+        "properties": {
+          "supplier": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "supplierReference": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The supplier's quotation or order reference.",
+            "default": ""
+          },
+          "supplierEmail": {
+            "type": ["string", "null"],
+            "format": "email",
+            "maxLength": 254,
+            "default": null
+          },
+          "expectedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "default": null
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "default": ""
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "Each part at most once.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "partId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "quantity": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000000
+                },
+                "unitCost": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000000,
+                  "description": "Default: the part's current average cost."
+                }
+              },
+              "required": ["partId", "quantity"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["supplier", "lines"],
+        "additionalProperties": false
+      },
+      "PurchaseOrderPatch": {
+        "type": "object",
+        "properties": {
+          "supplier": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "supplierReference": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The supplier's quotation or order reference."
+          },
+          "supplierEmail": {
+            "type": ["string", "null"],
+            "format": "email",
+            "maxLength": 254
+          },
+          "expectedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "Replaces every line. Each part at most once.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "partId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "quantity": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000000
+                },
+                "unitCost": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000000,
+                  "description": "Default: the part's current average cost."
+                }
+              },
+              "required": ["partId", "quantity"],
+              "additionalProperties": false
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": ["ordered", "cancelled"],
+            "description": "ordered places a draft; cancelled closes a draft, ordered or partially received order."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["version"],
+        "additionalProperties": false,
+        "minProperties": 2
+      },
+      "PurchaseOrderFromReorder": {
+        "type": "object",
+        "properties": {
+          "supplier": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "partIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only these parts; by default every part that needs ordering. Each at most once."
+          }
+        },
+        "required": ["supplier"],
+        "additionalProperties": false
+      },
+      "PurchaseReceipt": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "Each line at most once.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lineId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "quantity": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000000
+                }
+              },
+              "required": ["lineId", "quantity"],
+              "additionalProperties": false
+            }
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "default": ""
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The order version the receipt was entered against. A retried receipt carries an old version and is refused with 409 VERSION_CONFLICT instead of posting twice."
+          }
+        },
+        "required": ["lines", "version"],
+        "additionalProperties": false
+      },
+      "PurchaseOrder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^PO-\\d{6,}$",
+            "description": "Allocated per account in creation order."
+          },
+          "supplier": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "supplierReference": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The supplier's quotation or order reference."
+          },
+          "supplierEmail": {
+            "type": ["string", "null"],
+            "format": "email",
+            "maxLength": 254
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "ordered",
+              "partially_received",
+              "received",
+              "cancelled"
+            ]
+          },
+          "expectedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "orderedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the last receipt completed the order, which is also when its ledger movements are dated, or when it was cancelled."
+          },
+          "lineCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "totalCost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Sum of quantity x unit cost, rounded to cents."
+          },
+          "receivedCost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Sum of received quantity x unit cost, rounded to cents."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "supplier",
+          "supplierReference",
+          "supplierEmail",
+          "status",
+          "expectedAt",
+          "note",
+          "orderedAt",
+          "closedAt",
+          "lineCount",
+          "totalCost",
+          "receivedCost",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "PurchaseOrderLine": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "quantity": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "unitCost": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "receivedQuantity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "outstandingQuantity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Still expected; 0 once the order is received or cancelled."
+          },
+          "lineCost": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "partId",
+          "sku",
+          "name",
+          "unit",
+          "position",
+          "quantity",
+          "unitCost",
+          "receivedQuantity",
+          "outstandingQuantity",
+          "lineCost"
+        ],
+        "additionalProperties": false
+      },
+      "PurchaseOrderDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^PO-\\d{6,}$",
+            "description": "Allocated per account in creation order."
+          },
+          "supplier": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "supplierReference": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The supplier's quotation or order reference."
+          },
+          "supplierEmail": {
+            "type": ["string", "null"],
+            "format": "email",
+            "maxLength": 254
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "ordered",
+              "partially_received",
+              "received",
+              "cancelled"
+            ]
+          },
+          "expectedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "orderedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the last receipt completed the order, which is also when its ledger movements are dated, or when it was cancelled."
+          },
+          "lineCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "totalCost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Sum of quantity x unit cost, rounded to cents."
+          },
+          "receivedCost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Sum of received quantity x unit cost, rounded to cents."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lines": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/PurchaseOrderLine"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "supplier",
+          "supplierReference",
+          "supplierEmail",
+          "status",
+          "expectedAt",
+          "note",
+          "orderedAt",
+          "closedAt",
+          "lineCount",
+          "totalCost",
+          "receivedCost",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      "ReorderDraft": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^PO-\\d{6,}$",
+            "description": "Allocated per account in creation order."
+          },
+          "supplier": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "supplierReference": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The supplier's quotation or order reference."
+          },
+          "supplierEmail": {
+            "type": ["string", "null"],
+            "format": "email",
+            "maxLength": 254
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "ordered",
+              "partially_received",
+              "received",
+              "cancelled"
+            ]
+          },
+          "expectedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "orderedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the last receipt completed the order, or when it was cancelled."
+          },
+          "lineCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "totalCost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Sum of quantity x unit cost, rounded to cents."
+          },
+          "receivedCost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Sum of received quantity x unit cost, rounded to cents."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lines": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/PurchaseOrderLine"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "maxItems": 5000,
+            "description": "Parts that needed ordering but are already listed on an open draft, which is named; they are left out of this draft.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "partId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sku": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "purchaseOrderId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "purchaseOrderNumber": {
+                  "type": "string",
+                  "pattern": "^PO-\\d{6,}$"
+                }
+              },
+              "required": [
+                "partId",
+                "sku",
+                "purchaseOrderId",
+                "purchaseOrderNumber"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "supplier",
+          "supplierReference",
+          "supplierEmail",
+          "status",
+          "expectedAt",
+          "note",
+          "orderedAt",
+          "closedAt",
+          "lineCount",
+          "totalCost",
+          "receivedCost",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "lines",
+          "skipped"
+        ],
+        "additionalProperties": false
+      },
+      "PurchaseOrderPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseOrder"
+            }
+          },
+          "total": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000.0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": ["items", "total", "limit", "offset"],
+        "additionalProperties": false
+      },
+      "WorkRequestCreate": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "default": null,
+            "description": "An asset of the workspace."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": ""
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 150,
+            "description": "Where the problem is, in the reporter's words.",
+            "default": ""
+          },
+          "urgency": {
+            "type": "string",
+            "enum": ["low", "normal", "urgent"],
+            "default": "normal"
+          }
+        },
+        "required": ["title"],
+        "additionalProperties": false
+      },
+      "WorkRequestAccept": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Default: the request's title."
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "description": "Default from urgency: low to low, normal to medium, urgent to high."
+          },
+          "maintenanceType": {
+            "type": ["string", "null"],
+            "enum": ["corrective", "preventive", "inspection", null],
+            "description": "Default corrective; null is unclassified."
+          },
+          "dueAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Default: the request's asset."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "default": "",
+            "description": "Kept as the decision note."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["version"],
+        "additionalProperties": false
+      },
+      "WorkRequestDecline": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Shown to the reporter; blank reasons are refused."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["reason", "version"],
+        "additionalProperties": false
+      },
+      "WorkRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^WR-\\d{6,}$",
+            "description": "Allocated per account in creation order."
+          },
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "urgency": {
+            "type": "string",
+            "enum": ["low", "normal", "urgent"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["open", "accepted", "declined"]
+          },
+          "requestedBy": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The member who reported it; null when the workspace owner (or one of their API tokens) did."
+          },
+          "requestedByName": {
+            "type": "string",
+            "description": "The reporter's display name. Email addresses are never included."
+          },
+          "requestedVia": {
+            "type": "string",
+            "enum": ["session", "api_token"]
+          },
+          "apiTokenId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The owner's API token that submitted it."
+          },
+          "workOrderId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Set when accepted."
+          },
+          "decisionNote": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The reason for a decline, or the note given on acceptance."
+          },
+          "decidedBy": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The member who decided; null while open or when the owner decided."
+          },
+          "decidedByName": {
+            "type": ["string", "null"]
+          },
+          "decidedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "assetId",
+          "title",
+          "description",
+          "location",
+          "urgency",
+          "status",
+          "requestedBy",
+          "requestedByName",
+          "requestedVia",
+          "apiTokenId",
+          "workOrderId",
+          "decisionNote",
+          "decidedBy",
+          "decidedByName",
+          "decidedAt",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "WorkRequestPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkRequest"
+            }
+          },
+          "total": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000.0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": ["items", "total", "limit", "offset"],
+        "additionalProperties": false
+      },
+      "WorkRequestAccepted": {
+        "type": "object",
+        "properties": {
+          "workRequest": {
+            "$ref": "#/components/schemas/WorkRequest"
+          },
+          "workOrder": {
+            "$ref": "#/components/schemas/WorkOrder"
+          }
+        },
+        "required": ["workRequest", "workOrder"],
         "additionalProperties": false
       }
     }

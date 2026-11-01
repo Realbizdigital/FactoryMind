@@ -15,6 +15,8 @@ import { ApiError, notFound } from './errors';
 import { getAsset } from './operations';
 import { audit } from './audit';
 import { isSessionRoute, type RouteMatch, type RouteMethod } from './routing';
+/** Unrevoked, unexpired tokens an account may hold at once. */
+export const TOKEN_LIMIT = 20;
 function metadata(row: Record<string, unknown>): TokenMetadata {
   return {
     id: String(row.id),
@@ -85,11 +87,11 @@ export async function createToken(
         )
         .get(user.id, now)!.total
     );
-    if (count >= 20)
+    if (count >= TOKEN_LIMIT)
       throw new ApiError(
         409,
         'TOKEN_LIMIT',
-        'Revoke an active token before creating another. The limit is 20.'
+        `Revoke an active token before creating another. The limit is ${TOKEN_LIMIT}.`
       );
     const id = randomUUID();
     const secret = 'fmk_' + randomBytes(32).toString('base64url');

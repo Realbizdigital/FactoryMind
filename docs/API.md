@@ -8,7 +8,7 @@ Base path: `/api/v1`. Private resources accept the `factorymind_session` cookie 
 
 Every cookie-authenticated mutation requires `Origin` equal to APP_ORIGIN. Bearer requests may omit Origin; any supplied Origin must match APP_ORIGIN. Missing/wrong Origin returns 403 before mutation. JSON writes require application/json. Duplicate query keys are rejected. There is no open CORS policy.
 
-All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?},requestId}`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
+All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?,existingId?},requestId}`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
 
 ## Endpoint matrix
 
@@ -39,6 +39,7 @@ All paths below have the `/api/v1` prefix.
 | POST             | /account/team/invitations                                | Session (admin)         | role, expiresInDays (1-14)                                  |
 | DELETE           | /account/team/invitations/{id}                           | Session (admin)         | Invitation UUID                                             |
 | PATCH/DELETE     | /account/team/members/{userId}                           | Session (admin)         | role / member UUID                                          |
+| GET              | /account/security-posture                                | Session (admin)         | Ranked security findings, score and grade                   |
 | GET/POST         | /account/webhooks                                        | Session                 | name, url, events, password                                 |
 | GET/PATCH/DELETE | /account/webhooks/{id}                                   | Session                 | version and name/url/events/enabled; password to change url |
 | POST             | /account/webhooks/{id}/rotate-secret                     | Session                 | password, version                                           |
@@ -60,6 +61,10 @@ All paths below have the `/api/v1` prefix.
 | GET              | /assets/{id}/telemetry/anomalies                         | Owner                   | metric, since, until, cutoff, projectTo                     |
 | GET/POST         | /work-orders                                             | Session                 | Pagination/status filter / work-order fields                |
 | GET/PATCH        | /work-orders/{id}                                        | Owner                   | UUID / version and changed fields/status                    |
+| GET/POST         | /work-requests                                           | Session                 | status, assetId, urgency, sort / asset, title, urgency      |
+| GET              | /work-requests/{id}                                      | Owner                   | UUID                                                        |
+| POST             | /work-requests/{id}/accept                               | Owner                   | version, optional work-order overrides, note                |
+| POST             | /work-requests/{id}/decline                              | Owner                   | version, reason                                             |
 | POST             | /work-orders/{id}/parts                                  | Owner                   | partId, quantity, kind issue/return, note                   |
 | POST             | /work-orders/{id}/labor                                  | Owner                   | technician, hours, hourlyRate, performedAt, note            |
 | DELETE           | /work-orders/{id}/labor/{entryId}                        | Owner                   | UUIDs                                                       |
@@ -69,6 +74,7 @@ All paths below have the `/api/v1` prefix.
 | GET              | /maintenance-costs                                       | Session                 | since, until, assetId                                       |
 | GET              | /reliability                                             | Session                 | since, until, assetId                                       |
 | GET              | /reliability/pareto                                      | Owner                   | by, since, until, assetId                                   |
+| GET              | /reliability/weibull                                     | Owner                   | assetId or equipmentType, problemCode, since, until, costs  |
 | GET/POST         | /meter-plans                                             | Owner                   | Pagination, assetId, active / plan fields                   |
 | GET/PATCH        | /meter-plans/{id}                                        | Owner                   | UUID / version and changed fields                           |
 | GET/POST         | /failure-codes                                           | Owner                   | — / kind, code, label                                       |
@@ -82,6 +88,10 @@ All paths below have the `/api/v1` prefix.
 | GET/POST         | /parts                                                   | Session                 | limit, offset, search, lowStock, active / part fields       |
 | GET/PATCH        | /parts/{id}                                              | Owner                   | UUID / version and changed fields                           |
 | GET/POST         | /parts/{id}/transactions                                 | Owner                   | limit, offset / receive or adjust movement                  |
+| GET/POST         | /purchase-orders                                         | Session                 | limit, offset, status, search, partId / supplier, lines     |
+| POST             | /purchase-orders/from-reorder                            | Session                 | supplier, optional partIds                                  |
+| GET/PATCH        | /purchase-orders/{id}                                    | Owner                   | UUID / version, draft fields or status                      |
+| POST             | /purchase-orders/{id}/receipts                           | Owner                   | lines (lineId, quantity), note, version                     |
 | POST             | /planning/calculate                                      | Session                 | Full capacity plan input                                    |
 | POST             | /planning/line                                           | Session                 | hours, stations, optional demand                            |
 | GET              | /summary                                                 | Session                 | Account totals                                              |
@@ -204,6 +214,32 @@ cancelled -> open
 
 Keeping the same status while editing metadata is allowed. Direct open-to-completed is rejected. Fields can remove an asset/dueAt using null. GET list accepts limit/offset and optional exact status. No delete or notification endpoint is implemented.
 
+## Work requests
+
+Work requests are how people who may not create work orders report a problem; someone who may write work orders then accepts it into a work order or declines it. POST `/work-requests` (requests:write, held by every workspace role including viewer) takes `title` (1-160), optional `assetId` (an asset of the workspace), `description` (up to 2000), `location` (up to 150, where the problem is) and `urgency` (`low`, `normal` (default) or `urgent`):
+
+```json
+{
+  "assetId": "6f0c2f5e-3a1d-4c47-9a53-1d8b8a0c2e11",
+  "title": "Conveyor 3 belt slipping",
+  "description": "Belt stalls under load every few minutes.",
+  "location": "Packing hall, line 3",
+  "urgency": "urgent"
+}
+```
+
+Each request gets the account's next number (`WR-000001`, ...) and starts `open`. The reporter is taken from the session or token and cannot be set in the body: `requestedBy` is the member's user ID, or null when the workspace owner reported it (in a browser or with one of their API tokens), `requestedByName` is the reporter's display name (never an email address), and `requestedVia` is `session` or `api_token` with the token's `apiTokenId`. Limits:
+
+- An open request for the same asset (or, without an asset, another asset-less one) whose title matches ignoring case, punctuation and spacing, reported in the last 24 hours, returns 409 DUPLICATE_REQUEST, so a line of operators reporting one fault opens one request. Callers who may read requests (every workspace role, and tokens holding work-orders:read) get the existing request's number in the message and its ID as `error.existingId`; a token with only requests:write is told that the problem is already reported, without either, since it cannot read requests.
+- 1,000 open requests per account (409 OPEN_REQUEST_LIMIT) and 10,000 in all (409 STORAGE_LIMIT).
+- 30 reports per hour per person, or per API token, across every workspace (429 RATE_LIMITED); refused reports count too.
+
+GET `/work-requests` and GET `/work-requests/{id}` (work-orders:read) list and read requests. Filters: `status` (`open`, `accepted`, `declined`, or `decided` for either of the last two), `assetId`, `urgency`; `sort=triage` lists the most urgent first, then the oldest first, instead of the default newest first. Viewers read every request of the workspace, as they read every work order: there is no private queue, and reporters follow their own requests in the same list.
+
+POST `/work-requests/{id}/accept` (work-orders:write) requires `version` and opens the work order in the same transaction, through the checks, the 5,000-order limit and the `work_order.created` audit and webhook of POST `/work-orders`. The order takes the request's title, its description followed by the location, its asset, maintenance type `corrective` and a priority from the urgency (low to `low`, normal to `medium`, urgent to `high`); `title`, `priority`, `maintenanceType`, `dueAt` and `assetId` override them, and `note` is kept as the decision note. The response (201) is `{ workRequest, workOrder }`: the request is `accepted` with `workOrderId`, and the work order carries `workRequestId`. POST `/work-requests/{id}/decline` (work-orders:write) requires `version` and a non-blank `reason` (up to 1000), shown as `decisionNote`. Both record `decidedBy` (null for the owner), `decidedByName` and `decidedAt`; a stale version returns 409 VERSION_CONFLICT and a request that is no longer open 409 REQUEST_DECIDED. Requests are never edited or deleted.
+
+Changes are audited as `work_request.created` (with `number`, `urgency` and `via`), `work_request.accepted` (with the `workOrderId` and `priority`) and `work_request.declined` (without the reason).
+
 ## Capacity planning
 
 POST /planning/calculate requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff. Ranges and formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner uses the same pure calculation locally without authentication.
@@ -229,13 +265,13 @@ POST /planning/calculate requires hours, machines, cycleSeconds, availability, p
 | 500    | INTERNAL_ERROR                                                                           | Retain requestId for operator diagnostics                            |
 | 503    | BACKEND_UNAVAILABLE                                                                      | Operator must fix configuration or storage                           |
 
-Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
+Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
 
 Private API traffic also uses a 120/minute account cap. Login, registration and password changes have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
 
 ## Integration cautions
 
-Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. Signed webhooks (below) push alert, work-order and stock events; there are no push notifications or real-time subscriptions. Webhook delivery is at least once, so receivers must deduplicate on `X-FactoryMind-Delivery`, and polling `/alerts?status=active` remains the authoritative view of open conditions. Do not infer other capabilities from resource names.
+Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. Signed webhooks (below) push alert, work-order, work-request and stock events; there are no push notifications or real-time subscriptions. Webhook delivery is at least once, so receivers must deduplicate on `X-FactoryMind-Delivery`, and polling `/alerts?status=active` remains the authoritative view of open conditions. Do not infer other capabilities from resource names.
 
 ## Integration API tokens
 
@@ -250,25 +286,26 @@ Session-only operations:
 
 Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array. Limits: 20 active tokens; five creation attempts per 15 minutes; 60 API requests per minute per token and 120 per minute per account. Current password proof is required for creation. Password replacement revokes every token. Browser logout does not. Full secrets are returned once; listings contain only metadata, a prefix and timestamps.
 
-| Scope              | Operations                                     |
-| ------------------ | ---------------------------------------------- |
-| assets:read        | List/get owned assets                          |
-| assets:write       | Create/edit owned assets                       |
-| telemetry:read     | List telemetry, summaries and anomaly scans    |
-| telemetry:write    | Ingest telemetry                               |
-| reports:read       | List/get/export reports                        |
-| reports:write      | Create/import/edit/delete reports              |
-| work-orders:read   | Work orders, schedules, reliability, costs     |
-| work-orders:write  | Work orders, schedules, run; labor entries     |
-| planning:calculate | POST /planning/calculate and /planning/line    |
-| summary:read       | GET /summary                                   |
-| audit:read         | GET /audit                                     |
-| alerts:read        | List/get alert rules and alerts                |
-| alerts:write       | Create/edit/delete rules; change alert status  |
-| production:read    | List/get production runs; OEE report           |
-| production:write   | Record/edit/delete production runs             |
-| inventory:read     | List/get parts and their stock ledger          |
-| inventory:write    | Parts, stock movements, issue/return to orders |
+| Scope              | Operations                                                               |
+| ------------------ | ------------------------------------------------------------------------ |
+| assets:read        | List/get owned assets                                                    |
+| assets:write       | Create/edit owned assets                                                 |
+| telemetry:read     | List telemetry, summaries and anomaly scans                              |
+| telemetry:write    | Ingest telemetry                                                         |
+| reports:read       | List/get/export reports                                                  |
+| reports:write      | Create/import/edit/delete reports                                        |
+| work-orders:read   | Work orders, work requests, schedules, reliability, costs                |
+| work-orders:write  | Work orders, schedules, run; labor entries; accept/decline work requests |
+| planning:calculate | POST /planning/calculate and /planning/line                              |
+| summary:read       | GET /summary                                                             |
+| audit:read         | GET /audit                                                               |
+| alerts:read        | List/get alert rules and alerts                                          |
+| alerts:write       | Create/edit/delete rules; change alert status                            |
+| production:read    | List/get production runs; OEE report                                     |
+| production:write   | Record/edit/delete production runs                                       |
+| inventory:read     | List/get parts and their stock ledger                                    |
+| inventory:write    | Parts, stock movements, issue/return to orders                           |
+| requests:write     | POST /work-requests (report a problem)                                   |
 
 Each operation's required scope is also published as `x-required-scope` in OpenAPI.
 
@@ -378,11 +415,11 @@ The model is steady state. Buffers, blocking, starving, changeovers, shared oper
 
 ## Workspace snapshot
 
-GET `/account/workspace` (browser session only) returns everything the server workspace page shows: `summary`, and pages of `assets`, `workOrders`, `reports`, `alertRules`, active `alerts`, `maintenanceSchedules` and `parts` (newest 100 each, in the same shape as their own endpoints) plus the 20 newest `audit` events. It counts as one request against the 120-per-minute account budget, so refreshing after each change no longer exhausts it.
+GET `/account/workspace` (browser session only) returns everything the server workspace page shows: `summary`, and pages of `assets`, `workOrders`, `reports`, `alertRules`, active `alerts`, `maintenanceSchedules`, `parts` and `purchaseOrders` (newest 100 each, in the same shape as their own endpoints), the triage queue `workRequests` (up to 100 open requests, most urgent and then oldest first) plus the 20 newest `audit` events. It counts as one request against the 120-per-minute account budget, so refreshing after each change no longer exhausts it.
 
 ## Account data export
 
-GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report, production run, spare part, API-token and webhook metadata entry in the same shapes as the API, plus `team` (members and pending invitations, without codes); audit items carry `actorId` when a member acted. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events; `partTransactions`, `laborEntries` and `checklistItems` each hold up to 20,000 rows. Every bounded list has a `truncated` flag. Password hashes, session tokens, token secrets or hashes and webhook signing secrets are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
+GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, work request, maintenance schedule, alert rule, alert, report, production run, spare part, purchase order, API-token and webhook metadata entry in the same shapes as the API, plus `team` (members and pending invitations, without codes); audit items carry `actorId` when a member acted. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events; `partTransactions`, `purchaseOrderLines` (newest orders first), `laborEntries` and `checklistItems` each hold up to 20,000 rows. Every bounded list has a `truncated` flag. Password hashes, session tokens, token secrets or hashes and webhook signing secrets are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
 
 ## Production runs and measured OEE
 
@@ -399,7 +436,7 @@ Figures are only as accurate as the recorded times and counts; FactoryMind does 
 
 ## Spare parts inventory
 
-POST `/parts` (inventory:write) adds a part: `sku` (1-64, unique per account regardless of case; duplicates return 409 DUPLICATE_SKU), `name`, `unit` (default `each`), `unitCost`, optional `initialQuantity` (recorded as an "Opening balance" receipt), `reorderPoint`, `reorderQuantity` and `location`. Accounts keep up to 5,000 parts. PATCH edits details with `version`; it cannot change stock. Setting `unitCost` revalues the part and is audited as a revaluation. Deactivated parts stay listed and keep their history.
+POST `/parts` (inventory:write) adds a part: `sku` (1-64, unique per account regardless of case; duplicates return 409 DUPLICATE_SKU), `name`, `unit` (default `each`), `unitCost`, optional `initialQuantity` (recorded as an "Opening balance" receipt), `reorderPoint`, `reorderQuantity` (0 for none, otherwise at least 0.001, like meter intervals) and `location`. Accounts keep up to 5,000 parts. PATCH edits details with `version`; it cannot change stock. Setting `unitCost` revalues the part and is audited as a revaluation. Deactivated parts stay listed and keep their history.
 
 Stock changes only through movements, each stored in the part's ledger with its signed `quantity`, `unitCost` and `balanceAfter`:
 
@@ -407,7 +444,19 @@ Stock changes only through movements, each stored in the part's ledger with its 
 - `adjust`: a signed count correction with a required `note`, valued at the current average.
 - `issue` and `return`: parts booked against work orders (see below).
 
-Movements that would leave negative stock return 409 INSUFFICIENT_STOCK. Each part reports `belowReorderPoint` (active, reorder point above zero and stock at or below it), `suggestedOrderQuantity` (the larger of the reorder quantity and the shortfall to the reorder point) and `stockValue`. GET `/parts` lists by name and filters by `search` (SKU or name), `lowStock` and `active`. GET `/summary` adds `inventory.belowReorderPoint` and `inventory.stockValue`.
+Movements that would leave negative stock return 409 INSUFFICIENT_STOCK. Each part reports `onOrder` (the quantity still expected on ordered and partly received purchase orders), `belowReorderPoint` (active, reorder point above zero and stock at or below it, whatever is on order), `reorderNeeded` (active, reorder point above zero and stock plus `onOrder` at or below it), `suggestedOrderQuantity` and `stockValue`. The suggestion lifts stock plus `onOrder` above the reorder point, so a delivery never lands the part back on it: the fewest whole multiples of `reorderQuantity` that clear the gap when one is set, otherwise the gap plus one unit, and 0 when no reorder is needed. With a reorder point of 10, a reorder quantity of 4 and 2 in stock, it is 12. It never exceeds 1e9, the most a purchase order line takes. GET `/parts` lists by name and filters by `search` (SKU or name), `lowStock` (on-hand stock at or below the reorder point) and `active`. GET `/summary` adds `inventory.belowReorderPoint`, `inventory.toReorder` (the parts that need ordering) and `inventory.stockValue`.
+
+## Purchase orders and receiving
+
+Purchase orders (inventory:read / inventory:write) record what was ordered from a supplier and receive it into stock. POST `/purchase-orders` drafts one: `supplier` (1-120), optional `supplierReference` (up to 64), `supplierEmail`, `expectedAt`, `note` (up to 1000) and 1-200 `lines` of `{partId, quantity, unitCost}`, each part once; `unitCost` defaults to the part's current average cost. Deactivated parts return 409 PART_INACTIVE. Each order gets the account's next number (`PO-000001`, `PO-000002`, ...); numbers are never reused. Orders report `lineCount`, `totalCost` and `receivedCost`; GET `/purchase-orders/{id}` and every write also return the `lines` with `receivedQuantity` and `outstandingQuantity`. GET `/purchase-orders` lists newest first and filters by `status` (`open` is draft, ordered or partly received), `search` (supplier name or reference, or an order number) and `partId`; a page totals only its own orders' lines, so it costs the same however long the order history. An account keeps up to 200 open orders (409 OPEN_ORDER_LIMIT) and 10,000 in all (409 STORAGE_LIMIT).
+
+PATCH `/purchase-orders/{id}` requires `version` (409 VERSION_CONFLICT). While the order is a draft it can change `supplier`, `supplierReference`, `supplierEmail`, `expectedAt`, `note` and `lines` (which replace every line); afterwards edits return 409 ORDER_NOT_DRAFT. `status: "ordered"` places a draft and sets `orderedAt`; its quantities then count as on order. Drafts are not on order, so placing re-checks each part: when its stock is at or below the reorder point but another placed order already lifts stock plus on order above it, the order would buy the same need twice and returns 409 ALREADY_ON_ORDER naming that order. Remove the line, or cancel the other order first (to replace a late delivery, for example). `status: "cancelled"` closes a draft, ordered or partly received order and sets `closedAt`: stock already received stays, and only the outstanding remainder is closed. Other moves return 409 INVALID_TRANSITION. Placing an order whose part was deactivated after drafting returns 409 PART_INACTIVE.
+
+POST `/purchase-orders/{id}/receipts` takes `lines` (`[{lineId, quantity}]`, each line once), optional `note` and the order's `version`. Each receipt moves the version on, so a retried request (a double click, or a client resending after a timeout) returns 409 VERSION_CONFLICT instead of posting the delivery twice; reload the order to see what was received. In one transaction each line is posted to the part's stock ledger as a `receive` movement at the line's unit cost, through the same path as a manual receipt, so the moving average cost and running balance follow the same rules; the ledger note is the order number plus the receipt note. Receipts are dated when they are posted, like manual receipts, so the ledger stays in order. Receiving more than is outstanding returns 409 OVER_RECEIPT and posts nothing, as do drafts (409 ORDER_NOT_PLACED) and received or cancelled orders (409 ORDER_CLOSED). The order becomes `partially_received`, or `received` with `closedAt` set to the time of the completing receipt, which is also the date of its ledger movements. Decimal receipts that add up to the ordered quantity, give or take floating-point rounding, complete the line.
+
+POST `/purchase-orders/from-reorder` with `supplier` drafts one order with a line for every part whose `reorderNeeded` is true, at its `suggestedOrderQuantity` and current average cost, ordered by part name. Give `partIds` (up to 200, each once) to consider only those parts; unknown parts return 404. Parts already listed on an open draft are left out, so two planners drafting from the same suggestions do not order one need twice: the response is the new order plus `skipped`, each `{partId, sku, purchaseOrderId, purchaseOrderNumber}` naming the draft that lists the part. Nothing to order returns 409 NOTHING_TO_ORDER; when every part that needs ordering is already on a draft, 409 ALREADY_DRAFTED names the drafts. More than 200 parts left to order return 409 LINE_LIMIT. Suggested lines meet the same limits as lines entered by hand.
+
+Changes are audited as `purchase_order.created` (with `source`: `manual` or `reorder`), `purchase_order.updated`, `purchase_order.ordered`, `purchase_order.received` (once per receipt) and `purchase_order.cancelled`, and each received line also as `part.receive`.
 
 ## Parts, labor and maintenance cost
 
@@ -433,7 +482,7 @@ GET `/assets?parentId={id}` lists direct children. GET `/assets/{id}/hierarchy` 
 
 Webhooks post JSON to an HTTPS endpoint when subscribed events happen. They are managed with a browser session only (API tokens receive 403 SESSION_REQUIRED) because they send account data off-site. Creating a webhook, changing its `url` and replacing its secret require the current password; the `whsec_` signing secret is returned only by create and `rotate-secret`. An account can have 10 webhooks.
 
-Events: `alert.opened`, `alert.reopened` (a new breach after recovery, or an operator returning an acknowledged alert to open), `alert.acknowledged`, `alert.resolved`, `work_order.created`, `work_order.completed` and `part.reorder_needed` (on-hand stock fell to or below the reorder point; staying below does not repeat it). Each request body is `{ "id", "event", "createdAt", "data" }` where `data` holds the `alert`, `workOrder` or `part` in its API shape at the moment of the event. Deliveries are queued in the same database transaction as the change, so a rejected change sends nothing.
+Events: `alert.opened`, `alert.reopened` (a new breach after recovery, or an operator returning an acknowledged alert to open), `alert.acknowledged`, `alert.resolved`, `work_order.created`, `work_order.completed`, `part.reorder_needed` (a part started needing an order: an issue or count, or a cancelled order, brought its stock plus what is on order to or below the reorder point; receipts never announce it, and staying in need does not repeat it) `purchase_order.received` (a receipt was posted, partial or final) and `work_request.created` (someone reported a problem for triage; accepting it later sends `work_order.created`). Each request body is `{ "id", "event", "createdAt", "data" }` where `data` holds the `alert`, `workOrder`, `part`, `purchaseOrder` (with its lines) or `workRequest` in its API shape at the moment of the event. Deliveries are queued in the same database transaction as the change, so a rejected change sends nothing.
 
 Headers: `X-FactoryMind-Event`, `X-FactoryMind-Delivery` (the delivery ID, also `id` in the body; use it to deduplicate) and `X-FactoryMind-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` keyed with the signing secret. Verify the raw bytes before parsing and reject old timestamps:
 
@@ -471,23 +520,65 @@ GET `/auth/sessions` lists the caller's unexpired sessions with creation, expiry
 
 Every account owns a workspace: the assets, work orders, telemetry, reports and other records keyed to it. The owner can add other accounts as members with a role, and each browser session chooses which workspace it acts in with POST `/account/memberships/active`. Requests in a shared workspace read and write the owner's records; the audit log records the member who acted as `actorId` and `actorName` (null when the owner acted). GET `/auth/me` returns the session's `workspace` (`ownerId`, `ownerName`, `role`).
 
-| Role       | Can do                                                                                                    |
-| ---------- | --------------------------------------------------------------------------------------------------------- |
-| viewer     | Read assets, telemetry, reports, work orders, alerts, production, inventory and totals; calculate plans   |
-| technician | Viewer, plus record telemetry, update work orders and checklists, book parts and labor, record production |
-| planner    | Technician, plus manage assets, alert rules and reports, and read the audit log                           |
-| admin      | Everything a token scope allows, plus invite and manage planners, technicians and viewers                 |
-| owner      | Everything, including admins, team settings, account export, webhooks and two-factor requirements         |
+| Role       | Can do                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| viewer     | Read assets, telemetry, reports, work orders, alerts, production, inventory and totals; calculate plans; report problems as work requests  |
+| technician | Viewer, plus record telemetry, update work orders and checklists, accept or decline work requests, book parts and labor, record production |
+| planner    | Technician, plus manage assets, alert rules and reports, and read the audit log                                                            |
+| admin      | Everything a token scope allows, plus invite and manage planners, technicians and viewers                                                  |
+| owner      | Everything, including admins, team settings, account export, webhooks and two-factor requirements                                          |
 
 Each scoped operation in `docs/openapi.json` lists the roles that may call it in `x-workspace-roles`, and session-only operations state `x-workspace-access`: `personal` (always acts on the signed-in person: sign-in, password, two-factor, sessions, API tokens and memberships), `member`, `admin` or `owner`. A forbidden call returns 403 ROLE_FORBIDDEN. API tokens always act on their creator's own workspace.
 
 Owners and admins create single-use invitation codes (`fmi_`, shown once, stored as hashes, valid 1-14 days) with POST `/account/team/invitations`; the invited account joins with POST `/account/memberships/accept`. Admins cannot grant, change or remove admin access. Pending invitations lapse when their creator is removed or loses admin rights, and a code is refused at acceptance unless its creator is still the owner or an admin. A workspace has at most 50 members and 20 pending invitations. Removing a member takes effect on their next request, which returns 403 WORKSPACE_ACCESS_REVOKED and returns the session to their own workspace rather than letting them write there unknowingly; members who leave return at once. With `requireMfa` set by the owner (PATCH `/account/team`), members without two-factor authentication receive 403 MFA_ENROLLMENT_REQUIRED in that workspace but can still reach their personal settings to enrol. Team changes are audited as `team.*` events. Members who can read the audit log see the workspace's operational history but not the owner's own account, session, two-factor, API-token and webhook events.
+
+## Security posture
+
+GET `/account/security-posture` reviews the active workspace for its owner and admins (browser session only: other roles receive 403 ROLE_FORBIDDEN and API tokens 403 SESSION_REQUIRED). It is computed from current records on each request and changes nothing. The response has `score` (0-100), `grade`, `checkedAt`, `findings` ranked by severity and then by `count` (largest first), and `passed`, the ids of the checks that found nothing. Each finding has a stable `id`, a `severity`, a `title`, a `detail` and a `remediation` that says who acts: the owner, the people named, or the server operator for server settings. The account page shows the report to owners and admins with a refresh button.
+
+| Check id                     | Severity | Raised when                                                                                                                                        |
+| ---------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owner-mfa-off`              | high     | The workspace owner has no two-factor authentication                                                                                               |
+| `members-mfa-off`            | medium   | Members have no two-factor authentication while the workspace does not require it                                                                  |
+| `team-mfa-optional`          | medium   | The workspace has members and does not require two-factor authentication                                                                           |
+| `tokens-unused`              | low      | Active API tokens were last used (or, never used, created) 30 or more days ago                                                                     |
+| `tokens-broad`               | medium   | Active tokens not bound to an asset hold a `:write` scope other than `requests:write` (which only queues requests for review), or 6 or more scopes |
+| `tokens-expiring`            | low      | Active tokens expire within 7 days                                                                                                                 |
+| `webhooks-disabled`          | medium   | The dispatcher switched webhooks off after 5 consecutive failed deliveries (webhooks the owner disabled do not count)                              |
+| `webhook-secrets-stale`      | low      | Webhooks have had no change, secret rotation included, for 180 days                                                                                |
+| `webhook-secrets-unreadable` | high     | Signing secrets do not open with the configured encryption keys, so deliveries fail                                                                |
+| `secrets-unencrypted`        | medium   | The owner's two-factor seeds or the webhook signing secrets are stored in plain text: no usable encryption key, or values from before it was set   |
+| `invitations-stale`          | low      | Pending invitations were created more than 7 days ago                                                                                              |
+| `invitations-admin`          | medium   | Pending invitations grant the admin role                                                                                                           |
+| `owner-sessions-many`        | low      | The owner has 10 active sessions, the most an account keeps, so each new sign-in ends the oldest                                                   |
+| `audit-unchained`            | low      | Audit events recorded before the 0.7 hash chain remain; pruning by retention removes them                                                          |
+
+The score starts at 100 and each finding subtracts by severity: critical 40, high 20, medium 10 and low 3, with each severity's total capped at 80, 40, 30 and 10, so a pile of minor findings cannot outweigh one serious one. It never drops below 0. The grade is A from 90, B from 75, C from 60, D from 40 and F below. No current check is critical.
+
+Rotation time is not stored apart from other changes, so `webhook-secrets-stale` measures from the webhook's last change: it never reports a recently rotated secret, but an edit without rotation postpones the finding. The audit check counts only events older than the account's first chained event and does not recompute hashes; use GET `/audit/verify` for that. Every other check reads rows bounded by the account limits (50 members, 20 active tokens, 10 webhooks, 20 pending invitations) or counts sessions through an index.
+
+Findings carry counts and names, never secrets, token values, hashes or members' own security events. Members without two-factor authentication are named for owners and admins alike, as the team panel already shows them. The owner's API tokens and webhooks are named only for the owner; admins, who cannot see them elsewhere, get the counts. The owner's own sign-in security stays with the owner, as in the audit log, which withholds the owner's session and two-factor events from admins: `owner-mfa-off` and `owner-sessions-many` are run only for the owner (an admin's report has neither a finding nor a pass for them), and for admins `secrets-unencrypted` counts the webhook signing secrets but not the owner's two-factor seeds, enrolled or pending.
 
 ## Failure reporting and Pareto analysis
 
 Work orders carry a failure report: `problemCode` (what failed), `causeCode` (why), `remedyCode` (what fixed it) and `downtimeMinutes` (production time lost, 0-527040). Codes come from the workspace catalogue at GET `/failure-codes`: a standard set modelled on ISO 14224 failure modes, causes and maintenance activities (for example `LEAK`, `WEAR`, `REPLACE`), plus codes the workspace adds with POST `/failure-codes` (scope `assets:write`, so owners, admins and planners; `kind`, `code` of 2-20 letters, digits, `-` or `_`, `label`; at most 300). Codes are matched case-insensitively and stored upper-case. An unknown or retired code returns 400 UNKNOWN_FAILURE_CODE. PATCH `/failure-codes/{id}` renames or retires a workspace code; retired codes remain on the work orders that used them. On PATCH `/work-orders/{id}`, omitting a field keeps it and `null` clears it.
 
 GET `/reliability/pareto?by=problem|cause|remedy|asset` ranks failures in a window (default the last 90 days, at most 366), optionally for one `assetId`. A failure is a completed work order that is corrective or has a problem code, placed in the window by its completion time. Each row gives `failures`, `share` and `cumulativeShare` (percent of failures), `downtimeMinutes` and `cost` (parts net of returns plus labor booked to those orders); `key` is null for uncoded failures or orders without an asset. `vitalFew` is the number of leading rows that together reach 80% of failures, `totals.codedPercent` shows how many failures carry a problem code, and up to 25 rows are returned (`truncated` when more exist; at most 20,000 failures are counted).
+
+## Weibull life analysis
+
+GET `/reliability/weibull` (work-orders:read) fits a two-parameter Weibull distribution to the lives of one owned `assetId`, or of every asset of one `equipmentType` pooled as identical items. Give exactly one of the two: pooling across equipment types would mix unlike populations. Optional parameters are `problemCode` (one failure mode), `since`/`until` (default the 1096 days before now; up to 3653 days, ending no more than five minutes ahead), `preventiveCost` and `correctiveCost` (both or neither, each above 0 and at most 1e9) and `ages` (up to six comma-separated hours for survival percentages, default `168,720,2160,8760`).
+
+Lives come from completed work orders in the window, by completion time. A failure is a completed order that is corrective or has a problem code, as in the Pareto; with `problemCode`, only failures with that code count and failures of other modes end lives as suspensions (competing risks). A completed preventive order ends a life as a suspension; inspections and unclassified orders without a problem code renew nothing. Every event renews the asset as good as new when its order completes. A life runs from the previous renewal, or from the later of the window start and the asset's registration, to when the failure was reported (`createdAt`) or the preventive work started (`startedAt`), so repair time is not counted as life. Like MTBF in `/reliability`, lives assume the asset runs throughout its time in service; they are not measured runtime. The time from the last renewal to `until` is a suspension unless the asset is retired, because retirement time is not recorded. An order reported while earlier work on the asset was unfinished, or before the window, has no life of its own and is counted in `data.excluded`. At most 20,000 orders are read, newest first; beyond that `data.truncated` is true and `window.since` moves to the oldest order read.
+
+A fit needs at least 3 failures with distinct lives and a headline shape β between 0.1 and 20; otherwise `status` is `insufficient-data`, the fit fields and `interval` are null and `interpretation` says why. Real failure modes fall well inside that range. Failures after the same, or almost the same, time in service (one event logged as several failures, for example orders reported seconds apart) would give a shape far above 20 and are reported as having no spread of lives; lives spread over so many orders of magnitude that β would be below 0.1 point to mixed failure modes or mistyped dates. Two estimates are returned:
+
+- `regression`: median-rank regression of ln t on ln(-ln(1 - F)) (X on Y), with Bernard's approximation F = (rank - 0.3) / (N + 0.4) and Johnson's adjusted ranks for suspensions; `rSquared` measures how straight the probability plot is.
+- `likelihood`: maximum likelihood with right censoring, solving the shape's score equation by safeguarded Newton steps with the scale in closed form; null when the shape would fall outside 0.01-100.
+
+`headline` is the likelihood fit from 10 failures and the regression fit below that: with few failures the likelihood estimate of the shape is biased high and overstates wear-out, while rank regression is the better small-sample estimator. When the likelihood fit has no solution from 10 failures, regression heads instead and `interpretation` says so. `derived` gives the MTTF (η·Γ(1 + 1/β)), the B10 life (the age by which 10% have failed) and `survival`, the percent surviving to each requested age from new. `pattern` is `infant-mortality` below β 0.95, `random` from 0.95 to 1.05 and `wear-out` above, and `interpretation` explains it in plain language, including a warning when R² is below 0.9. `plot.points` holds up to 200 failures at their median ranks, spread evenly over the range when there are more.
+
+With both costs and a fit, `interval` minimises the long-run cost per hour of replacing at age T or at failure, C(T) = (Cp·R(T) + Cf·(1 - R(T))) / ∫₀ᵀ R(t) dt, by a logarithmic grid search refined by golden section, with Simpson's rule for the integral. It returns `hours`, `days`, `costRate`, `runToFailureCostRate` (Cf / MTTF) and `savingPercent`. An interval is recommended only for the `wear-out` pattern: with β at 1.05 or below the reading is random failure, which replacing on a schedule does not help, and no interval is offered however costly a failure is. No interval is recommended either, with a `reason`, when a failure costs no more than a planned replacement, when the saving is under 1%, or when the cheapest age is under one hour or at the bottom of the search range (1e-9·η), which happens only with extreme cost ratios and is no schedule anyone can keep. For a pooled equipment type the interval applies to each asset. The workspace panel offers to create a preventive schedule only for intervals of at least one day, since schedules repeat in whole days.
 
 ## Usage-based maintenance
 

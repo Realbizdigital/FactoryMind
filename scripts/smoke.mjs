@@ -342,6 +342,62 @@ try {
   });
   assert.equal(logged.data.totals.totalCost, 84);
   assert.equal((await request('/maintenance-costs')).data.totals.totalCost, 84);
+  // Purchasing: draft from the reorder suggestion, place it, receive it into stock.
+  const gasket = await request('/parts', {
+    method: 'POST',
+    body: {
+      sku: 'SMOKE-2',
+      name: 'Smoke gasket',
+      unitCost: 8,
+      initialQuantity: 1,
+      reorderPoint: 3,
+      reorderQuantity: 5,
+    },
+  });
+  const suggested = await request('/purchase-orders/from-reorder', {
+    method: 'POST',
+    body: { supplier: 'Smoke supplies' },
+  });
+  assert.equal(suggested.response.status, 201);
+  assert.deepEqual(
+    suggested.data.lines.map((line) => [line.sku, line.quantity]),
+    [['SMOKE-2', 5]]
+  );
+  const placed = await request(`/purchase-orders/${suggested.data.id}`, {
+    method: 'PATCH',
+    body: { status: 'ordered', version: suggested.data.version },
+  });
+  assert.equal(placed.data.status, 'ordered');
+  const covered = await request(`/parts/${gasket.data.id}`);
+  assert.equal(covered.data.onOrder, 5);
+  assert.equal(covered.data.reorderNeeded, false);
+  const receipts = `/purchase-orders/${suggested.data.id}/receipts`;
+  const lineId = suggested.data.lines[0].id;
+  const firstDelivery = {
+    lines: [{ lineId, quantity: 2 }],
+    version: placed.data.version,
+  };
+  const partial = await request(receipts, {
+    method: 'POST',
+    body: firstDelivery,
+  });
+  assert.equal(partial.data.status, 'partially_received');
+  // A retried receipt carries the old version and is refused, not posted twice.
+  const replayed = await request(receipts, {
+    method: 'POST',
+    body: firstDelivery,
+  });
+  assert.equal(replayed.response.status, 409);
+  assert.equal(replayed.error.code, 'VERSION_CONFLICT');
+  const delivered = await request(receipts, {
+    method: 'POST',
+    body: { lines: [{ lineId, quantity: 3 }], version: partial.data.version },
+  });
+  assert.equal(delivered.response.status, 201);
+  assert.equal(delivered.data.status, 'received');
+  const restocked = await request(`/parts/${gasket.data.id}`);
+  assert.equal(restocked.data.onHand, 6);
+  assert.equal(restocked.data.onOrder, 0);
   const privateHook = await request('/account/webhooks', {
     method: 'POST',
     body: {
@@ -425,6 +481,37 @@ try {
   assert.equal(serviced[0].meterDue, 100);
   const pareto = await request('/reliability/pareto');
   assert.equal(pareto.response.status, 200);
+  // Two failures are too few for a Weibull fit, however close together they fall.
+  const pump = await request('/assets', {
+    method: 'POST',
+    body: { name: 'Smoke pump', equipmentType: 'Smoke pump' },
+  });
+  for (let index = 0; index < 2; index += 1) {
+    const failure = await request('/work-orders', {
+      method: 'POST',
+      body: {
+        title: 'Smoke pump failure',
+        assetId: pump.data.id,
+        maintenanceType: 'corrective',
+      },
+    });
+    for (const [status, version] of [
+      ['in_progress', 1],
+      ['completed', 2],
+    ])
+      await request(`/work-orders/${failure.data.id}`, {
+        method: 'PATCH',
+        body: { status, version },
+      });
+  }
+  const life = await request(
+    `/reliability/weibull?assetId=${pump.data.id}&preventiveCost=100&correctiveCost=1000`
+  );
+  assert.equal(life.response.status, 200);
+  assert.equal(life.data.status, 'insufficient-data');
+  assert.equal(life.data.data.failures + life.data.data.excluded, 2);
+  assert.equal(life.data.headline, null);
+  assert.equal(life.data.interval, null);
   const chain = await request('/audit/verify');
   assert.equal(chain.data.verified, true);
   assert.ok(chain.data.checked > 10);
@@ -544,6 +631,7 @@ try {
     body: { title: 'Member inspection' },
   });
   assert.equal(memberOrder.response.status, 201);
+  const memberCookie = cookie;
   cookie = ownerCookie;
   const attributed = await request('/audit?limit=5');
   assert.ok(
@@ -553,6 +641,57 @@ try {
         item.actorName === 'Team member fixture'
     )
   );
+  // The owner sees what to fix in the shared workspace; a technician may not look.
+  const posture = await request('/account/security-posture');
+  assert.equal(posture.response.status, 200);
+  assert.ok(posture.data.score >= 0 && posture.data.score <= 100);
+  const raised = posture.data.findings.map((finding) => finding.id);
+  assert.ok(raised.includes('owner-mfa-off'));
+  assert.ok(raised.includes('team-mfa-optional'));
+  assert.ok(!JSON.stringify(posture.data).includes('whsec_'));
+  cookie = memberCookie;
+  assert.equal(
+    (await request('/account/security-posture')).error.code,
+    'ROLE_FORBIDDEN'
+  );
+  cookie = ownerCookie;
+  // A viewer reports a problem; once a planner, the same member accepts it into work.
+  const memberId = (await request('/account/team')).data.members[0].userId;
+  const setRole = (role) =>
+    request(`/account/team/members/${memberId}`, {
+      method: 'PATCH',
+      body: { role },
+    });
+  assert.equal((await setRole('viewer')).response.status, 200);
+  cookie = memberCookie;
+  const reported = await request('/work-requests', {
+    method: 'POST',
+    body: { assetId: id, title: 'Smoke motor overheating', urgency: 'urgent' },
+  });
+  assert.equal(reported.response.status, 201);
+  assert.equal(reported.data.requestedByName, 'Team member fixture');
+  const repeated = await request('/work-requests', {
+    method: 'POST',
+    body: { assetId: id, title: 'smoke motor overheating!' },
+  });
+  assert.equal(repeated.error.code, 'DUPLICATE_REQUEST');
+  assert.equal(repeated.error.existingId, reported.data.id);
+  const accept = () =>
+    request(`/work-requests/${reported.data.id}/accept`, {
+      method: 'POST',
+      body: { version: reported.data.version },
+    });
+  assert.equal((await accept()).error.code, 'ROLE_FORBIDDEN');
+  cookie = ownerCookie;
+  assert.equal((await setRole('planner')).response.status, 200);
+  cookie = memberCookie;
+  const accepted = await accept();
+  assert.equal(accepted.response.status, 201);
+  assert.equal(accepted.data.workRequest.status, 'accepted');
+  const linked = await request(`/work-orders/${accepted.data.workOrder.id}`);
+  assert.equal(linked.data.workRequestId, reported.data.id);
+  assert.equal(linked.data.priority, 'high');
+  cookie = ownerCookie;
   // Two-factor sign-in on a second account, without disturbing the first session.
   const firstCookie = cookie;
   const guarded = `smoke-mfa-${randomUUID()}@example.test`;
@@ -610,7 +749,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, audit chain, webhooks, team roles and attribution, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

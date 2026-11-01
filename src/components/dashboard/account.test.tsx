@@ -23,6 +23,9 @@ vi.mock('./webhooks', () => ({ Webhooks: () => <p>Webhook settings</p> }));
 vi.mock('./security-settings', () => ({
   SecuritySettings: () => <p>Security settings</p>,
 }));
+vi.mock('./security-posture', () => ({
+  SecurityPosture: () => <p>Security posture report</p>,
+}));
 vi.mock('./team', () => ({
   WorkspaceSwitcher: () => <p>Workspace switcher</p>,
   TeamManagement: () => <p>Team management</p>,
@@ -153,4 +156,23 @@ it('reports an unavailable account service', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'The account service is unavailable.'
   );
+});
+it('shows the security posture to workspace owners and admins only', async () => {
+  for (const [role, shown] of [
+    ['owner', true],
+    ['admin', true],
+    ['technician', false],
+  ] as const) {
+    vi.mocked(apiRequest).mockResolvedValue({
+      user,
+      registrationEnabled: false,
+      workspace: { ownerId: 'owner-id', ownerName: 'Olive', role },
+    });
+    render(<AccountPanel />);
+    await screen.findByText('Signed in as Alice');
+    expect(screen.queryByText('Security posture report') !== null, role).toBe(
+      shown
+    );
+    cleanup();
+  }
 });

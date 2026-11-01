@@ -24,6 +24,8 @@ export type User = {
   name: string;
   createdAt: string;
 };
+/** Sessions kept per account; signing in beyond this ends the oldest. */
+export const SESSION_LIMIT = 10;
 export function userByToken(
   db: DatabaseSync,
   token?: string,
@@ -177,8 +179,8 @@ export async function login(
       now
     );
     db.prepare(
-      'DELETE FROM sessions WHERE user_id = ? AND token_hash NOT IN (SELECT token_hash FROM sessions WHERE user_id = ? ORDER BY created_ms DESC, rowid DESC LIMIT 10)'
-    ).run(String(row.id), String(row.id));
+      'DELETE FROM sessions WHERE user_id = ? AND token_hash NOT IN (SELECT token_hash FROM sessions WHERE user_id = ? ORDER BY created_ms DESC, rowid DESC LIMIT ?)'
+    ).run(String(row.id), String(row.id), SESSION_LIMIT);
     audit(
       db,
       String(row.id),

@@ -202,6 +202,43 @@ export const paretoFiltersSchema = z
     assetId: idSchema.optional(),
   })
   .strict();
+const replacementCost = z.coerce.number().finite().positive().max(1e9);
+export const weibullFiltersSchema = z
+  .object({
+    assetId: idSchema.optional(),
+    /** Pool every asset of this equipment type, assumed to be identical items. */
+    equipmentType: z.string().trim().min(1).max(100).optional(),
+    problemCode: failureCodeValue.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    preventiveCost: replacementCost.optional(),
+    correctiveCost: replacementCost.optional(),
+    /** Comma-separated ages in hours at which to report survival. */
+    ages: z
+      .string()
+      .max(120)
+      .regex(/^\d+(\.\d+)?(,\d+(\.\d+)?){0,5}$/, 'Use up to six ages in hours.')
+      .transform((value) => value.split(',').map(Number))
+      .refine(
+        (ages) => ages.every((age) => age > 0 && age <= 1e6),
+        'Each age must be above 0 and at most 1,000,000 hours.'
+      )
+      .optional(),
+  })
+  .strict()
+  .refine((data) => !data.assetId !== !data.equipmentType, {
+    message: 'Choose either assetId or equipmentType.',
+    path: ['assetId'],
+  })
+  .refine(
+    (data) =>
+      (data.preventiveCost === undefined) ===
+      (data.correctiveCost === undefined),
+    {
+      message: 'Give both costs to optimise a replacement interval.',
+      path: ['correctiveCost'],
+    }
+  );
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -260,6 +297,46 @@ export const orderFiltersSchema = paginationSchema
     message: 'includeDescendants requires assetId.',
     path: ['includeDescendants'],
   });
+export const workRequestUrgencySchema = z.enum(['low', 'normal', 'urgent']);
+/** The reporter is taken from the session or token, never from the body. */
+export const workRequestSchema = z
+  .object({
+    assetId: idSchema.nullable().default(null),
+    title: orderSchema.shape.title,
+    description: z.string().trim().max(2000).default(''),
+    location: z.string().trim().max(150).default(''),
+    urgency: workRequestUrgencySchema.default('normal'),
+  })
+  .strict();
+export const workRequestFiltersSchema = paginationSchema
+  .extend({
+    /** `decided` is any accepted or declined request. */
+    status: z.enum(['open', 'accepted', 'declined', 'decided']).optional(),
+    assetId: idSchema.optional(),
+    urgency: workRequestUrgencySchema.optional(),
+    /** `triage`: most urgent first, then oldest first. */
+    sort: z.enum(['newest', 'triage']).default('newest'),
+  })
+  .strict();
+/** Work-order fields a triager may set instead of the values derived from the request. */
+export const workRequestAcceptSchema = z
+  .object({
+    title: orderSchema.shape.title.optional(),
+    priority: orderSchema.shape.priority.unwrap().optional(),
+    maintenanceType: maintenanceTypeSchema.nullable().optional(),
+    dueAt: z.string().datetime({ offset: true }).nullable().optional(),
+    assetId: idSchema.nullable().optional(),
+    note: z.string().trim().max(1000).default(''),
+    version: z.number().int().positive(),
+  })
+  .strict();
+export const workRequestDeclineSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(1000),
+    version: z.number().int().positive(),
+  })
+  .strict();
+export type WorkRequestInput = z.infer<typeof workRequestSchema>;
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
 export type AssetInput = z.infer<typeof assetSchema>;
 export type OrderInput = z.infer<typeof orderSchema>;
@@ -515,6 +592,18 @@ export const oeeFiltersSchema = z
 export type ProductionRunInput = z.infer<typeof productionRunSchema>;
 const quantity = z.number().finite().positive().max(1e9);
 const money = z.number().finite().min(0).max(1e9);
+/**
+ * 0 for none; otherwise at least 0.001, like meter intervals, so the suggestion of whole
+ * multiples that clears a reorder point of up to 1e9 stays an exact, finite count.
+ */
+const reorderQuantity = z
+  .number()
+  .finite()
+  .max(1e9)
+  .refine(
+    (value) => value === 0 || value >= 0.001,
+    'Use 0 for no reorder quantity, or at least 0.001.'
+  );
 export const partSchema = z
   .object({
     sku: z.string().trim().min(1).max(64),
@@ -523,7 +612,7 @@ export const partSchema = z
     unitCost: money.default(0),
     initialQuantity: z.number().finite().min(0).max(1e9).default(0),
     reorderPoint: z.number().finite().min(0).max(1e9).default(0),
-    reorderQuantity: z.number().finite().min(0).max(1e9).default(0),
+    reorderQuantity: reorderQuantity.default(0),
     location: z.string().trim().max(120).default(''),
   })
   .strict();
@@ -534,7 +623,7 @@ export const partPatchSchema = z
     unit: z.string().trim().min(1).max(16).optional(),
     unitCost: money.optional(),
     reorderPoint: z.number().finite().min(0).max(1e9).optional(),
-    reorderQuantity: z.number().finite().min(0).max(1e9).optional(),
+    reorderQuantity: reorderQuantity.optional(),
     location: z.string().trim().max(120).optional(),
     active: z.boolean().optional(),
     version: z.number().int().positive(),
@@ -578,6 +667,104 @@ export const stockMovementSchema = z.discriminatedUnion('kind', [
 ]);
 export type PartInput = z.infer<typeof partSchema>;
 export type StockMovement = z.infer<typeof stockMovementSchema>;
+const distinct = <T>(values: T[]) => new Set(values).size === values.length;
+const supplierName = z.string().trim().min(1).max(120);
+const supplierReference = z.string().trim().max(64);
+const purchaseNote = z.string().trim().max(1000);
+const expectedAt = z.string().datetime({ offset: true }).nullable();
+export const purchaseLinesSchema = z
+  .array(
+    z
+      .object({
+        partId: idSchema,
+        quantity,
+        /** Default: the part's current average cost. */
+        unitCost: money.optional(),
+      })
+      .strict()
+  )
+  .min(1)
+  .max(200)
+  .refine(
+    (lines) => distinct(lines.map((line) => line.partId)),
+    'List each part once.'
+  );
+export const purchaseOrderSchema = z
+  .object({
+    supplier: supplierName,
+    supplierReference: supplierReference.default(''),
+    supplierEmail: emailSchema.nullable().default(null),
+    expectedAt: expectedAt.default(null),
+    note: purchaseNote.default(''),
+    lines: purchaseLinesSchema,
+  })
+  .strict();
+export const purchaseOrderPatchSchema = z
+  .object({
+    supplier: supplierName.optional(),
+    supplierReference: supplierReference.optional(),
+    supplierEmail: emailSchema.nullable().optional(),
+    expectedAt: expectedAt.optional(),
+    note: purchaseNote.optional(),
+    /** Replaces every line of a draft. */
+    lines: purchaseLinesSchema.optional(),
+    status: z.enum(['ordered', 'cancelled']).optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const purchaseOrderFiltersSchema = paginationSchema
+  .extend({
+    /** `open` is any order not yet received or cancelled, drafts included. */
+    status: z
+      .enum([
+        'draft',
+        'ordered',
+        'partially_received',
+        'received',
+        'cancelled',
+        'open',
+      ])
+      .optional(),
+    /** Supplier name or reference, or an order number such as PO-000042. */
+    search: z.string().trim().max(120).optional(),
+    partId: idSchema.optional(),
+  })
+  .strict();
+export const purchaseReceiptSchema = z
+  .object({
+    lines: z
+      .array(z.object({ lineId: idSchema, quantity }).strict())
+      .min(1)
+      .max(200)
+      .refine(
+        (lines) => distinct(lines.map((line) => line.lineId)),
+        'List each line once.'
+      ),
+    note: z.string().trim().max(500).default(''),
+    /** The order version the receipt was entered against, so a retry cannot post twice. */
+    version: z.number().int().positive(),
+  })
+  .strict();
+export const reorderDraftSchema = z
+  .object({
+    supplier: supplierName,
+    /** Only these parts; by default every part that needs ordering. */
+    partIds: z
+      .array(idSchema)
+      .min(1)
+      .max(200)
+      .refine(distinct, 'List each part once.')
+      .optional(),
+  })
+  .strict();
+export type PurchaseOrderInput = z.infer<typeof purchaseOrderSchema>;
 export const orderPartSchema = z
   .object({
     partId: idSchema,

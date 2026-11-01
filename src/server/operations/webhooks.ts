@@ -20,6 +20,8 @@ import type { User } from '../auth';
 import { getAlert } from './alerts';
 import { getOrder } from './work-orders';
 import { getPart } from './inventory';
+import { getPurchaseOrder } from './purchase-orders';
+import { getWorkRequest } from './work-requests';
 
 export const WEBHOOK_LIMIT = 10;
 /** Pending deliveries kept per webhook; later events are recorded as failed. */
@@ -585,6 +587,18 @@ const publishers: Record<
   'part.reorder_needed': {
     event: 'part.reorder_needed',
     data: (db, userId, id) => ({ part: getPart(db, userId, id) }),
+  },
+  'purchase_order.received': {
+    event: 'purchase_order.received',
+    data: (db, userId, id) => ({
+      purchaseOrder: getPurchaseOrder(db, userId, id),
+    }),
+  },
+  'work_request.created': {
+    event: 'work_request.created',
+    data: (db, userId, id) => ({
+      workRequest: getWorkRequest(db, userId, id),
+    }),
   },
 };
 function alertData(db: DatabaseSync, userId: string, id: string) {

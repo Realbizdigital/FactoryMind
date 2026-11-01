@@ -12,6 +12,15 @@ const amount = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const optional = (value: FormDataEntryValue | null) =>
   value === null || String(value).trim() === '' ? undefined : Number(value);
+function status(part: Part) {
+  if (!part.active) return 'Inactive';
+  const onOrder = part.onOrder ? `${amount(part.onOrder)} on order` : '';
+  if (part.reorderNeeded)
+    return [`Reorder ${amount(part.suggestedOrderQuantity)}`, onOrder]
+      .filter(Boolean)
+      .join(', ');
+  return onOrder || 'In stock';
+}
 
 export function InventorySection({
   parts,
@@ -23,7 +32,10 @@ export function InventorySection({
   perform: Perform;
 }) {
   const [kind, setKind] = useState<'receive' | 'adjust'>('receive');
-  const low = parts.filter((part) => part.belowReorderPoint);
+  const low = parts.filter((part) => part.reorderNeeded);
+  const covered = parts.filter(
+    (part) => part.belowReorderPoint && !part.reorderNeeded
+  );
   const value = parts.reduce((sum, part) => sum + part.stockValue, 0);
   return (
     <Card>
@@ -43,6 +55,11 @@ export function InventorySection({
                 .map((part) => part.sku)
                 .join(', ')}.`
             : 'Nothing needs reordering.'}
+          {covered.length
+            ? ` ${covered.length} covered by open purchase orders: ${covered
+                .map((part) => part.sku)
+                .join(', ')}.`
+            : ''}
         </p>
         <form
           className="grid gap-3 sm:grid-cols-4"
@@ -248,13 +265,7 @@ export function InventorySection({
                     </td>
                     <td>{amount(part.unitCost)}</td>
                     <td>{amount(part.stockValue)}</td>
-                    <td>
-                      {!part.active
-                        ? 'Inactive'
-                        : part.belowReorderPoint
-                          ? `Reorder ${amount(part.suggestedOrderQuantity)}`
-                          : 'In stock'}
-                    </td>
+                    <td>{status(part)}</td>
                     <td>
                       <Button
                         size="sm"

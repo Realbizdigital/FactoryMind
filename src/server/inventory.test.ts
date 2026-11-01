@@ -44,7 +44,9 @@ describe('parts catalog', () => {
       reorderPoint: 0,
       location: '',
       active: true,
+      onOrder: 0,
       belowReorderPoint: false,
+      reorderNeeded: false,
       suggestedOrderQuantity: 0,
       stockValue: 0,
       version: 1,
@@ -148,7 +150,8 @@ describe('parts catalog', () => {
     await create({ sku: 'X_1%', name: 'Odd 100%' });
     expect(low).toMatchObject({
       belowReorderPoint: true,
-      suggestedOrderQuantity: 3,
+      reorderNeeded: true,
+      suggestedOrderQuantity: 6,
     });
     const names = async (query: string) =>
       (await data(fixture.request('/parts?' + query))).items.map(
@@ -167,16 +170,29 @@ describe('parts catalog', () => {
     expect(await names('lowStock=true')).toEqual([]);
     expect(await names('active=false')).toEqual(['FLT-10']);
     const summary = await data(fixture.request('/summary'));
-    expect(summary.inventory).toEqual({ belowReorderPoint: 0, stockValue: 0 });
+    expect(summary.inventory).toEqual({
+      belowReorderPoint: 0,
+      toReorder: 0,
+      stockValue: 0,
+    });
   });
 
-  it('suggests restoring the reorder point when the reorder quantity is smaller', async () => {
-    const value = await create({
-      reorderPoint: 10,
-      reorderQuantity: 4,
-      initialQuantity: 1,
-    });
-    expect(value.suggestedOrderQuantity).toBe(9);
+  it('suggests enough to lift stock above the reorder point, never onto it', async () => {
+    const cases: [Record<string, number>, number][] = [
+      // The fewest whole reorder quantities that clear the reorder point.
+      [{ reorderPoint: 10, reorderQuantity: 4, initialQuantity: 1 }, 12],
+      [{ reorderPoint: 10, reorderQuantity: 4, initialQuantity: 2 }, 12],
+      [{ reorderPoint: 10, reorderQuantity: 4, initialQuantity: 10 }, 4],
+      [{ reorderPoint: 1.2, reorderQuantity: 0.4 }, 1.6],
+      // Without a reorder quantity, the gap plus one unit.
+      [{ reorderPoint: 5, initialQuantity: 2 }, 4],
+      [{ reorderPoint: 5, initialQuantity: 5 }, 1],
+      [{ reorderPoint: 5, initialQuantity: 6 }, 0],
+    ];
+    for (const [index, [body, expected]] of cases.entries()) {
+      const value = await create({ sku: 'SKU-' + index, ...body });
+      expect(value.suggestedOrderQuantity, JSON.stringify(body)).toBe(expected);
+    }
   });
 
   it('limits the number of parts per account', async () => {

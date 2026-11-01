@@ -184,6 +184,7 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await page.getByLabel('Unit cost', { exact: true }).fill('10');
   await page.getByLabel('Opening quantity').fill('6');
   await page.getByLabel('Reorder point', { exact: true }).fill('4');
+  await page.getByLabel('Reorder quantity', { exact: true }).fill('10');
   await page.getByRole('button', { name: 'Add part' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Part added.' })
@@ -211,6 +212,52 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await expect(page.getByRole('note')).toContainText(
     '1 at or below the reorder point: BRG-6204.'
   );
+  await page
+    .getByLabel('Supplier for the reorder draft')
+    .fill('Browser bearings');
+  await page
+    .getByRole('button', { name: 'Draft order from reorder suggestions' })
+    .click();
+  await expect(
+    page.getByRole('status').filter({
+      hasText: 'Drafted PO-000001 with 1 line from the reorder suggestions.',
+    })
+  ).toBeVisible();
+  // A second draft from the same suggestions would order the bearing twice.
+  await page.getByLabel('Supplier for the reorder draft').fill('Second source');
+  await page
+    .getByRole('button', { name: 'Draft order from reorder suggestions' })
+    .click();
+  await expect(
+    page.getByRole('alert').filter({
+      hasText:
+        'Every part that needs ordering is already on an open draft (PO-000001).',
+    })
+  ).toBeVisible();
+  await page.getByText('PO-000001 from Browser bearings: Draft').click();
+  await expect(
+    page.getByLabel('Quantity of BRG-6204 on PO-000001')
+  ).toHaveValue('10');
+  await page.getByRole('button', { name: 'Place order PO-000001' }).click();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'PO-000001 placed with Browser bearings.' })
+  ).toBeVisible();
+  await expect(page.getByRole('note')).toContainText(
+    'Nothing needs reordering. 1 covered by open purchase orders: BRG-6204.'
+  );
+  await page
+    .getByRole('button', { name: 'Post receipt for PO-000001' })
+    .click();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'PO-000001 received in full; stock updated.' })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('row').filter({ hasText: 'BRG-6204' })
+  ).toContainText('13 each');
   await page.getByText('Checklist for Inspect browser motor').click();
   const checklist = page.locator('details').filter({
     hasText: 'Checklist for Inspect browser motor',
@@ -218,8 +265,11 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await checklist.getByLabel('New checklist step').fill('Lock out motor');
   await checklist.getByRole('button', { name: 'Add step' }).click();
   await expect(checklist).toContainText('(0 of 1 done, 1 required open)');
-  await checklist.getByLabel('Lock out motor').check();
+  // The box follows the saved state, so it ticks once the server confirms the step;
+  // check() would fail when the re-render lands after its own state check.
+  await checklist.getByLabel('Lock out motor').click();
   await expect(checklist).toContainText('(1 of 1 done)');
+  await expect(checklist.getByLabel('Lock out motor')).toBeChecked();
   const productionAudit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
@@ -268,6 +318,13 @@ test('account workspace registers assets, stores telemetry and manages work orde
     page.getByRole('list', { name: 'Pending invitations' })
   ).toContainText('viewer invitation');
   await page.getByRole('button', { name: 'Forget displayed code' }).click();
+  await page.getByRole('button', { name: 'Refresh security posture' }).click();
+  await expect(page.getByText('Security posture checked again.')).toBeVisible();
+  const findings = page.getByRole('list', { name: 'Security findings' });
+  await expect(findings).toContainText(
+    'The workspace owner has no two-factor authentication'
+  );
+  await expect(page.getByText(/^Score \d+ of 100$/)).toBeVisible();
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
@@ -353,6 +410,45 @@ test('usage-based plans open work from telemetry and coded failures reach the Pa
   const pareto = page.getByRole('table', { name: 'Failures by failure mode' });
   await expect(pareto).toContainText('LEAK - Leak');
   await expect(pareto).toContainText('100% (cumulative 100%)');
+  // One failure is too few for a life distribution; the panel says so.
+  await page
+    .getByLabel('Weibull scope')
+    .selectOption({ label: 'Browser compressor' });
+  await page.getByRole('button', { name: 'Analyse life data' }).click();
+  await expect(
+    page.getByText(/^1 failure with a measurable life found/)
+  ).toBeVisible();
+  // Reported problems wait for triage; accepting one opens a linked work order.
+  await page
+    .getByLabel('Problem in a few words')
+    .fill('Compressor short cycling');
+  await page
+    .getByLabel('Equipment with the problem')
+    .selectOption({ label: 'Browser compressor' });
+  await page.getByLabel('How urgent').selectOption('urgent');
+  await page.getByRole('button', { name: 'Report problem' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Reported as WR-000001.'
+  );
+  await page.getByLabel('Problem in a few words').fill('Drain valve dripping');
+  await page.getByRole('button', { name: 'Report problem' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Reported as WR-000002.'
+  );
+  await expect(
+    page.getByLabel('Work order priority for WR-000001')
+  ).toHaveValue('high');
+  await page.getByRole('button', { name: 'Accept WR-000001' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'WR-000001 accepted as a high priority work order.'
+  );
+  await expect(
+    page.getByText('Compressor short cycling', { exact: true })
+  ).toBeVisible();
+  await page.getByText('Accepted and declined requests').click();
+  await expect(
+    page.getByText(/Accepted into a work order by Reliability fixture/)
+  ).toBeVisible();
   const audit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

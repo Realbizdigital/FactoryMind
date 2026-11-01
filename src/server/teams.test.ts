@@ -185,12 +185,15 @@ describe('acting in a shared workspace', () => {
     expect((await data(bob()('/auth/mfa'))).enabled).toBe(false);
   });
 
-  it('gives viewers read-only access', async () => {
+  it('gives viewers read access and lets them report problems only', async () => {
     await join('viewer');
     expect((await bob()('/work-orders')).status).toBe(200);
     expect(
       await errorCode(bob()('/work-orders', { title: 'Not allowed' }))
     ).toBe('ROLE_FORBIDDEN');
+    expect(
+      (await bob()('/work-requests', { title: 'Guard loose' })).status
+    ).toBe(201);
     expect(
       await errorCode(
         bob()('/planning/capacity', {
@@ -434,8 +437,9 @@ describe('team management', () => {
     for (let index = 1; index < order.length; index += 1)
       for (const scope of roleScopes[order[index - 1]])
         expect(roleScopes[order[index]]).toContain(scope);
-    expect(roleScopes.viewer.every((scope) => !scope.endsWith(':write'))).toBe(
-      true
-    );
+    // Viewers write nothing but problem reports, which only enter the triage queue.
+    expect(
+      roleScopes.viewer.filter((scope) => scope.endsWith(':write'))
+    ).toEqual(['requests:write']);
   });
 });
