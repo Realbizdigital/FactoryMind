@@ -268,3 +268,74 @@ describe('alert lifecycle', () => {
     expect(summary.alerts).toEqual({ open: 1, acknowledged: 1, critical: 1 });
   });
 });
+
+describe('rule edits and active alerts', () => {
+  async function breached() {
+    const value = await asset();
+    const created = await rule(value.id);
+    await ingest(value.id, [[-1000, { temperature: 95 }]]);
+    return { value, created, alert: (await alerts()).items[0] };
+  }
+  const patchRule = (id: string, body: Record<string, unknown>) =>
+    data(fixture.request('/alert-rules/' + id, { method: 'PATCH', body }));
+
+  it('resolves the active alert when the condition changes', async () => {
+    const { value, created, alert } = await breached();
+    await patchRule(created.id, { operator: 'lt', threshold: 10, version: 1 });
+    expect(await data(fixture.request('/alerts/' + alert.id))).toMatchObject({
+      status: 'resolved',
+      version: 2,
+      operator: 'gt',
+      threshold: 80,
+      peakValue: 95,
+      occurrences: 1,
+    });
+    await ingest(value.id, [[0, { temperature: 5 }]]);
+    const active = (await alerts('?status=active')).items;
+    expect(active).toHaveLength(1);
+    expect(active[0]).toMatchObject({
+      operator: 'lt',
+      threshold: 10,
+      firstValue: 5,
+      peakValue: 5,
+      occurrences: 1,
+    });
+    const events = (await data(fixture.request('/audit'))).items;
+    expect(
+      events.find(
+        (item: { event: string; resourceId: string }) =>
+          item.event === 'alert.resolved' && item.resourceId === alert.id
+      )
+    ).toMatchObject({ metadata: { reason: 'rule_changed' } });
+  });
+
+  it('keeps the active alert for edits that leave the condition unchanged', async () => {
+    const { created, alert } = await breached();
+    await patchRule(created.id, {
+      name: 'Renamed',
+      severity: 'critical',
+      threshold: 80,
+      enabled: false,
+      version: 1,
+    });
+    expect(await data(fixture.request('/alerts/' + alert.id))).toMatchObject({
+      status: 'open',
+      version: 1,
+    });
+  });
+
+  it('records why an alert was resolved when its rule is deleted', async () => {
+    const { created, alert } = await breached();
+    await fixture.request('/alert-rules/' + created.id, {
+      method: 'DELETE',
+      body: { version: 1 },
+    });
+    const events = (await data(fixture.request('/audit'))).items;
+    expect(
+      events.find(
+        (item: { event: string; resourceId: string }) =>
+          item.event === 'alert.resolved' && item.resourceId === alert.id
+      )
+    ).toMatchObject({ metadata: { reason: 'rule_deleted', version: 2 } });
+  });
+});

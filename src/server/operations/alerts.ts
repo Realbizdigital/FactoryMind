@@ -221,8 +221,44 @@ export function patchAlertRule(
       { version: old.version + 1 },
       now
     );
+    const conditionChanged =
+      (input.metric !== undefined && input.metric !== old.metric) ||
+      (input.operator !== undefined && input.operator !== old.operator) ||
+      (input.threshold !== undefined && input.threshold !== old.threshold);
+    if (conditionChanged)
+      resolveActiveAlert(db, userId, id, now, 'rule_changed');
     return getAlertRule(db, userId, id);
   });
+}
+/**
+ * Close a rule's active alert. Used when the rule's condition changes or the rule is
+ * deleted, so later readings are never merged into an alert describing another condition.
+ */
+function resolveActiveAlert(
+  db: DatabaseSync,
+  userId: string,
+  ruleId: string,
+  now: number,
+  reason: 'rule_changed' | 'rule_deleted'
+) {
+  const active = db
+    .prepare(
+      "SELECT id, version FROM alerts WHERE rule_id = ? AND user_id = ? AND status != 'resolved'"
+    )
+    .get(ruleId, userId);
+  if (!active) return;
+  const stamp = new Date(now).toISOString();
+  db.prepare(
+    "UPDATE alerts SET status = 'resolved', resolved_at = ?, updated_at = ?, version = version + 1 WHERE id = ?"
+  ).run(stamp, stamp, String(active.id));
+  audit(
+    db,
+    userId,
+    'alert.resolved',
+    String(active.id),
+    { version: Number(active.version) + 1, reason },
+    now
+  );
 }
 /** Delete a rule. Its active alert is resolved; alert history keeps a snapshot of the condition. */
 export function deleteAlertRule(
@@ -240,10 +276,7 @@ export function deleteAlertRule(
         'VERSION_CONFLICT',
         'This alert rule changed. Reload before deleting.'
       );
-    const stamp = new Date(now).toISOString();
-    db.prepare(
-      "UPDATE alerts SET status = 'resolved', resolved_at = ?, updated_at = ?, version = version + 1 WHERE rule_id = ? AND user_id = ? AND status != 'resolved'"
-    ).run(stamp, stamp, id, userId);
+    resolveActiveAlert(db, userId, id, now, 'rule_deleted');
     db.prepare('DELETE FROM alert_rules WHERE id = ? AND user_id = ?').run(
       id,
       userId
