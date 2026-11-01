@@ -38,6 +38,11 @@ export type PostureReport = {
 const DAY = 86400000;
 const UNUSED_TOKEN_DAYS = 30;
 const EXPIRING_TOKEN_DAYS = 7;
+/**
+ * Write scopes that only add entries to a review queue. A shop-floor tablet that reports
+ * problems needs `requests:write` and changes nothing until a planner accepts a request.
+ */
+const INTAKE_SCOPES = new Set(['requests:write']);
 /** A token holding this many scopes is broad even when it only reads. */
 const BROAD_TOKEN_SCOPES = 6;
 const STALE_SECRET_DAYS = 180;
@@ -169,7 +174,9 @@ const checks: Check[] = [
       const broad = facts.tokens.filter(
         (token) =>
           !token.assetBound &&
-          (token.scopes.some((scope) => scope.endsWith(':write')) ||
+          (token.scopes.some(
+            (scope) => scope.endsWith(':write') && !INTAKE_SCOPES.has(scope)
+          ) ||
             token.scopes.length >= BROAD_TOKEN_SCOPES)
       );
       return found(broad.length, {

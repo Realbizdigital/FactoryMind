@@ -536,22 +536,22 @@ Owners and admins create single-use invitation codes (`fmi_`, shown once, stored
 
 GET `/account/security-posture` reviews the active workspace for its owner and admins (browser session only: other roles receive 403 ROLE_FORBIDDEN and API tokens 403 SESSION_REQUIRED). It is computed from current records on each request and changes nothing. The response has `score` (0-100), `grade`, `checkedAt`, `findings` ranked by severity and then by `count` (largest first), and `passed`, the ids of the checks that found nothing. Each finding has a stable `id`, a `severity`, a `title`, a `detail` and a `remediation` that says who acts: the owner, the people named, or the server operator for server settings. The account page shows the report to owners and admins with a refresh button.
 
-| Check id                     | Severity | Raised when                                                                                                                                      |
-| ---------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `owner-mfa-off`              | high     | The workspace owner has no two-factor authentication                                                                                             |
-| `members-mfa-off`            | medium   | Members have no two-factor authentication while the workspace does not require it                                                                |
-| `team-mfa-optional`          | medium   | The workspace has members and does not require two-factor authentication                                                                         |
-| `tokens-unused`              | low      | Active API tokens were last used (or, never used, created) 30 or more days ago                                                                   |
-| `tokens-broad`               | medium   | Active tokens not bound to an asset hold a `:write` scope or 6 or more scopes                                                                    |
-| `tokens-expiring`            | low      | Active tokens expire within 7 days                                                                                                               |
-| `webhooks-disabled`          | medium   | The dispatcher switched webhooks off after 5 consecutive failed deliveries (webhooks the owner disabled do not count)                            |
-| `webhook-secrets-stale`      | low      | Webhooks have had no change, secret rotation included, for 180 days                                                                              |
-| `webhook-secrets-unreadable` | high     | Signing secrets do not open with the configured encryption keys, so deliveries fail                                                              |
-| `secrets-unencrypted`        | medium   | The owner's two-factor seeds or the webhook signing secrets are stored in plain text: no usable encryption key, or values from before it was set |
-| `invitations-stale`          | low      | Pending invitations were created more than 7 days ago                                                                                            |
-| `invitations-admin`          | medium   | Pending invitations grant the admin role                                                                                                         |
-| `owner-sessions-many`        | low      | The owner has 10 active sessions, the most an account keeps, so each new sign-in ends the oldest                                                 |
-| `audit-unchained`            | low      | Audit events recorded before the 0.7 hash chain remain; pruning by retention removes them                                                        |
+| Check id                     | Severity | Raised when                                                                                                                                        |
+| ---------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owner-mfa-off`              | high     | The workspace owner has no two-factor authentication                                                                                               |
+| `members-mfa-off`            | medium   | Members have no two-factor authentication while the workspace does not require it                                                                  |
+| `team-mfa-optional`          | medium   | The workspace has members and does not require two-factor authentication                                                                           |
+| `tokens-unused`              | low      | Active API tokens were last used (or, never used, created) 30 or more days ago                                                                     |
+| `tokens-broad`               | medium   | Active tokens not bound to an asset hold a `:write` scope other than `requests:write` (which only queues requests for review), or 6 or more scopes |
+| `tokens-expiring`            | low      | Active tokens expire within 7 days                                                                                                                 |
+| `webhooks-disabled`          | medium   | The dispatcher switched webhooks off after 5 consecutive failed deliveries (webhooks the owner disabled do not count)                              |
+| `webhook-secrets-stale`      | low      | Webhooks have had no change, secret rotation included, for 180 days                                                                                |
+| `webhook-secrets-unreadable` | high     | Signing secrets do not open with the configured encryption keys, so deliveries fail                                                                |
+| `secrets-unencrypted`        | medium   | The owner's two-factor seeds or the webhook signing secrets are stored in plain text: no usable encryption key, or values from before it was set   |
+| `invitations-stale`          | low      | Pending invitations were created more than 7 days ago                                                                                              |
+| `invitations-admin`          | medium   | Pending invitations grant the admin role                                                                                                           |
+| `owner-sessions-many`        | low      | The owner has 10 active sessions, the most an account keeps, so each new sign-in ends the oldest                                                   |
+| `audit-unchained`            | low      | Audit events recorded before the 0.7 hash chain remain; pruning by retention removes them                                                          |
 
 The score starts at 100 and each finding subtracts by severity: critical 40, high 20, medium 10 and low 3, with each severity's total capped at 80, 40, 30 and 10, so a pile of minor findings cannot outweigh one serious one. It never drops below 0. The grade is A from 90, B from 75, C from 60, D from 40 and F below. No current check is critical.
 

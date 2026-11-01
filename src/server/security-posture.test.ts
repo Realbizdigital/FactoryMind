@@ -196,7 +196,8 @@ describe('findings', () => {
       90,
       press.id
     );
-    await mint('Trial', ['summary:read'], 5);
+    // Queueing work requests for review does not make a token broad.
+    await mint('Trial', ['summary:read', 'requests:write'], 5);
     let report = await posture();
     expect(finding(report, 'tokens-broad')).toMatchObject({
       severity: 'medium',
