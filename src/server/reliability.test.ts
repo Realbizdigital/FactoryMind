@@ -305,3 +305,34 @@ describe('reliability report', () => {
     });
   });
 });
+
+describe('failure counting', () => {
+  it('ignores cancelled corrective orders and unlinked repairs', async () => {
+    const pump = await asset('Pump');
+    const falseAlarm = await order({
+      assetId: pump.id,
+      maintenanceType: 'corrective',
+    });
+    await move(falseAlarm, 'cancelled');
+    const general = await order({ maintenanceType: 'corrective' });
+    const started = await move(general, 'in_progress');
+    fixture.advance(5 * HOUR);
+    await move(started, 'completed');
+    const repaired = await order({
+      assetId: pump.id,
+      maintenanceType: 'corrective',
+    });
+    const repairing = await move(repaired, 'in_progress');
+    fixture.advance(HOUR);
+    await move(repairing, 'completed');
+    const report = await data(fixture.request('/reliability'));
+    expect(report.corrective).toMatchObject({
+      failures: 1,
+      repairsCompleted: 1,
+      mttrHours: 1,
+    });
+    expect(report.assets).toEqual([
+      expect.objectContaining({ assetId: pump.id, failures: 1, mttrHours: 1 }),
+    ]);
+  });
+});

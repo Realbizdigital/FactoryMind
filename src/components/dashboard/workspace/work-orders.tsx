@@ -85,12 +85,12 @@ export function OrdersSection({
               id="order-type"
               name="maintenanceType"
               className={selectClass}
-              defaultValue="corrective"
+              defaultValue=""
             >
+              <option value="">Unclassified</option>
               <option value="corrective">Corrective (repair a failure)</option>
               <option value="preventive">Preventive (planned)</option>
               <option value="inspection">Inspection</option>
-              <option value="">Unclassified</option>
             </select>
           </div>
           <div>
