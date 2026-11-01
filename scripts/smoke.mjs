@@ -547,6 +547,73 @@ try {
     ).response.status,
     200
   );
+  // Conditional requests through the production server, without the JSON helper:
+  // a 304 has no body and a conditional DELETE has neither body nor Content-Type.
+  const conditional = (resource, { method = 'GET', headers = {}, body } = {}) =>
+    fetch(url + '/api/v1' + resource, {
+      method,
+      headers: {
+        Cookie: cookie,
+        Origin: url,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...headers,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(10000),
+    });
+  const reportPath = '/reports/' + report.data.id;
+  const tagged = await conditional(reportPath);
+  const etag = tagged.headers.get('etag');
+  assert.match(etag, /^"[0-9a-f]{64}"$/);
+  assert.equal(tagged.headers.get('cache-control'), 'private, no-cache');
+  assert.match(tagged.headers.get('vary'), /Authorization, Cookie/);
+  const revalidated = await conditional(reportPath, {
+    headers: { 'If-None-Match': etag },
+  });
+  assert.equal(revalidated.status, 304);
+  assert.equal(await revalidated.text(), '');
+  assert.equal(revalidated.headers.get('etag'), etag);
+  assert.equal(revalidated.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(revalidated.headers.get('x-frame-options'), 'DENY');
+  assert.ok(revalidated.headers.get('x-request-id'));
+  const reviewed = await conditional(reportPath, {
+    method: 'PATCH',
+    headers: { 'If-Match': 'W/"v1"' },
+    body: { status: 'reviewed' },
+  });
+  assert.equal(reviewed.status, 200);
+  assert.equal((await reviewed.json()).data.version, 2);
+  const stale = await conditional(reportPath, {
+    method: 'DELETE',
+    headers: { 'If-Match': 'W/"v1"' },
+  });
+  assert.equal(stale.status, 412);
+  assert.equal((await stale.json()).error.currentVersion, 2);
+  assert.equal(stale.headers.get('etag'), null);
+  assert.equal(stale.headers.get('cache-control'), 'no-store');
+  assert.equal(
+    (await conditional(reportPath, { headers: { 'If-None-Match': etag } }))
+      .status,
+    200
+  );
+  const disposable = await request('/reports', {
+    method: 'POST',
+    body: {
+      kind: 'planning',
+      title: 'Disposable plan',
+      summary: 'Deleted by If-Match',
+      metrics: { goodUnits: 1 },
+    },
+  });
+  assert.equal(
+    (
+      await conditional('/reports/' + disposable.data.id, {
+        method: 'DELETE',
+        headers: { 'If-Match': 'W/"v1"' },
+      })
+    ).status,
+    204
+  );
   if (!external) {
     await stop();
     const backup = path.join(directory, 'backup.sqlite');
@@ -749,7 +816,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, conditional requests, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
