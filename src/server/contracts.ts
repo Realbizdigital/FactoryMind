@@ -170,6 +170,38 @@ export const maintenanceTypeSchema = z.enum([
   'preventive',
   'inspection',
 ]);
+/** Failure codes are short upper-case identifiers such as `LEAK` or `MISALIGN`. */
+const failureCodeValue = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9_-]{2,20}$/, 'Use 2-20 letters, digits, - or _.');
+export const failureKinds = ['problem', 'cause', 'remedy'] as const;
+export const failureCodeCreateSchema = z
+  .object({
+    kind: z.enum(failureKinds),
+    code: failureCodeValue,
+    label: z.string().trim().min(1).max(80),
+  })
+  .strict();
+export const failureCodePatchSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80).optional(),
+    active: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.label !== undefined || data.active !== undefined,
+    'Change the label or the active flag.'
+  );
+export const paretoFiltersSchema = z
+  .object({
+    by: z.enum(['problem', 'cause', 'remedy', 'asset']).default('problem'),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    assetId: idSchema.optional(),
+  })
+  .strict();
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -178,6 +210,18 @@ export const orderSchema = z
     priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
     dueAt: z.string().datetime({ offset: true }).nullable().optional(),
     maintenanceType: maintenanceTypeSchema.nullable().optional(),
+    /** Failure report: what failed, why, and what fixed it (codes from the catalogue). */
+    problemCode: failureCodeValue.nullable().optional(),
+    causeCode: failureCodeValue.nullable().optional(),
+    remedyCode: failureCodeValue.nullable().optional(),
+    /** Production time lost to this failure, in minutes (up to one year). */
+    downtimeMinutes: z
+      .number()
+      .finite()
+      .min(0)
+      .max(527040)
+      .nullable()
+      .optional(),
   })
   .strict();
 export const orderPatchSchema = orderSchema

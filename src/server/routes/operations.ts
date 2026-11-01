@@ -301,6 +301,67 @@ export const operationRoutes: Route[] = [
     },
   },
   {
+    pattern: 'reliability/pareto',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.failurePareto(
+              context.db,
+              context.user.id,
+              search(context, contract.paretoFiltersSchema),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'failure-codes',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: ({ db, user, requestId }) =>
+          json(operations.failureCatalog(db, user.id), requestId),
+      },
+      POST: {
+        access: 'work-orders:write',
+        handle: async (context) =>
+          json(
+            operations.createFailureCode(
+              context.db,
+              context.user.id,
+              await body(context, contract.failureCodeCreateSchema, 2000),
+              context.now
+            ),
+            context.requestId,
+            201
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'failure-codes/:id',
+    operations: {
+      PATCH: {
+        access: 'work-orders:write',
+        handle: async (context) =>
+          json(
+            operations.patchFailureCode(
+              context.db,
+              context.user.id,
+              contract.idSchema.parse(context.params.id),
+              await body(context, contract.failureCodePatchSchema, 2000),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
     pattern: 'reliability',
     operations: {
       GET: {

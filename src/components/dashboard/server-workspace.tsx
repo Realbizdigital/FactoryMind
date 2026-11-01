@@ -12,6 +12,7 @@ import { ProductionSection } from './workspace/production';
 import { OeeReportSection } from './workspace/oee-report';
 import { InventorySection } from './workspace/inventory';
 import { MaintenanceCostsSection } from './workspace/maintenance-costs';
+import { FailureParetoSection } from './workspace/failure-pareto';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -20,6 +21,7 @@ import type {
   Alert,
   AlertRule,
   Asset,
+  FailureCode,
   MaintenanceSchedule,
   Part,
   WorkOrder,
@@ -56,6 +58,7 @@ export function ServerWorkspace() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
   const [parts, setParts] = useState<Part[]>([]);
+  const [failureCodes, setFailureCodes] = useState<FailureCode[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
@@ -79,6 +82,7 @@ export function ServerWorkspace() {
     setAlerts(snapshot.alerts.items);
     setSchedules(snapshot.maintenanceSchedules.items);
     setParts(snapshot.parts.items);
+    setFailureCodes(snapshot.failureCodes?.items ?? []);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -248,6 +252,7 @@ export function ServerWorkspace() {
             assets={assets}
             orders={orders}
             parts={parts}
+            failureCodes={failureCodes}
             busy={busy}
             perform={perform}
           />
@@ -259,6 +264,7 @@ export function ServerWorkspace() {
           />
           <ReliabilitySection assets={assets} />
           <MaintenanceCostsSection assets={assets} />
+          <FailureParetoSection assets={assets} />
           <InventorySection parts={parts} busy={busy} perform={perform} />
           <ProductionSection assets={assets} busy={busy} perform={perform} />
           <OeeReportSection assets={assets} />
