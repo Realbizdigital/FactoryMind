@@ -80,7 +80,9 @@ test('account workspace registers assets, stores telemetry and manages work orde
     .getByLabel('Monitored asset')
     .selectOption({ label: 'Browser motor' });
   await page.getByLabel('Rule name').fill('Hot motor');
-  await page.getByLabel('Reading key').fill('temperature_celsius');
+  await page
+    .getByLabel('Reading key', { exact: true })
+    .fill('temperature_celsius');
   await page.getByLabel('Threshold').fill('70');
   await page.getByLabel('Severity').selectOption('critical');
   await page.getByRole('button', { name: 'Create alert rule' }).click();
