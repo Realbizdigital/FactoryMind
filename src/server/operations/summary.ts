@@ -115,7 +115,7 @@ export function listAudit(
   return {
     items: db
       .prepare(
-        'SELECT id, event, resource_id, metadata_json, created_at FROM audit_events WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'
+        'SELECT e.id, e.event, e.resource_id, e.metadata_json, e.created_at, e.actor_id, u.name AS actor_name FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.user_id = ? ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?'
       )
       .all(userId, limit, offset)
       .map((row) => ({
@@ -124,6 +124,9 @@ export function listAudit(
         resourceId: row.resource_id,
         metadata: JSON.parse(String(row.metadata_json)),
         createdAt: row.created_at,
+        // Set when a workspace member, rather than the owner, made the change.
+        actorId: row.actor_id === null ? null : String(row.actor_id),
+        actorName: row.actor_name === null ? null : String(row.actor_name),
       })),
     total: Number(
       db

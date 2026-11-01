@@ -259,6 +259,13 @@ test('account workspace registers assets, stores telemetry and manages work orde
     page.getByRole('alert').filter({ hasText: 'Test event not delivered' })
   ).toBeVisible();
   await page.getByRole('button', { name: 'Forget displayed secret' }).click();
+  await page.getByLabel('Role for the new member').selectOption('viewer');
+  await page.getByRole('button', { name: 'Create invitation' }).click();
+  await expect(page.getByLabel('New invitation code')).toHaveValue(/^fmi_/);
+  await expect(
+    page.getByRole('list', { name: 'Pending invitations' })
+  ).toContainText('viewer invitation');
+  await page.getByRole('button', { name: 'Forget displayed code' }).click();
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

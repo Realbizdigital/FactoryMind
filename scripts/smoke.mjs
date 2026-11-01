@@ -469,6 +469,55 @@ try {
     200
   );
   assert.equal((await request('/assets', { bearer })).response.status, 401);
+  // A technician invited into the owner's workspace can work orders but not assets.
+  const ownerCookie = cookie;
+  const invite = await request('/account/team/invitations', {
+    method: 'POST',
+    body: { role: 'technician' },
+  });
+  assert.equal(invite.response.status, 201);
+  const memberEmail = `smoke-member-${randomUUID()}@example.test`;
+  await request('/auth/register', {
+    method: 'POST',
+    body: {
+      email: memberEmail,
+      name: 'Team member fixture',
+      password,
+      registrationToken: invitation,
+    },
+  });
+  await request('/auth/login', {
+    method: 'POST',
+    body: { email: memberEmail, password },
+  });
+  await request('/account/memberships/accept', {
+    method: 'POST',
+    body: { code: invite.data.code },
+  });
+  await request('/account/memberships/active', {
+    method: 'POST',
+    body: { workspaceId: signedIn.data.user.id },
+  });
+  assert.ok((await request('/assets')).data.total >= 1);
+  const denied = await request('/assets', {
+    method: 'POST',
+    body: { name: 'Not allowed', equipmentType: 'Motor' },
+  });
+  assert.equal(denied.error.code, 'ROLE_FORBIDDEN');
+  const memberOrder = await request('/work-orders', {
+    method: 'POST',
+    body: { title: 'Member inspection' },
+  });
+  assert.equal(memberOrder.response.status, 201);
+  cookie = ownerCookie;
+  const attributed = await request('/audit?limit=5');
+  assert.ok(
+    attributed.data.items.some(
+      (item) =>
+        item.event === 'work_order.created' &&
+        item.actorName === 'Team member fixture'
+    )
+  );
   // Two-factor sign-in on a second account, without disturbing the first session.
   const firstCookie = cookie;
   const guarded = `smoke-mfa-${randomUUID()}@example.test`;
@@ -508,7 +557,7 @@ try {
   assert.equal((await request('/auth/sessions')).data.items.length, 1);
   cookie = firstCookie;
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, webhooks, two-factor sign-in, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, webhooks, team roles and attribution, two-factor sign-in, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

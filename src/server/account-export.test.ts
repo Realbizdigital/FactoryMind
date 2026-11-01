@@ -148,7 +148,7 @@ it('bounds large histories and limits repeated exports', async () => {
     for (let index = 0; index <= EXPORT_AUDIT_LIMIT; index += 1)
       fixture.db
         .prepare(
-          "INSERT INTO audit_events VALUES (?, ?, 'fixture', NULL, '{}', ?)"
+          "INSERT INTO audit_events (id, user_id, event, resource_id, metadata_json, created_at) VALUES (?, ?, 'fixture', NULL, '{}', ?)"
         )
         .run(randomUUID(), fixture.alice.id, stamp);
   });

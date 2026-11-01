@@ -5,6 +5,11 @@ import { IntegrationTokens } from './integration-tokens';
 import { Webhooks } from './webhooks';
 import { SecuritySettings } from './security-settings';
 import {
+  TeamManagement,
+  WorkspaceSwitcher,
+  type ActiveWorkspace,
+} from './team';
+import {
   apiRequest,
   ACCOUNT_EVENT,
   BackendRequestError,
@@ -54,16 +59,24 @@ export function AccountPanel() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [needsCode, setNeedsCode] = useState(false);
+  const [workspace, setWorkspace] = useState<ActiveWorkspace | null>(null);
   const load = useCallback(
     () =>
-      apiRequest<{ user: AccountUser | null; registrationEnabled: boolean }>(
-        '/auth/me'
-      ),
+      apiRequest<{
+        user: AccountUser | null;
+        workspace?: ActiveWorkspace | null;
+        registrationEnabled: boolean;
+      }>('/auth/me'),
     []
   );
   const accept = useCallback(
-    (result: { user: AccountUser | null; registrationEnabled: boolean }) => {
+    (result: {
+      user: AccountUser | null;
+      workspace?: ActiveWorkspace | null;
+      registrationEnabled: boolean;
+    }) => {
       setUser(result.user);
+      setWorkspace(result.workspace ?? null);
       setEnabled(result.registrationEnabled);
       setLoaded(true);
     },
@@ -82,8 +95,19 @@ export function AccountPanel() {
           setError('The account service is unavailable.');
         }
       });
+    // Switching workspaces elsewhere on the page changes what this panel shows.
+    const changed = () => {
+      Promise.resolve()
+        .then(load)
+        .then((result) => {
+          if (active) accept(result);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener(ACCOUNT_EVENT, changed);
     return () => {
       active = false;
+      window.removeEventListener(ACCOUNT_EVENT, changed);
     };
   }, [load, accept]);
   const notify = () => window.dispatchEvent(new Event(ACCOUNT_EVENT));
@@ -115,13 +139,15 @@ export function AccountPanel() {
                 <Link className="underline" href="/dashboard/workspace">
                   Open server workspace
                 </Link>
-                <a
-                  className="underline"
-                  href="/api/v1/account/export"
-                  download="factorymind-account-export.json"
-                >
-                  Download all my account data (JSON)
-                </a>
+                {(!workspace || workspace.role === 'owner') && (
+                  <a
+                    className="underline"
+                    href="/api/v1/account/export"
+                    download="factorymind-account-export.json"
+                  >
+                    Download all my account data (JSON)
+                  </a>
+                )}
               </div>
               <div className="flex flex-wrap gap-3">
                 {[false, true].map((all) => (
@@ -159,9 +185,14 @@ export function AccountPanel() {
               </div>
             </CardContent>
           </Card>
+          <WorkspaceSwitcher active={workspace} />
+          {workspace &&
+            (workspace.role === 'owner' || workspace.role === 'admin') && (
+              <TeamManagement key={workspace.ownerId} active={workspace} />
+            )}
           <SecuritySettings />
           <IntegrationTokens />
-          <Webhooks />
+          {(!workspace || workspace.role === 'owner') && <Webhooks />}
           <Card>
             <CardHeader>
               <CardTitle>Change password</CardTitle>

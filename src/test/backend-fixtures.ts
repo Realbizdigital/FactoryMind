@@ -74,6 +74,8 @@ export async function backendFixture() {
     config,
     alice,
     bob,
+    /** Add another signed-in account, for example a third team member. */
+    seed,
     api,
     request,
     now: () => now,

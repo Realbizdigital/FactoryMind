@@ -26,6 +26,7 @@ const report = {
 };
 const empty = { items: [], total: 0, limit: 100, offset: 0 };
 const snapshot = {
+  workspace: { ownerId: 'alice', ownerName: 'Alice', role: 'owner' },
   summary: {
     maintenance: {
       overdue: 2,
@@ -119,6 +120,37 @@ it('renders account totals and refreshes resources on demand', async () => {
   expect(vi.mocked(apiRequest).mock.calls.at(-1)?.[0]).toBe(
     '/account/workspace'
   );
+});
+it('tells members whose workspace they are changing and who changed what', async () => {
+  vi.mocked(apiRequest).mockImplementation(async (path) =>
+    path === '/account/workspace'
+      ? ({
+          ...snapshot,
+          workspace: {
+            ownerId: 'alice',
+            ownerName: 'Alice',
+            role: 'technician',
+          },
+          audit: {
+            ...empty,
+            limit: 20,
+            items: [
+              {
+                id: 'event-1',
+                event: 'work_order.created',
+                createdAt: '2026-10-28T00:00:00.000Z',
+                actorName: 'Bob',
+              },
+            ],
+          },
+        } as never)
+      : (empty as never)
+  );
+  render(<ServerWorkspace />);
+  expect(await screen.findByText(/You are working in/)).toHaveTextContent(
+    "You are working in Alice's workspace as technician."
+  );
+  expect(screen.getByText(/work_order.created by Bob/)).toBeInTheDocument();
 });
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {
   vi.mocked(apiRequest).mockRejectedValue(

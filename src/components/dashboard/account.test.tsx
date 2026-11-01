@@ -23,6 +23,10 @@ vi.mock('./webhooks', () => ({ Webhooks: () => <p>Webhook settings</p> }));
 vi.mock('./security-settings', () => ({
   SecuritySettings: () => <p>Security settings</p>,
 }));
+vi.mock('./team', () => ({
+  WorkspaceSwitcher: () => <p>Workspace switcher</p>,
+  TeamManagement: () => <p>Team management</p>,
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -106,7 +110,13 @@ it('asks for the second factor without losing the email and password', async () 
   expect(await screen.findByText('Signed in as Alice')).toBeInTheDocument();
 });
 it('signs out and removes the integration controls', async () => {
-  vi.mocked(apiRequest).mockResolvedValue({ user, registrationEnabled: true });
+  let signedIn = true;
+  vi.mocked(apiRequest).mockImplementation(async (path: string) => {
+    if (path === '/auth/me')
+      return { user: signedIn ? user : null, registrationEnabled: true };
+    signedIn = false;
+    return {};
+  });
   render(<AccountPanel />);
   expect(
     await screen.findByRole('link', {

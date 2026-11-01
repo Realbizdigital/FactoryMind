@@ -14,69 +14,77 @@ All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{da
 
 All paths below have the `/api/v1` prefix.
 
-| Method           | Path                                                     | Auth             | Body/query                                                  |
-| ---------------- | -------------------------------------------------------- | ---------------- | ----------------------------------------------------------- |
-| POST             | /auth/register                                           | Invitation       | email, name, password, registrationToken                    |
-| POST             | /auth/login                                              | Public           | email, password, code with two-factor on                    |
-| GET              | /auth/me                                                 | Optional session | Returns nullable user, registrationEnabled                  |
-| POST             | /auth/logout                                             | Session          | No body required                                            |
-| POST             | /auth/logout-all                                         | Session          | No body required                                            |
-| POST             | /auth/password                                           | Session          | currentPassword, newPassword, code with two-factor on       |
-| GET              | /auth/mfa                                                | Session          | Two-factor status                                           |
-| POST             | /auth/mfa/setup                                          | Session          | password                                                    |
-| POST             | /auth/mfa/enable                                         | Session          | code (6 digits)                                             |
-| POST             | /auth/mfa/disable                                        | Session          | password, code                                              |
-| POST             | /auth/mfa/recovery-codes                                 | Session          | password, code                                              |
-| GET              | /auth/sessions                                           | Session          | Own unexpired sessions                                      |
-| DELETE           | /auth/sessions/{id}                                      | Session          | Session UUID                                                |
-| GET              | /account/export                                          | Session          | JSON download of all owned records                          |
-| GET              | /account/workspace                                       | Session          | Workspace snapshot in one request                           |
-| GET/POST         | /account/webhooks                                        | Session          | name, url, events, password                                 |
-| GET/PATCH/DELETE | /account/webhooks/{id}                                   | Session          | version and name/url/events/enabled; password to change url |
-| POST             | /account/webhooks/{id}/rotate-secret                     | Session          | password, version                                           |
-| POST             | /account/webhooks/{id}/test                              | Session          | No body; delivers a webhook.test event now                  |
-| GET              | /account/webhooks/{id}/deliveries                        | Session          | limit (1-100), status                                       |
-| POST             | /account/webhooks/{id}/deliveries/{deliveryId}/redeliver | Session          | No body                                                     |
-| GET              | /reports                                                 | Session          | limit, offset, kind, status, search, since, until           |
-| POST             | /reports                                                 | Session          | kind, title, summary, metrics, optional clientId            |
-| GET              | /reports/{id}                                            | Owner            | UUID                                                        |
-| PATCH            | /reports/{id}                                            | Owner            | version and title/summary/status changes                    |
-| DELETE           | /reports/{id}                                            | Owner            | version                                                     |
-| POST             | /reports/import                                          | Session          | records: 1-200 browser-format records                       |
-| GET              | /reports/export                                          | Session          | Report filters; pagination ignored for export               |
-| GET/POST         | /assets                                                  | Session          | Pagination, parentId / asset fields, parentId               |
-| GET/PATCH        | /assets/{id}                                             | Owner            | UUID / version and changed metadata                         |
-| GET              | /assets/{id}/hierarchy                                   | Owner            | UUID; not for asset-bound tokens                            |
-| GET/POST         | /assets/{id}/telemetry                                   | Owner            | Pagination/date-time filters / samples batch                |
-| GET              | /assets/{id}/telemetry/summary                           | Owner            | metric, bucket, since, until                                |
-| GET              | /assets/{id}/telemetry/anomalies                         | Owner            | metric, since, until, cutoff, projectTo                     |
-| GET/POST         | /work-orders                                             | Session          | Pagination/status filter / work-order fields                |
-| GET/PATCH        | /work-orders/{id}                                        | Owner            | UUID / version and changed fields/status                    |
-| POST             | /work-orders/{id}/parts                                  | Owner            | partId, quantity, kind issue/return, note                   |
-| POST             | /work-orders/{id}/labor                                  | Owner            | technician, hours, hourlyRate, performedAt, note            |
-| DELETE           | /work-orders/{id}/labor/{entryId}                        | Owner            | UUIDs                                                       |
-| GET              | /work-orders/{id}/costs                                  | Owner            | UUID                                                        |
-| GET/POST         | /work-orders/{id}/checklist                              | Owner            | UUID / description, required                                |
-| PATCH/DELETE     | /work-orders/{id}/checklist/{itemId}                     | Owner            | done, note / UUIDs                                          |
-| GET              | /maintenance-costs                                       | Session          | since, until, assetId                                       |
-| GET              | /reliability                                             | Session          | since, until, assetId                                       |
-| GET/POST         | /maintenance-schedules                                   | Session          | limit, offset, assetId, active / schedule fields            |
-| POST             | /maintenance-schedules/run                               | Session          | No body; opens due work orders                              |
-| GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner            | UUID / version and changed fields / version                 |
-| GET/POST         | /production-runs                                         | Session          | limit, offset, assetId, since, until / run fields           |
-| GET/PATCH/DELETE | /production-runs/{id}                                    | Owner            | UUID / version and changed fields / version                 |
-| GET              | /oee                                                     | Session          | since, until, assetId                                       |
-| GET/POST         | /parts                                                   | Session          | limit, offset, search, lowStock, active / part fields       |
-| GET/PATCH        | /parts/{id}                                              | Owner            | UUID / version and changed fields                           |
-| GET/POST         | /parts/{id}/transactions                                 | Owner            | limit, offset / receive or adjust movement                  |
-| POST             | /planning/calculate                                      | Session          | Full capacity plan input                                    |
-| POST             | /planning/line                                           | Session          | hours, stations, optional demand                            |
-| GET              | /summary                                                 | Session          | Account totals                                              |
-| GET              | /audit                                                   | Session          | limit, offset                                               |
-| GET/POST         | /alert-rules                                             | Session          | limit, offset, assetId / rule fields                        |
-| GET/PATCH/DELETE | /alert-rules/{id}                                        | Owner            | UUID / version and changed fields / version                 |
-| GET              | /alerts                                                  | Session          | limit, offset, status, severity, assetId                    |
-| GET/PATCH        | /alerts/{id}                                             | Owner            | UUID / status and version                                   |
+| Method           | Path                                                     | Auth                    | Body/query                                                  |
+| ---------------- | -------------------------------------------------------- | ----------------------- | ----------------------------------------------------------- |
+| POST             | /auth/register                                           | Invitation              | email, name, password, registrationToken                    |
+| POST             | /auth/login                                              | Public                  | email, password, code with two-factor on                    |
+| GET              | /auth/me                                                 | Optional session        | Returns nullable user, registrationEnabled                  |
+| POST             | /auth/logout                                             | Session                 | No body required                                            |
+| POST             | /auth/logout-all                                         | Session                 | No body required                                            |
+| POST             | /auth/password                                           | Session                 | currentPassword, newPassword, code with two-factor on       |
+| GET              | /auth/mfa                                                | Session                 | Two-factor status                                           |
+| POST             | /auth/mfa/setup                                          | Session                 | password                                                    |
+| POST             | /auth/mfa/enable                                         | Session                 | code (6 digits)                                             |
+| POST             | /auth/mfa/disable                                        | Session                 | password, code                                              |
+| POST             | /auth/mfa/recovery-codes                                 | Session                 | password, code                                              |
+| GET              | /auth/sessions                                           | Session                 | Own unexpired sessions                                      |
+| DELETE           | /auth/sessions/{id}                                      | Session                 | Session UUID                                                |
+| GET              | /account/export                                          | Session                 | JSON download of all owned records                          |
+| GET              | /account/workspace                                       | Session                 | Workspace snapshot in one request                           |
+| GET              | /account/memberships                                     | Session                 | Workspaces you can act in                                   |
+| POST             | /account/memberships/accept                              | Session                 | code                                                        |
+| POST             | /account/memberships/active                              | Session                 | workspaceId                                                 |
+| DELETE           | /account/memberships/{workspaceId}                       | Session                 | Leave a workspace                                           |
+| GET/PATCH        | /account/team                                            | Session (admin / owner) | requireMfa                                                  |
+| POST             | /account/team/invitations                                | Session (admin)         | role, expiresInDays (1-14)                                  |
+| DELETE           | /account/team/invitations/{id}                           | Session (admin)         | Invitation UUID                                             |
+| PATCH/DELETE     | /account/team/members/{userId}                           | Session (admin)         | role / member UUID                                          |
+| GET/POST         | /account/webhooks                                        | Session                 | name, url, events, password                                 |
+| GET/PATCH/DELETE | /account/webhooks/{id}                                   | Session                 | version and name/url/events/enabled; password to change url |
+| POST             | /account/webhooks/{id}/rotate-secret                     | Session                 | password, version                                           |
+| POST             | /account/webhooks/{id}/test                              | Session                 | No body; delivers a webhook.test event now                  |
+| GET              | /account/webhooks/{id}/deliveries                        | Session                 | limit (1-100), status                                       |
+| POST             | /account/webhooks/{id}/deliveries/{deliveryId}/redeliver | Session                 | No body                                                     |
+| GET              | /reports                                                 | Session                 | limit, offset, kind, status, search, since, until           |
+| POST             | /reports                                                 | Session                 | kind, title, summary, metrics, optional clientId            |
+| GET              | /reports/{id}                                            | Owner                   | UUID                                                        |
+| PATCH            | /reports/{id}                                            | Owner                   | version and title/summary/status changes                    |
+| DELETE           | /reports/{id}                                            | Owner                   | version                                                     |
+| POST             | /reports/import                                          | Session                 | records: 1-200 browser-format records                       |
+| GET              | /reports/export                                          | Session                 | Report filters; pagination ignored for export               |
+| GET/POST         | /assets                                                  | Session                 | Pagination, parentId / asset fields, parentId               |
+| GET/PATCH        | /assets/{id}                                             | Owner                   | UUID / version and changed metadata                         |
+| GET              | /assets/{id}/hierarchy                                   | Owner                   | UUID; not for asset-bound tokens                            |
+| GET/POST         | /assets/{id}/telemetry                                   | Owner                   | Pagination/date-time filters / samples batch                |
+| GET              | /assets/{id}/telemetry/summary                           | Owner                   | metric, bucket, since, until                                |
+| GET              | /assets/{id}/telemetry/anomalies                         | Owner                   | metric, since, until, cutoff, projectTo                     |
+| GET/POST         | /work-orders                                             | Session                 | Pagination/status filter / work-order fields                |
+| GET/PATCH        | /work-orders/{id}                                        | Owner                   | UUID / version and changed fields/status                    |
+| POST             | /work-orders/{id}/parts                                  | Owner                   | partId, quantity, kind issue/return, note                   |
+| POST             | /work-orders/{id}/labor                                  | Owner                   | technician, hours, hourlyRate, performedAt, note            |
+| DELETE           | /work-orders/{id}/labor/{entryId}                        | Owner                   | UUIDs                                                       |
+| GET              | /work-orders/{id}/costs                                  | Owner                   | UUID                                                        |
+| GET/POST         | /work-orders/{id}/checklist                              | Owner                   | UUID / description, required                                |
+| PATCH/DELETE     | /work-orders/{id}/checklist/{itemId}                     | Owner                   | done, note / UUIDs                                          |
+| GET              | /maintenance-costs                                       | Session                 | since, until, assetId                                       |
+| GET              | /reliability                                             | Session                 | since, until, assetId                                       |
+| GET/POST         | /maintenance-schedules                                   | Session                 | limit, offset, assetId, active / schedule fields            |
+| POST             | /maintenance-schedules/run                               | Session                 | No body; opens due work orders                              |
+| GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner                   | UUID / version and changed fields / version                 |
+| GET/POST         | /production-runs                                         | Session                 | limit, offset, assetId, since, until / run fields           |
+| GET/PATCH/DELETE | /production-runs/{id}                                    | Owner                   | UUID / version and changed fields / version                 |
+| GET              | /oee                                                     | Session                 | since, until, assetId                                       |
+| GET/POST         | /parts                                                   | Session                 | limit, offset, search, lowStock, active / part fields       |
+| GET/PATCH        | /parts/{id}                                              | Owner                   | UUID / version and changed fields                           |
+| GET/POST         | /parts/{id}/transactions                                 | Owner                   | limit, offset / receive or adjust movement                  |
+| POST             | /planning/calculate                                      | Session                 | Full capacity plan input                                    |
+| POST             | /planning/line                                           | Session                 | hours, stations, optional demand                            |
+| GET              | /summary                                                 | Session                 | Account totals                                              |
+| GET              | /audit                                                   | Session                 | limit, offset                                               |
+| GET/POST         | /alert-rules                                             | Session                 | limit, offset, assetId / rule fields                        |
+| GET/PATCH/DELETE | /alert-rules/{id}                                        | Owner                   | UUID / version and changed fields / version                 |
+| GET              | /alerts                                                  | Session                 | limit, offset, status, severity, assetId                    |
+| GET/PATCH        | /alerts/{id}                                             | Owner                   | UUID / status and version                                   |
 
 Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). GET /api/metrics serves Prometheus metrics only to a scraper presenting the operator's FACTORYMIND_METRICS_TOKEN and answers 404 when none is configured. Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
@@ -368,7 +376,7 @@ GET `/account/workspace` (browser session only) returns everything the server wo
 
 ## Account data export
 
-GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report, production run, spare part, API-token and webhook metadata entry in the same shapes as the API. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events; `partTransactions`, `laborEntries` and `checklistItems` each hold up to 20,000 rows. Every bounded list has a `truncated` flag. Password hashes, session tokens, token secrets or hashes and webhook signing secrets are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
+GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report, production run, spare part, API-token and webhook metadata entry in the same shapes as the API, plus `team` (members and pending invitations, without codes); audit items carry `actorId` when a member acted. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events; `partTransactions`, `laborEntries` and `checklistItems` each hold up to 20,000 rows. Every bounded list has a `truncated` flag. Password hashes, session tokens, token secrets or hashes and webhook signing secrets are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
 
 ## Production runs and measured OEE
 
@@ -452,3 +460,19 @@ Accounts can require a time-based one-time password (RFC 6238: SHA-1, six digits
 With two-factor authentication on, POST `/auth/login` without `code` returns 401 MFA_REQUIRED only after the password is verified, and a wrong or reused code returns 401 INVALID_MFA_CODE. Password changes also need `code`. `/auth/mfa/disable` and `/auth/mfa/recovery-codes` need both the password and a code. Password and code attempts on these routes share a budget of 10 per 15 minutes per account; sign-in keeps its existing per-email and global limits. Events are audited as `mfa.setup_started`, `mfa.enabled`, `mfa.disabled`, `mfa.recovery_codes_replaced` and `mfa.recovery_code_used`, and `session.created` records which factor was used.
 
 GET `/auth/sessions` lists the caller's unexpired sessions with creation, expiry, last activity (updated at most every five minutes) and the browser's user agent (first 200 characters), marking the `current` one. DELETE `/auth/sessions/{id}` signs one out; revoking the current session also clears its cookie. API tokens are not sessions and are managed separately.
+
+## Shared workspaces and roles
+
+Every account owns a workspace: the assets, work orders, telemetry, reports and other records keyed to it. The owner can add other accounts as members with a role, and each browser session chooses which workspace it acts in with POST `/account/memberships/active`. Requests in a shared workspace read and write the owner's records; the audit log records the member who acted as `actorId` and `actorName` (null when the owner acted). GET `/auth/me` returns the session's `workspace` (`ownerId`, `ownerName`, `role`).
+
+| Role       | Can do                                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------------------------- |
+| viewer     | Read assets, telemetry, reports, work orders, alerts, production, inventory and totals; calculate plans   |
+| technician | Viewer, plus record telemetry, update work orders and checklists, book parts and labor, record production |
+| planner    | Technician, plus manage assets, alert rules and reports, and read the audit log                           |
+| admin      | Everything a token scope allows, plus invite and manage planners, technicians and viewers                 |
+| owner      | Everything, including admins, team settings, account export, webhooks and two-factor requirements         |
+
+Each scoped operation in `docs/openapi.json` lists the roles that may call it in `x-workspace-roles`, and session-only operations state `x-workspace-access`: `personal` (always acts on the signed-in person: sign-in, password, two-factor, sessions, API tokens and memberships), `member`, `admin` or `owner`. A forbidden call returns 403 ROLE_FORBIDDEN. API tokens always act on their creator's own workspace.
+
+Owners and admins create single-use invitation codes (`fmi_`, shown once, stored as hashes, valid 1-14 days) with POST `/account/team/invitations`; the invited account joins with POST `/account/memberships/accept`. Admins cannot grant, change or remove admin access. A workspace has at most 50 members and 20 pending invitations. Removing a member takes effect on their next request, which returns 403 WORKSPACE_ACCESS_REVOKED and returns the session to their own workspace rather than letting them write there unknowingly; members who leave return at once. With `requireMfa` set by the owner (PATCH `/account/team`), members without two-factor authentication receive 403 MFA_ENROLLMENT_REQUIRED in that workspace but can still reach their personal settings to enrol. Team changes are audited as `team.*` events.
