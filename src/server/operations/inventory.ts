@@ -223,6 +223,33 @@ export function announceReorder(
   );
 }
 
+export function movementCount(db: DatabaseSync, userId: string) {
+  return Number(
+    db
+      .prepare(
+        'SELECT count(*) AS total FROM part_transactions WHERE user_id = ?'
+      )
+      .get(userId)!.total
+  );
+}
+
+function assertMovementCapacity(db: DatabaseSync, userId: string) {
+  if (movementCount(db, userId) >= PART_TRANSACTION_LIMIT)
+    throw new ApiError(
+      409,
+      'STORAGE_LIMIT',
+      'The account stock movement limit was reached.'
+    );
+}
+
+type Movement = {
+  kind: MovementKind;
+  quantity: number;
+  unitCost?: number;
+  workOrderId?: string | null;
+  note: string;
+};
+
 /**
  * Apply one stock movement inside the caller's transaction and record it in the ledger.
  * Receipts and returns blend their cost into the part's moving average; issues and
@@ -232,29 +259,21 @@ export function postMovement(
   db: DatabaseSync,
   userId: string,
   current: Part,
-  change: {
-    kind: MovementKind;
-    quantity: number;
-    unitCost?: number;
-    workOrderId?: string | null;
-    note: string;
-  },
+  change: Movement,
   now: number
 ) {
-  if (
-    Number(
-      db
-        .prepare(
-          'SELECT count(*) AS total FROM part_transactions WHERE user_id = ?'
-        )
-        .get(userId)!.total
-    ) >= PART_TRANSACTION_LIMIT
-  )
-    throw new ApiError(
-      409,
-      'STORAGE_LIMIT',
-      'The account stock movement limit was reached.'
-    );
+  assertMovementCapacity(db, userId);
+  return recordMovement(db, userId, current, change, now);
+}
+
+/** postMovement without the ledger limit, for callers that checked it for a batch. */
+function recordMovement(
+  db: DatabaseSync,
+  userId: string,
+  current: Part,
+  change: Movement,
+  now: number
+) {
   const balance = clean(current.onHand + change.quantity);
   if (balance < 0)
     throw new ApiError(
@@ -304,6 +323,61 @@ export function postMovement(
   );
 }
 
+export function partCount(db: DatabaseSync, userId: string) {
+  return Number(
+    db
+      .prepare('SELECT count(*) AS total FROM parts WHERE user_id = ?')
+      .get(userId)!.total
+  );
+}
+
+/**
+ * Insert a part inside the caller's transaction, with its opening balance as a receipt.
+ * The caller checks the part limit and, for an opening balance, the ledger limit.
+ * Returns the new part's ID.
+ */
+export function insertPart(
+  db: DatabaseSync,
+  userId: string,
+  input: PartInput,
+  now: number,
+  metadata: Record<string, string> = {}
+) {
+  assertUniqueSku(db, userId, input.sku);
+  const id = randomUUID();
+  const stamp = new Date(now).toISOString();
+  db.prepare(
+    'INSERT INTO parts (id, user_id, sku, name, unit, unit_cost, on_hand, reorder_point, reorder_quantity, location, active, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, 1, ?, ?)'
+  ).run(
+    id,
+    userId,
+    input.sku,
+    input.name,
+    input.unit,
+    input.unitCost,
+    input.reorderPoint,
+    input.reorderQuantity,
+    input.location,
+    stamp,
+    stamp
+  );
+  audit(db, userId, 'part.created', id, metadata, now);
+  if (input.initialQuantity > 0)
+    recordMovement(
+      db,
+      userId,
+      getPart(db, userId, id),
+      {
+        kind: 'receive',
+        quantity: input.initialQuantity,
+        unitCost: input.unitCost,
+        note: 'Opening balance',
+      },
+      now
+    );
+  return id;
+}
+
 export function createPart(
   db: DatabaseSync,
   userId: string,
@@ -311,52 +385,67 @@ export function createPart(
   now = Date.now()
 ) {
   return transaction(db, () => {
-    if (
-      Number(
-        db
-          .prepare('SELECT count(*) AS total FROM parts WHERE user_id = ?')
-          .get(userId)!.total
-      ) >= PART_LIMIT
-    )
+    if (partCount(db, userId) >= PART_LIMIT)
       throw new ApiError(
         409,
         'STORAGE_LIMIT',
         `The account part limit of ${PART_LIMIT} was reached.`
       );
-    assertUniqueSku(db, userId, input.sku);
-    const id = randomUUID();
-    const stamp = new Date(now).toISOString();
-    db.prepare(
-      'INSERT INTO parts VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, 1, ?, ?)'
-    ).run(
-      id,
-      userId,
-      input.sku,
-      input.name,
-      input.unit,
-      input.unitCost,
-      input.reorderPoint,
-      input.reorderQuantity,
-      input.location,
-      stamp,
-      stamp
-    );
-    audit(db, userId, 'part.created', id, {}, now);
-    if (input.initialQuantity > 0)
-      postMovement(
-        db,
-        userId,
-        getPart(db, userId, id),
-        {
-          kind: 'receive',
-          quantity: input.initialQuantity,
-          unitCost: input.unitCost,
-          note: 'Opening balance',
-        },
-        now
-      );
-    return getPart(db, userId, id);
+    if (input.initialQuantity > 0) assertMovementCapacity(db, userId);
+    return getPart(db, userId, insertPart(db, userId, input, now));
   });
+}
+
+export type PartDetails = Pick<
+  Part,
+  | 'sku'
+  | 'name'
+  | 'unit'
+  | 'unitCost'
+  | 'reorderPoint'
+  | 'reorderQuantity'
+  | 'location'
+  | 'active'
+>;
+/**
+ * Write a part's details (never its stock) inside the caller's transaction and audit the
+ * change. `old` is the part as read in that transaction; the caller checks a new SKU.
+ */
+export function writePart(
+  db: DatabaseSync,
+  userId: string,
+  old: Part,
+  next: PartDetails,
+  now: number,
+  metadata: Record<string, string> = {}
+) {
+  db.prepare(
+    'UPDATE parts SET sku = ?, name = ?, unit = ?, unit_cost = ?, reorder_point = ?, reorder_quantity = ?, location = ?, active = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+  ).run(
+    next.sku,
+    next.name,
+    next.unit,
+    next.unitCost,
+    next.reorderPoint,
+    next.reorderQuantity,
+    next.location,
+    next.active ? 1 : 0,
+    new Date(now).toISOString(),
+    old.id,
+    userId
+  );
+  audit(
+    db,
+    userId,
+    'part.updated',
+    old.id,
+    {
+      version: old.version + 1,
+      revalued: next.unitCost !== old.unitCost,
+      ...metadata,
+    },
+    now
+  );
 }
 
 export function patchPart(
@@ -375,30 +464,19 @@ export function patchPart(
         'This part changed. Reload before editing.'
       );
     if (input.sku !== undefined) assertUniqueSku(db, userId, input.sku, id);
-    db.prepare(
-      'UPDATE parts SET sku = ?, name = ?, unit = ?, unit_cost = ?, reorder_point = ?, reorder_quantity = ?, location = ?, active = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
-    ).run(
-      input.sku ?? old.sku,
-      input.name ?? old.name,
-      input.unit ?? old.unit,
-      input.unitCost ?? old.unitCost,
-      input.reorderPoint ?? old.reorderPoint,
-      input.reorderQuantity ?? old.reorderQuantity,
-      input.location ?? old.location,
-      (input.active ?? old.active) ? 1 : 0,
-      new Date(now).toISOString(),
-      id,
-      userId
-    );
-    audit(
+    writePart(
       db,
       userId,
-      'part.updated',
-      id,
+      old,
       {
-        version: old.version + 1,
-        revalued:
-          input.unitCost !== undefined && input.unitCost !== old.unitCost,
+        sku: input.sku ?? old.sku,
+        name: input.name ?? old.name,
+        unit: input.unit ?? old.unit,
+        unitCost: input.unitCost ?? old.unitCost,
+        reorderPoint: input.reorderPoint ?? old.reorderPoint,
+        reorderQuantity: input.reorderQuantity ?? old.reorderQuantity,
+        location: input.location ?? old.location,
+        active: input.active ?? old.active,
       },
       now
     );
