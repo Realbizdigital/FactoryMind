@@ -48,9 +48,13 @@ export function describeCondition(
 type Sample = { recordedAt: string; readings: Record<string, number> };
 /**
  * Evaluate enabled rules for newly stored samples inside the ingestion transaction.
- * One active alert exists per rule: repeated breaches update it, a non-breaching
- * newer sample marks it cleared, and only an operator resolves it. Alerting never
- * rejects telemetry; work orders are skipped once the account limit is reached.
+ *
+ * One active alert exists per rule. A breach updates it (the latest reading only when it
+ * is the newest breach). A non-breaching sample after the latest breach marks it cleared,
+ * keeping the earliest such sample. A breach newer than that recovery clears the mark
+ * again and, if the alert had been acknowledged, returns it to open. Late, older breaches
+ * count but never undo a newer recovery. Only an operator resolves alerts. Alerting
+ * never rejects telemetry; work orders are skipped once the account limit is reached.
  */
 export function evaluateAlertRules(
   db: DatabaseSync,
@@ -70,6 +74,18 @@ export function evaluateAlertRules(
     a.recordedAt < b.recordedAt ? -1 : a.recordedAt > b.recordedAt ? 1 : 0
   );
   const stamp = new Date(now).toISOString();
+  const activeAlert = db.prepare(
+    "SELECT * FROM alerts WHERE rule_id = ? AND user_id = ? AND status != 'resolved'"
+  );
+  const markCleared = db.prepare(
+    'UPDATE alerts SET cleared_at = ?, updated_at = ? WHERE id = ?'
+  );
+  const recordBreach = db.prepare(
+    'UPDATE alerts SET last_value = ?, peak_value = ?, occurrences = occurrences + 1, last_seen_at = ?, cleared_at = ?, updated_at = ? WHERE id = ?'
+  );
+  const reopen = db.prepare(
+    "UPDATE alerts SET status = 'open', acknowledged_at = NULL, version = version + 1, updated_at = ? WHERE id = ?"
+  );
   let opened = 0;
   let updated = 0;
   for (const current of rules) {
@@ -77,31 +93,40 @@ export function evaluateAlertRules(
       const value = sample.readings[current.metric];
       if (value === undefined) continue;
       const recordedAt = new Date(sample.recordedAt).toISOString();
-      const activeRow = db
-        .prepare(
-          "SELECT * FROM alerts WHERE rule_id = ? AND user_id = ? AND status != 'resolved'"
-        )
-        .get(current.id, userId);
+      const activeRow = activeAlert.get(current.id, userId);
       const active = activeRow ? alert(activeRow) : null;
       if (!breaches(value, current.operator, current.threshold)) {
-        if (active && !active.clearedAt && recordedAt >= active.lastSeenAt)
-          db.prepare(
-            'UPDATE alerts SET cleared_at = ?, updated_at = ? WHERE id = ?'
-          ).run(recordedAt, stamp, active.id);
+        if (
+          active &&
+          recordedAt >= active.lastSeenAt &&
+          (active.clearedAt === null || recordedAt < active.clearedAt)
+        )
+          markCleared.run(recordedAt, stamp, active.id);
         continue;
       }
       if (active) {
-        const newest = recordedAt >= active.lastSeenAt;
-        db.prepare(
-          'UPDATE alerts SET last_value = ?, peak_value = ?, occurrences = occurrences + 1, last_seen_at = ?, cleared_at = ?, updated_at = ? WHERE id = ?'
-        ).run(
-          newest ? value : active.lastValue,
+        const latest = recordedAt >= active.lastSeenAt;
+        const afterRecovery =
+          active.clearedAt !== null && recordedAt > active.clearedAt;
+        recordBreach.run(
+          latest ? value : active.lastValue,
           peak(current.operator, active.peakValue, value),
-          newest ? recordedAt : active.lastSeenAt,
-          newest ? null : active.clearedAt,
+          latest ? recordedAt : active.lastSeenAt,
+          afterRecovery ? null : active.clearedAt,
           stamp,
           active.id
         );
+        if (afterRecovery && active.status === 'acknowledged') {
+          reopen.run(stamp, active.id);
+          audit(
+            db,
+            userId,
+            'alert.reopened',
+            active.id,
+            { version: active.version + 1 },
+            now
+          );
+        }
         updated += 1;
         continue;
       }
