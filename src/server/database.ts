@@ -142,6 +142,16 @@ ALTER TABLE audit_events ADD COLUMN actor_id TEXT;
 ALTER TABLE users ADD COLUMN team_requires_mfa INTEGER NOT NULL DEFAULT 0 CHECK(team_requires_mfa IN (0,1));
 `,
   },
+  {
+    version: 14,
+    sql: `
+CREATE TABLE failure_codes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), kind TEXT NOT NULL CHECK(kind IN ('problem','cause','remedy')), code TEXT NOT NULL CHECK(length(code) BETWEEN 2 AND 20), label TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), created_at TEXT NOT NULL, UNIQUE(user_id, kind, code)) STRICT;
+ALTER TABLE work_orders ADD COLUMN problem_code TEXT;
+ALTER TABLE work_orders ADD COLUMN cause_code TEXT;
+ALTER TABLE work_orders ADD COLUMN remedy_code TEXT;
+ALTER TABLE work_orders ADD COLUMN downtime_minutes REAL CHECK(downtime_minutes IS NULL OR (downtime_minutes >= 0 AND downtime_minutes <= 527040));
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

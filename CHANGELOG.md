@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add failure reporting and Pareto analysis: work orders record problem, cause and remedy codes from a catalogue of standard ISO 14224-style codes plus the workspace's own, and the production downtime lost. GET /reliability/pareto ranks failure modes, causes, remedies or bad-actor assets with downtime, cost, cumulative share, the vital few that cause 80% of failures, and how much of the data is coded. Migration 14 adds failure_codes and the work-order failure columns.
+
 ## 0.6.0 - 2026-11-01
 
 First tagged release since 0.3.0. It also contains the work merged as 0.4 and 0.5, which were not tagged separately.

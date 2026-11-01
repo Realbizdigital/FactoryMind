@@ -4639,8 +4639,8 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "x-workspace-roles": ["admin", "planner"],
-        "description": "Members acting in a shared workspace do not see the owner's account, session, two-factor, API-token and webhook events."
+        "description": "Members acting in a shared workspace do not see the owner's account, session, two-factor, API-token and webhook events.",
+        "x-workspace-roles": ["admin", "planner"]
       }
     },
     "/api/health": {
@@ -17337,6 +17337,710 @@
         ],
         "x-workspace-access": "admin"
       }
+    },
+    "/api/v1/failure-codes": {
+      "get": {
+        "operationId": "get_failure_codes",
+        "summary": "The failure code catalogue: standard codes and the workspace's own",
+        "tags": ["Maintenance"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/FailureCode"
+                          }
+                        }
+                      },
+                      "required": ["items"],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      },
+      "post": {
+        "operationId": "post_failure_codes",
+        "summary": "Add a workspace failure code",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FailureCode"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "409 CODE_EXISTS when the kind already has that code (including standard codes); at most 300 per workspace.",
+        "x-required-scope": "work-orders:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailureCodeCreate"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/failure-codes/{id}": {
+      "patch": {
+        "operationId": "patch_failure_codes__id_",
+        "summary": "Rename or retire a workspace failure code",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FailureCode"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Retired codes are refused on new reports but stay on past work orders and in reports.",
+        "x-required-scope": "work-orders:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailureCodePatch"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/reliability/pareto": {
+      "get": {
+        "operationId": "get_reliability_pareto",
+        "summary": "Rank failures by mode, cause, remedy or asset with downtime and cost",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "by",
+            "schema": {
+              "type": "string",
+              "enum": ["problem", "cause", "remedy", "asset"],
+              "default": "problem"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: until minus 90 days; range up to 366 days."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FailurePareto"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Counts completed work orders that are corrective or carry a problem code, by completion time.",
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
     }
   },
   "components": {
@@ -18022,6 +18726,27 @@
             "type": ["string", "null"],
             "enum": ["corrective", "preventive", "inspection", null],
             "description": "corrective orders linked to an asset count as failures; null is unclassified."
+          },
+          "problemCode": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Z0-9_-]{2,20}$",
+            "description": "An active code of this kind from GET /failure-codes; lower case is accepted and upper-cased."
+          },
+          "causeCode": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Z0-9_-]{2,20}$",
+            "description": "An active code of this kind from GET /failure-codes; lower case is accepted and upper-cased."
+          },
+          "remedyCode": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Z0-9_-]{2,20}$",
+            "description": "An active code of this kind from GET /failure-codes; lower case is accepted and upper-cased."
+          },
+          "downtimeMinutes": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "maximum": 527040,
+            "description": "Production time lost to the failure, in minutes."
           }
         },
         "required": ["title"],
@@ -18078,6 +18803,27 @@
             "type": ["string", "null"],
             "enum": ["corrective", "preventive", "inspection", null],
             "description": "corrective orders linked to an asset count as failures; null is unclassified."
+          },
+          "problemCode": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Z0-9_-]{2,20}$",
+            "description": "An active code of this kind from GET /failure-codes; lower case is accepted and upper-cased."
+          },
+          "causeCode": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Z0-9_-]{2,20}$",
+            "description": "An active code of this kind from GET /failure-codes; lower case is accepted and upper-cased."
+          },
+          "remedyCode": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Z0-9_-]{2,20}$",
+            "description": "An active code of this kind from GET /failure-codes; lower case is accepted and upper-cased."
+          },
+          "downtimeMinutes": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "maximum": 527040,
+            "description": "Production time lost to the failure, in minutes."
           }
         },
         "required": ["version"],
@@ -18165,6 +18911,30 @@
           },
           "checklist": {
             "$ref": "#/components/schemas/ChecklistProgress"
+          },
+          "failure": {
+            "type": "object",
+            "properties": {
+              "problemCode": {
+                "type": ["string", "null"]
+              },
+              "causeCode": {
+                "type": ["string", "null"]
+              },
+              "remedyCode": {
+                "type": ["string", "null"]
+              },
+              "downtimeMinutes": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": [
+              "problemCode",
+              "causeCode",
+              "remedyCode",
+              "downtimeMinutes"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -18182,7 +18952,8 @@
           "startedAt",
           "completedAt",
           "scheduleId",
-          "checklist"
+          "checklist",
+          "failure"
         ],
         "additionalProperties": false
       },
@@ -22201,6 +22972,164 @@
           }
         },
         "required": ["ownerId", "ownerName", "role"],
+        "additionalProperties": false
+      },
+      "FailureCode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["problem", "cause", "remedy"]
+          },
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "standard": {
+            "type": "boolean",
+            "description": "Built-in codes have no id and cannot be changed."
+          }
+        },
+        "required": ["id", "kind", "code", "label", "active", "standard"],
+        "additionalProperties": false
+      },
+      "FailureCodeCreate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["problem", "cause", "remedy"]
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{2,20}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": ["kind", "code", "label"],
+        "additionalProperties": false
+      },
+      "FailureCodePatch": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "FailurePareto": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": ["problem", "cause", "remedy", "asset"]
+          },
+          "window": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["since", "until"],
+            "additionalProperties": false
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "failures": {
+                "type": "integer"
+              },
+              "downtimeMinutes": {
+                "type": "number"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "codedPercent": {
+                "type": "number",
+                "description": "Share of failures with a problem code."
+              }
+            },
+            "required": ["failures", "downtimeMinutes", "cost", "codedPercent"],
+            "additionalProperties": false
+          },
+          "vitalFew": {
+            "type": "integer",
+            "description": "Number of top groups that together reach 80% of failures."
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": ["string", "null"],
+                  "description": "Code or asset id; null for not coded / no asset."
+                },
+                "label": {
+                  "type": "string"
+                },
+                "failures": {
+                  "type": "integer"
+                },
+                "downtimeMinutes": {
+                  "type": "number"
+                },
+                "cost": {
+                  "type": "number"
+                },
+                "share": {
+                  "type": "number"
+                },
+                "cumulativeShare": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "failures",
+                "downtimeMinutes",
+                "cost",
+                "share",
+                "cumulativeShare"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["by", "window", "totals", "vitalFew", "rows", "truncated"],
         "additionalProperties": false
       }
     }

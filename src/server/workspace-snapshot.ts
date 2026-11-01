@@ -58,6 +58,7 @@ export function workspaceSnapshot(
       userId,
       contract.scheduleFiltersSchema.parse(page)
     ),
+    failureCodes: operations.failureCatalog(db, userId),
     parts: operations.listParts(
       db,
       userId,
