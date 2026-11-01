@@ -573,7 +573,13 @@ const publishers: Record<
   string,
   {
     event: WebhookEvent;
-    data: (db: DatabaseSync, userId: string, id: string, now: number) => object;
+    data: (
+      db: DatabaseSync,
+      userId: string,
+      id: string,
+      now: number,
+      metadata: Record<string, unknown>
+    ) => object;
   }
 > = {
   'alert.opened': { event: 'alert.opened', data: alertData },
@@ -585,6 +591,13 @@ const publishers: Record<
   'work_order.created': { event: 'work_order.created', data: orderData },
   'work_order.assigned': { event: 'work_order.assigned', data: orderData },
   'work_order.completed': { event: 'work_order.completed', data: orderData },
+  'work_order.sla_breached': {
+    event: 'work_order.sla_breached',
+    data: (db, userId, id, now, metadata) => ({
+      ...orderData(db, userId, id, now),
+      breach: { target: metadata.target, dueAt: metadata.dueAt },
+    }),
+  },
   'part.reorder_needed': {
     event: 'part.reorder_needed',
     data: (db, userId, id) => ({ part: getPart(db, userId, id) }),
@@ -615,7 +628,8 @@ export function publishAuditEvent(
   userId: string,
   auditEvent: string,
   resourceId: string | null,
-  now: number
+  now: number,
+  metadata: Record<string, unknown> = {}
 ) {
   const publisher = publishers[auditEvent];
   if (!publisher || !resourceId) return;
@@ -630,7 +644,7 @@ export function publishAuditEvent(
       )
     );
   if (!hooks.length) return;
-  const data = publisher.data(db, userId, resourceId, now);
+  const data = publisher.data(db, userId, resourceId, now, metadata);
   let queued = false;
   for (const hook of hooks)
     queued =

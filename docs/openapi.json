@@ -3665,7 +3665,8 @@
           }
         ],
         "x-required-scope": "work-orders:read",
-        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"],
+        "description": "Clocks of the account that ran out are recorded as breaches before the list is read."
       },
       "post": {
         "operationId": "post_work_orders",
@@ -4174,7 +4175,7 @@
           }
         ],
         "x-required-scope": "work-orders:write",
-        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH). Changing scheduledWeek is audited as work_order.scheduled (with week and previousWeek), or work_order.unscheduled for null.",
+        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH). Changing scheduledWeek is audited as work_order.scheduled (with week and previousWeek), or work_order.unscheduled for null. A clock that ran out before the change is recorded as breached first, so starting or completing late counts; a priority change that leaves a running clock past its due time records the breach at once.",
         "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
@@ -28028,7 +28029,7 @@
           "events": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 10,
+            "maxItems": 11,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -28040,6 +28041,7 @@
                 "work_order.created",
                 "work_order.assigned",
                 "work_order.completed",
+                "work_order.sla_breached",
                 "part.reorder_needed",
                 "purchase_order.received",
                 "work_request.created"
@@ -28078,7 +28080,7 @@
           "events": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 10,
+            "maxItems": 11,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -28090,6 +28092,7 @@
                 "work_order.created",
                 "work_order.assigned",
                 "work_order.completed",
+                "work_order.sla_breached",
                 "part.reorder_needed",
                 "purchase_order.received",
                 "work_request.created"
@@ -28181,6 +28184,7 @@
                 "work_order.created",
                 "work_order.assigned",
                 "work_order.completed",
+                "work_order.sla_breached",
                 "part.reorder_needed",
                 "purchase_order.received",
                 "work_request.created"

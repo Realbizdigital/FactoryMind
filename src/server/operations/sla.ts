@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
 import type { slaTargetPatchSchema } from '../contracts';
-import { audit } from '../audit';
+import { audit, withoutActor } from '../audit';
 import { transaction } from '../database';
 import { ApiError } from '../errors';
 
@@ -312,4 +312,102 @@ export function slaFromRow(
       now
     ),
   };
+}
+
+/** Breaches recorded per clock kind in one call, so a single request stays bounded. */
+export const SLA_BREACH_BATCH = 100;
+/**
+ * The clocks still running, as the partial indexes of migration 22 state them. A response
+ * clock runs until the order first goes in progress, so only while it is open.
+ */
+const RUNNING = {
+  response:
+    "w.status = 'open' AND w.sla_responded_at IS NULL AND w.sla_response_breached_at IS NULL AND w.sla_response_due_at IS NOT NULL",
+  resolution:
+    "w.status IN ('open','in_progress') AND w.sla_resolved_at IS NULL AND w.sla_resolution_breached_at IS NULL AND w.sla_resolution_due_at IS NOT NULL",
+} as const;
+const COLUMNS = {
+  response: {
+    due: 'sla_response_due_at',
+    breached: 'sla_response_breached_at',
+  },
+  resolution: {
+    due: 'sla_resolution_due_at',
+    breached: 'sla_resolution_breached_at',
+  },
+} as const;
+
+/**
+ * Record, inside the caller's transaction, each clock that passed its due time without
+ * stopping: for one order, one account or every account. The update only takes clocks with
+ * no breach yet, so each breach is recorded once however many readers and sweeps find it,
+ * and is announced as `work_order.sla_breached` with its target and due time. Recording
+ * does not change the order's version: the breach was already visible in its state.
+ */
+export function recordSlaBreaches(
+  db: DatabaseSync,
+  now: number,
+  scope: { userId?: string; orderId?: string } = {},
+  limit = SLA_BREACH_BATCH
+) {
+  const stamp = new Date(now).toISOString();
+  let recorded = 0;
+  for (const target of ['response', 'resolution'] as const) {
+    const { due, breached } = COLUMNS[target];
+    const where = [RUNNING[target], `w.${due} < ?`];
+    const args: string[] = [stamp];
+    if (scope.userId) {
+      where.push('w.user_id = ?');
+      args.push(scope.userId);
+    }
+    if (scope.orderId) {
+      where.push('w.id = ?');
+      args.push(scope.orderId);
+    }
+    const rows = db
+      .prepare(
+        `UPDATE work_orders SET ${breached} = ${due} WHERE id IN (SELECT w.id FROM work_orders w WHERE ${where.join(' AND ')} ORDER BY w.${due}, w.id LIMIT ?) RETURNING id, user_id, ${due} AS due_at`
+      )
+      .all(...args, limit)
+      .sort(
+        (a, b) =>
+          String(a.due_at).localeCompare(String(b.due_at)) ||
+          String(a.id).localeCompare(String(b.id))
+      );
+    // A breach is the clock's doing, not the act of whoever happened to read the order.
+    withoutActor(() => {
+      for (const row of rows)
+        audit(
+          db,
+          String(row.user_id),
+          'work_order.sla_breached',
+          String(row.id),
+          { target, dueAt: String(row.due_at) },
+          now
+        );
+    });
+    recorded += rows.length;
+  }
+  return recorded;
+}
+
+/**
+ * Record the account's overdue clocks before its work orders are read. Most reads find
+ * none and take no write lock.
+ */
+export function detectSlaBreaches(
+  db: DatabaseSync,
+  userId: string,
+  now: number
+) {
+  const stamp = new Date(now).toISOString();
+  const overdue = (target: keyof typeof RUNNING) =>
+    `EXISTS (SELECT 1 FROM work_orders w WHERE ${RUNNING[target]} AND w.${COLUMNS[target].due} < ? AND w.user_id = ?)`;
+  const found = db
+    .prepare(
+      `SELECT ${overdue('response')} OR ${overdue('resolution')} AS found`
+    )
+    .get(stamp, userId, stamp, userId)!.found;
+  if (!Number(found)) return 0;
+  return transaction(db, () => recordSlaBreaches(db, now, { userId }));
 }

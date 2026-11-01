@@ -17,6 +17,8 @@ export function workspaceSnapshot(
   actorId = userId
 ) {
   const page = { limit: 100 };
+  // Clocks that ran out are recorded before the lists that show them.
+  operations.detectSlaBreaches(db, userId, now);
   return {
     workspace: {
       ownerId: userId,

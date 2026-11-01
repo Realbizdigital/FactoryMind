@@ -21,6 +21,7 @@ import {
 } from './technicians';
 import {
   clocksAfterChange,
+  recordSlaBreaches,
   slaDueTimes,
   slaFromRow,
   storedClocks,
@@ -471,6 +472,9 @@ export function patchOrder(
         'This work order status transition is not allowed.'
       );
     const status = input.status ?? old.status;
+    // A clock that ran out before this change is recorded first, so starting or completing
+    // the work late still counts as a breach.
+    recordSlaBreaches(db, now, { userId, orderId: id });
     const stored = db
       .prepare(
         'SELECT craft_id, sla_response_due_at, sla_resolution_due_at, sla_responded_at, sla_resolved_at, sla_response_breached_at, sla_resolution_breached_at FROM work_orders WHERE id = ? AND user_id = ?'
@@ -579,6 +583,8 @@ export function patchOrder(
     auditScheduledWeek(db, userId, id, scheduledWeek, old.scheduledWeek, now);
     if (input.status === 'completed' && old.status !== 'completed')
       audit(db, userId, 'work_order.completed', id, {}, now);
+    // A higher priority or a reopened order can leave a clock already past its due time.
+    recordSlaBreaches(db, now, { userId, orderId: id });
     return getOrder(db, userId, id, now);
   });
 }

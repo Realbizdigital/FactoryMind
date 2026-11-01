@@ -243,16 +243,23 @@ export const operationRoutes: Route[] = [
     operations: {
       GET: {
         access: 'work-orders:read',
-        handle: (context) =>
-          json(
+        handle: (context) => {
+          const filters = search(context, contract.orderFiltersSchema);
+          operations.detectSlaBreaches(
+            context.db,
+            context.user.id,
+            context.now
+          );
+          return json(
             operations.listOrders(
               context.db,
               context.user.id,
-              search(context, contract.orderFiltersSchema),
+              filters,
               context.now
             ),
             context.requestId
-          ),
+          );
+        },
       },
       POST: {
         access: 'work-orders:write',
@@ -275,16 +282,11 @@ export const operationRoutes: Route[] = [
     operations: {
       GET: {
         access: 'work-orders:read',
-        handle: ({ db, user, params, now, requestId }) =>
-          json(
-            operations.getOrder(
-              db,
-              user.id,
-              contract.idSchema.parse(params.id),
-              now
-            ),
-            requestId
-          ),
+        handle: ({ db, user, params, now, requestId }) => {
+          const id = contract.idSchema.parse(params.id);
+          operations.detectSlaBreaches(db, user.id, now);
+          return json(operations.getOrder(db, user.id, id, now), requestId);
+        },
       },
       PATCH: {
         access: 'work-orders:write',

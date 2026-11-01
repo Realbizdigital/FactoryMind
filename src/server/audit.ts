@@ -18,12 +18,14 @@ export function withoutActor<T>(work: () => T) {
   return acting.exit(work);
 }
 
+type AuditMetadata = Record<string, string | number | boolean | null>;
 type AuditListener = (
   db: DatabaseSync,
   userId: string,
   event: string,
   resourceId: string | null,
-  now: number
+  now: number,
+  metadata: AuditMetadata
 ) => void;
 const listeners: AuditListener[] = [];
 
@@ -40,7 +42,7 @@ export function audit(
   userId: string,
   event: string,
   resourceId: string | null,
-  metadata: Record<string, string | number | boolean | null> = {},
+  metadata: AuditMetadata = {},
   now = Date.now()
 ) {
   const acting = currentActor();
@@ -73,7 +75,7 @@ export function audit(
     })
   );
   for (const listener of listeners)
-    listener(db, userId, event, resourceId, now);
+    listener(db, userId, event, resourceId, now, metadata);
 }
 
 /**
