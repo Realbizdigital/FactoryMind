@@ -1,8 +1,20 @@
 import { historyCsv } from '@/lib/analysis-history';
+import type { IntegrationScope } from '@/lib/integration-contracts';
 import * as contract from '../contracts';
+import { ApiError } from '../errors';
 import { json } from '../http';
+import { maintenanceScorecard } from '../operations/scorecard';
 import * as reports from '../reports';
 import { body, search, type Route } from '../routing';
+
+/**
+ * Beyond work orders, the scorecard reads the stock ledger and production runs, so a token
+ * needs those scopes too. Every workspace role holds all three.
+ */
+const SCORECARD_SCOPES: IntegrationScope[] = [
+  'inventory:read',
+  'production:read',
+];
 
 export const reportRoutes: Route[] = [
   {
@@ -45,6 +57,36 @@ export const reportRoutes: Route[] = [
                 'attachment; filename="factorymind-server-reports.csv"',
             },
           });
+        },
+      },
+    },
+  },
+  {
+    pattern: 'reports/scorecard',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) => {
+          const missing = SCORECARD_SCOPES.filter(
+            (scope) =>
+              context.access &&
+              !context.access.credential.scopes.includes(scope)
+          );
+          if (missing.length)
+            throw new ApiError(
+              403,
+              'INSUFFICIENT_SCOPE',
+              `The scorecard also needs the ${missing.join(' and ')} scope${missing.length > 1 ? 's' : ''}.`
+            );
+          return json(
+            maintenanceScorecard(
+              context.db,
+              context.user.id,
+              search(context, contract.scorecardFiltersSchema),
+              context.now
+            ),
+            context.requestId
+          );
         },
       },
     },

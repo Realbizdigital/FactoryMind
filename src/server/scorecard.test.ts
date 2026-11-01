@@ -678,3 +678,147 @@ describe('a period still running', () => {
     });
   });
 });
+
+describe('GET /reports/scorecard', () => {
+  const PASSWORD = 'Test-only-password-2026';
+  async function body<T = MaintenanceScorecard>(
+    response: Promise<Response>,
+    status = 200
+  ) {
+    const value = await response;
+    expect(value.status, await value.clone().text()).toBe(status);
+    return (await value.json()) as {
+      data: T;
+      error: { code: string; message: string };
+    };
+  }
+  async function token(scopes: string[]) {
+    const minted = await fixture.request('/auth/tokens', {
+      method: 'POST',
+      body: { name: 'Scorecard', password: PASSWORD, scopes, expiresInDays: 1 },
+    });
+    return ((await minted.json()) as { data: { secret: string } }).data.secret;
+  }
+  const withToken = (secret: string, query = '') =>
+    fixture.request('/reports/scorecard' + query, {
+      cookie: '',
+      origin: '',
+      headers: { Authorization: 'Bearer ' + secret },
+    });
+
+  it('reports the running month for the workspace and nobody else', async () => {
+    labor(
+      order({ type: 'preventive', createdAt: t('10-01T00:00') }),
+      t('10-02T00:00'),
+      3
+    );
+    const own = await body(fixture.request('/reports/scorecard'));
+    expect(own.data.current).toMatchObject({
+      label: 'October 2026',
+      until: '2026-10-28T00:00:00.000Z',
+      partial: true,
+    });
+    expect(own.data.previous).toMatchObject({
+      label: 'September 2026',
+      until: '2026-09-28T00:00:00.000Z',
+    });
+    expect(metric(own.data, 'plannedWork').value).toBe(100);
+    const other = await body(
+      fixture.request('/reports/scorecard', { cookie: fixture.bob.cookie })
+    );
+    expect(metric(other.data, 'plannedWork').value).toBeNull();
+    expect(other.data.summary.noData).toBe(14);
+  });
+
+  it('reports a chosen quarter', async () => {
+    const quarter = await body(
+      fixture.request(
+        '/reports/scorecard?period=quarter&at=2026-08-15T10:00:00%2B02:00'
+      )
+    );
+    expect(quarter.data).toMatchObject({
+      period: 'quarter',
+      current: { label: 'Q3 2026', partial: false },
+      previous: { label: 'Q2 2026' },
+    });
+  });
+
+  it('validates the period and the date', async () => {
+    for (const query of [
+      '?period=year',
+      '?at=yesterday',
+      '?at=2026-10-01',
+      '?assetId=00000000-0000-4000-8000-000000000000',
+    ])
+      expect(
+        (await body(fixture.request('/reports/scorecard' + query), 400)).error
+          .code,
+        query
+      ).toBe('VALIDATION_ERROR');
+    expect(
+      (
+        await body(
+          fixture.request('/reports/scorecard?at=2026-11-01T00:00:00Z'),
+          400
+        )
+      ).error.code
+    ).toBe('INVALID_PERIOD');
+  });
+
+  it('needs the inventory and production read scopes on a token', async () => {
+    const narrow = await token(['work-orders:read']);
+    const refused = await body(withToken(narrow), 403);
+    expect(refused.error).toEqual({
+      code: 'INSUFFICIENT_SCOPE',
+      message:
+        'The scorecard also needs the inventory:read and production:read scopes.',
+    });
+    const partial = await token(['work-orders:read', 'inventory:read']);
+    expect((await body(withToken(partial), 403)).error.message).toBe(
+      'The scorecard also needs the production:read scope.'
+    );
+    const response = await withToken(await token(['inventory:read']));
+    expect(response.status).toBe(403);
+    expect(response.headers.get('WWW-Authenticate')).toContain(
+      'insufficient_scope'
+    );
+    const full = await token([
+      'work-orders:read',
+      'inventory:read',
+      'production:read',
+    ]);
+    expect((await body(withToken(full, '?period=quarter'))).data.period).toBe(
+      'quarter'
+    );
+  });
+
+  it('is open to every workspace role, viewers included', async () => {
+    labor(order({ createdAt: t('10-01T00:00') }), t('10-01T02:00'), 2);
+    const invite = await body<{ code: string }>(
+      fixture.request('/account/team/invitations', {
+        method: 'POST',
+        body: { role: 'viewer', expiresInDays: 3 },
+      }),
+      201
+    );
+    await body(
+      fixture.request('/account/memberships/accept', {
+        method: 'POST',
+        cookie: fixture.bob.cookie,
+        body: { code: invite.data.code },
+      }),
+      201
+    );
+    await body(
+      fixture.request('/account/memberships/active', {
+        method: 'POST',
+        cookie: fixture.bob.cookie,
+        body: { workspaceId: fixture.alice.id },
+      })
+    );
+    const shared = await body(
+      fixture.request('/reports/scorecard', { cookie: fixture.bob.cookie })
+    );
+    expect(metric(shared.data, 'reactiveWork').value).toBe(100);
+  });
+});
