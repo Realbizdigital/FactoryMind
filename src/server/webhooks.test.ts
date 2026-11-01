@@ -545,6 +545,130 @@ describe('webhook delivery', () => {
     );
   });
 
+  it('gives every webhook a turn in each batch', async () => {
+    const { webhook: busy } = await create();
+    const other = await data(
+      fixture.request('/account/webhooks', {
+        method: 'POST',
+        cookie: fixture.bob.cookie,
+        body: {
+          name: 'Bob',
+          url: 'https://bob.example.com/hook',
+          events: ['alert.opened'],
+          password: PASSWORD,
+        },
+      })
+    );
+    const insert = fixture.db.prepare(
+      "INSERT INTO webhook_deliveries (id, user_id, webhook_id, event, payload_json, status, attempts, next_attempt_ms, created_at) VALUES (?, ?, ?, 'alert.opened', '{}', 'pending', 0, ?, ?)"
+    );
+    for (let index = 0; index < 30; index += 1)
+      insert.run(
+        crypto.randomUUID(),
+        fixture.alice.id,
+        busy.id,
+        fixture.now() - 1000 - index,
+        new Date(fixture.now() - 1000).toISOString()
+      );
+    insert.run(
+      crypto.randomUUID(),
+      fixture.bob.id,
+      other.webhook.id,
+      fixture.now(),
+      new Date(fixture.now()).toISOString()
+    );
+    expect(await dispatchWebhooks(fixture.db, fixture.now())).toBe(3);
+    expect(sent.map((request) => new URL(request.url).hostname).sort()).toEqual(
+      ['bob.example.com', 'hooks.example.com', 'hooks.example.com']
+    );
+  });
+
+  it('counts each exhausted delivery once and never re-disables a webhook', async () => {
+    const { webhook } = await create();
+    reply = async () => ({ status: 503 });
+    fixture.db
+      .prepare('UPDATE webhooks SET failure_streak = ? WHERE id = ?')
+      .run(WEBHOOK_DISABLE_AFTER - 1, webhook.id);
+    const insert = fixture.db.prepare(
+      "INSERT INTO webhook_deliveries (id, user_id, webhook_id, event, payload_json, status, attempts, next_attempt_ms, created_at) VALUES (?, ?, ?, 'alert.opened', '{}', 'pending', ?, ?, ?)"
+    );
+    for (let index = 0; index < 2; index += 1)
+      insert.run(
+        crypto.randomUUID(),
+        fixture.alice.id,
+        webhook.id,
+        WEBHOOK_MAX_ATTEMPTS - 1,
+        fixture.now(),
+        new Date(fixture.now()).toISOString()
+      );
+    // Both final attempts fail in one batch; only one disables the webhook.
+    await dispatchWebhooks(fixture.db, fixture.now());
+    const hook = await data(fixture.request('/account/webhooks/' + webhook.id));
+    expect(hook).toMatchObject({ enabled: false, version: 2 });
+    const disabled = (
+      await data(fixture.request('/audit?limit=20'))
+    ).items.filter(
+      (item: { event: string }) => item.event === 'webhook.disabled'
+    );
+    expect(disabled).toHaveLength(1);
+    // The owner disables the webhook while a final attempt is in flight.
+    await data(
+      send(
+        '/account/webhooks/' + webhook.id,
+        { enabled: true, version: 2 },
+        'PATCH'
+      )
+    );
+    insert.run(
+      crypto.randomUUID(),
+      fixture.alice.id,
+      webhook.id,
+      WEBHOOK_MAX_ATTEMPTS - 1,
+      fixture.now(),
+      new Date(fixture.now()).toISOString()
+    );
+    let release: (value: { status: number }) => void = () => {};
+    reply = () => new Promise((resolve) => (release = resolve));
+    const inFlight = dispatchWebhooks(fixture.db, fixture.now());
+    await vi.waitFor(() => expect(sent.length).toBe(3));
+    const owner = await data(
+      send(
+        '/account/webhooks/' + webhook.id,
+        { enabled: false, version: 3 },
+        'PATCH'
+      )
+    );
+    release({ status: 500 });
+    await inFlight;
+    expect(
+      await data(fixture.request('/account/webhooks/' + webhook.id))
+    ).toMatchObject({ version: owner.version, failureStreak: 0 });
+    // The owner's next edit still uses the version they saw.
+    expect(
+      (
+        await send(
+          '/account/webhooks/' + webhook.id,
+          { name: 'Still mine', version: owner.version },
+          'PATCH'
+        )
+      ).status
+    ).toBe(200);
+  });
+
+  it('limits redeliveries separately from test sends', async () => {
+    const { webhook } = await create();
+    const path = '/account/webhooks/' + webhook.id;
+    const tested = await data(send(path + '/test'));
+    let last = 0;
+    for (let index = 0; index < 31; index += 1) {
+      const response = await send(`${path}/deliveries/${tested.id}/redeliver`);
+      last = response.status;
+      if (response.status === 201)
+        await dispatchWebhooks(fixture.db, fixture.now());
+    }
+    expect(last).toBe(429);
+  });
+
   it('caps the pending queue and prunes finished deliveries', async () => {
     const { webhook } = await create();
     const insert = fixture.db.prepare(
