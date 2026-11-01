@@ -3512,6 +3512,15 @@
             },
             "required": false,
             "description": "Orders needing this craft, by name."
+          },
+          {
+            "in": "query",
+            "name": "scheduledWeek",
+            "schema": {
+              "$ref": "#/components/schemas/IsoWeek"
+            },
+            "required": false,
+            "description": "Orders planned for this week."
           }
         ],
         "responses": {
@@ -4165,7 +4174,7 @@
           }
         ],
         "x-required-scope": "work-orders:write",
-        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH).",
+        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH). Changing scheduledWeek is audited as work_order.scheduled (with week and previousWeek), or work_order.unscheduled for null.",
         "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
@@ -23499,6 +23508,17 @@
             "exclusiveMinimum": 0,
             "maximum": 10000,
             "description": "Planned labour in hours."
+          },
+          "scheduledWeek": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoWeek"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The week the work is planned for; null clears it. Weeks that do not exist, such as 2025-W53, are rejected."
           }
         },
         "required": ["title"],
@@ -23593,6 +23613,17 @@
             "exclusiveMinimum": 0,
             "maximum": 10000,
             "description": "Planned labour in hours."
+          },
+          "scheduledWeek": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoWeek"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The week the work is planned for; null clears it. Weeks that do not exist, such as 2025-W53, are rejected."
           }
         },
         "required": ["version"],
@@ -23737,6 +23768,17 @@
             "type": ["number", "null"],
             "exclusiveMinimum": 0,
             "maximum": 10000
+          },
+          "scheduledWeek": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoWeek"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The week the work is planned for, or null when it is in the unscheduled backlog."
           }
         },
         "required": [
@@ -23762,7 +23804,8 @@
           "assigneeId",
           "assigneeName",
           "craft",
-          "estimatedHours"
+          "estimatedHours",
+          "scheduledWeek"
         ],
         "additionalProperties": false
       },
@@ -30111,6 +30154,11 @@
         },
         "required": ["technician", "items", "total", "limit", "offset"],
         "additionalProperties": false
+      },
+      "IsoWeek": {
+        "type": "string",
+        "pattern": "^\\d{4}-W\\d{2}$",
+        "description": "An ISO 8601 week such as 2026-W46 (Monday to Sunday, UTC)."
       }
     }
   }

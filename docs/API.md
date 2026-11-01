@@ -59,7 +59,7 @@ All paths below have the `/api/v1` prefix.
 | GET/POST         | /assets/{id}/telemetry                                   | Owner                   | Pagination/date-time filters / samples batch                |
 | GET              | /assets/{id}/telemetry/summary                           | Owner                   | metric, bucket, since, until                                |
 | GET              | /assets/{id}/telemetry/anomalies                         | Owner                   | metric, since, until, cutoff, projectTo                     |
-| GET/POST         | /work-orders                                             | Session                 | Pagination, status, assigneeId, craft / work-order fields   |
+| GET/POST         | /work-orders                                             | Session                 | Pagination, status, assigneeId, craft, week / order fields  |
 | GET/PATCH        | /work-orders/{id}                                        | Owner                   | UUID / version and changed fields/status                    |
 | GET/POST         | /work-requests                                           | Session                 | status, assetId, urgency, sort / asset, title, urgency      |
 | GET              | /work-requests/{id}                                      | Owner                   | UUID                                                        |
@@ -277,6 +277,10 @@ Work orders carry `assigneeId` (a technician), `craft` (the craft the work needs
 Assigning is audited as `work_order.assigned` (with `assigneeId` and `previousAssigneeId`) and announced to `work_order.assigned` webhooks with the order; clearing the assignee is audited as `work_order.unassigned`. An order created with an assignee records `work_order.created` and then `work_order.assigned`. GET `/work-orders` filters by `assigneeId` and by `craft` name.
 
 GET `/my-work` (work-orders:read) is the caller's own queue: the open and in-progress orders assigned to the technician record linked to the signed-in member in the active workspace, most urgent first by priority (critical first), then due date with undated orders last, then age, paginated with `limit` and `offset`. The response is a page of work orders plus `technician`, the caller's record, or null with no items when they have none. Every role may read it, viewers included. An API token acts as its owner, so it returns the owner's own work. Orders stay listed while the record is inactive, since nobody has taken the work over yet. Each technician reports `openOrders`, the open and in-progress orders assigned to them, and `openEstimatedHours`, the hours estimated for those orders.
+
+## Weekly maintenance schedule
+
+Work orders carry `scheduledWeek`, the ISO 8601 week the work is planned for, such as `2026-W46` (Monday to Sunday, counted in UTC like every server time), or null while the order waits in the backlog. POST `/work-orders` and PATCH `/work-orders/{id}` (work-orders:write) set it; on PATCH, omitting it keeps the week and `null` clears it. Weeks that do not exist, such as `2025-W53`, return 400. The week stays on completed and cancelled orders as a record of when the work was planned, and can still be corrected. Changes are audited as `work_order.scheduled` (with `week` and `previousWeek`) or `work_order.unscheduled` (with `previousWeek`). GET `/work-orders?scheduledWeek=2026-W46` lists one week's orders.
 
 ## Capacity planning
 

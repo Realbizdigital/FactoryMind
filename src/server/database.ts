@@ -219,6 +219,13 @@ ALTER TABLE meter_plans ADD COLUMN craft_id TEXT REFERENCES crafts(id);
 ALTER TABLE meter_plans ADD COLUMN estimated_hours REAL CHECK(estimated_hours IS NULL OR (estimated_hours > 0 AND estimated_hours <= 10000));
 `,
   },
+  {
+    version: 21,
+    sql: `
+ALTER TABLE work_orders ADD COLUMN scheduled_week TEXT CHECK(scheduled_week IS NULL OR scheduled_week GLOB '[1-9][0-9][0-9][0-9]-W[0-5][0-9]');
+CREATE INDEX work_orders_week ON work_orders(user_id, scheduled_week) WHERE scheduled_week IS NOT NULL;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

@@ -43,6 +43,8 @@ export type WorkOrder = {
   craft: string | null;
   /** Planned labour, in hours. */
   estimatedHours: number | null;
+  /** The ISO week the work is planned for, such as 2026-W46. */
+  scheduledWeek: string | null;
   checklist: { total: number; done: number; requiredOpen: number };
   /** Failure report for corrective work: catalogue codes and production time lost. */
   failure: {
@@ -83,6 +85,8 @@ function order(row: Record<string, unknown>): WorkOrder {
     craft: row.craft_name == null ? null : String(row.craft_name),
     estimatedHours:
       row.estimated_hours == null ? null : Number(row.estimated_hours),
+    scheduledWeek:
+      row.scheduled_week == null ? null : String(row.scheduled_week),
     checklist: {
       total: Number(row.checklist_total ?? 0),
       done: Number(row.checklist_done ?? 0),
@@ -129,6 +133,7 @@ export function listOrders(
     ['asset_id', subtree ? undefined : filters.assetId],
     ['maintenance_type', filters.maintenanceType],
     ['assignee_id', filters.assigneeId],
+    ['scheduled_week', filters.scheduledWeek],
   ] as const) {
     if (value) {
       where.push(column + ' = ?');
@@ -232,13 +237,14 @@ export function insertOrder(
     assigneeId?: string | null;
     craftId?: string | null;
     estimatedHours?: number | null;
+    scheduledWeek?: string | null;
   },
   now: number
 ) {
   const id = randomUUID();
   const stamp = new Date(now).toISOString();
   db.prepare(
-    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, work_request_id, assignee_id, craft_id, estimated_hours, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
+    "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, schedule_id, problem_code, cause_code, remedy_code, downtime_minutes, work_request_id, assignee_id, craft_id, estimated_hours, scheduled_week, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
   ).run(
     id,
     userId,
@@ -257,6 +263,7 @@ export function insertOrder(
     input.assigneeId ?? null,
     input.craftId ?? null,
     input.estimatedHours ?? null,
+    input.scheduledWeek ?? null,
     stamp,
     stamp
   );
@@ -316,6 +323,40 @@ function auditAssignment(
     );
 }
 
+/**
+ * Record the week the work moved to, after the change it belongs to. `metadata` says what
+ * moved it when that was not a direct edit.
+ */
+export function auditScheduledWeek(
+  db: DatabaseSync,
+  userId: string,
+  id: string,
+  week: string | null,
+  previousWeek: string | null,
+  now: number,
+  metadata: Record<string, boolean> = {}
+) {
+  if (week === previousWeek) return;
+  if (week === null)
+    audit(
+      db,
+      userId,
+      'work_order.unscheduled',
+      id,
+      { previousWeek, ...metadata },
+      now
+    );
+  else
+    audit(
+      db,
+      userId,
+      'work_order.scheduled',
+      id,
+      { week, previousWeek, ...metadata },
+      now
+    );
+}
+
 /** Validate, insert and audit a new work order inside the caller's transaction. */
 export function openOrder(
   db: DatabaseSync,
@@ -348,6 +389,7 @@ export function openOrder(
   const id = insertOrder(db, userId, { ...input, ...assignment }, now);
   audit(db, userId, 'work_order.created', id, {}, now);
   auditAssignment(db, userId, id, assignment.assigneeId, null, now);
+  auditScheduledWeek(db, userId, id, input.scheduledWeek ?? null, null, now);
   return id;
 }
 export function createOrder(
@@ -434,6 +476,7 @@ export function patchOrder(
         : input.dueAt
           ? new Date(input.dueAt).toISOString()
           : null;
+    const scheduledWeek = keep(input.scheduledWeek, old.scheduledWeek);
     const stamp = new Date(now).toISOString();
     // Lifecycle times: starting records startedAt, completing records completedAt,
     // reopening clears both so repair-time metrics only count finished work.
@@ -451,7 +494,7 @@ export function patchOrder(
           ? null
           : old.completedAt;
     db.prepare(
-      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, assignee_id = ?, craft_id = ?, estimated_hours = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, assignee_id = ?, craft_id = ?, estimated_hours = ?, scheduled_week = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.assetId === undefined ? old.assetId : input.assetId,
       input.title ?? old.title,
@@ -471,6 +514,7 @@ export function patchOrder(
       assigneeId,
       craft,
       keep(input.estimatedHours, old.estimatedHours),
+      scheduledWeek,
       stamp,
       id,
       userId
@@ -484,6 +528,7 @@ export function patchOrder(
       now
     );
     auditAssignment(db, userId, id, assigneeId, old.assigneeId, now);
+    auditScheduledWeek(db, userId, id, scheduledWeek, old.scheduledWeek, now);
     if (input.status === 'completed' && old.status !== 'completed')
       audit(db, userId, 'work_order.completed', id, {}, now);
     return getOrder(db, userId, id);

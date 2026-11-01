@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { analysisDraftSchema, recordSchema } from '@/lib/analysis-history';
+import { isIsoWeek } from '@/lib/iso-week';
 export const idSchema = z.string().uuid();
 const distinct = <T>(values: T[]) => new Set(values).size === values.length;
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
@@ -244,6 +245,11 @@ export const weibullFiltersSchema = z
 export const craftNameSchema = z.string().trim().min(1).max(60);
 /** Planned labour for one work order, in hours. */
 export const estimatedHoursSchema = z.number().finite().positive().max(10000);
+/** An ISO 8601 week such as 2026-W46, counted in UTC. */
+export const isoWeekSchema = z
+  .string()
+  .regex(/^\d{4}-W\d{2}$/, 'Use an ISO week such as 2026-W46.')
+  .refine(isIsoWeek, 'That year has no such week.');
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -270,6 +276,8 @@ export const orderSchema = z
     craft: craftNameSchema.nullable().optional(),
     /** Planned labour, in hours. */
     estimatedHours: estimatedHoursSchema.nullable().optional(),
+    /** The week the work is planned for. */
+    scheduledWeek: isoWeekSchema.nullable().optional(),
   })
   .strict();
 export const orderPatchSchema = orderSchema
@@ -304,6 +312,7 @@ export const orderFiltersSchema = paginationSchema
     includeDescendants: z.enum(['true', 'false']).optional(),
     assigneeId: idSchema.optional(),
     craft: craftNameSchema.optional(),
+    scheduledWeek: isoWeekSchema.optional(),
   })
   .strict()
   .refine((data) => !data.includeDescendants || data.assetId, {
