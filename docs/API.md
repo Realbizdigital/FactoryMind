@@ -79,6 +79,10 @@ All paths below have the `/api/v1` prefix.
 | GET/PATCH        | /meter-plans/{id}                                        | Owner                   | UUID / version and changed fields                           |
 | GET/POST         | /failure-codes                                           | Owner                   | — / kind, code, label                                       |
 | PATCH            | /failure-codes/{id}                                      | Owner                   | label, active                                               |
+| GET/POST         | /crafts                                                  | Owner                   | — / name                                                    |
+| PATCH            | /crafts/{id}                                             | Owner                   | version, name, active                                       |
+| GET/POST         | /technicians                                             | Owner                   | Pagination, active, craft / memberId or name, crafts, hours |
+| GET/PATCH        | /technicians/{id}                                        | Owner                   | UUID / version, name, crafts, weeklyHours, active           |
 | GET/POST         | /maintenance-schedules                                   | Session                 | limit, offset, assetId, active / schedule fields            |
 | POST             | /maintenance-schedules/run                               | Session                 | No body; opens due work orders                              |
 | GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner                   | UUID / version and changed fields / version                 |
@@ -240,6 +244,26 @@ POST `/work-requests/{id}/accept` (work-orders:write) requires `version` and ope
 
 Changes are audited as `work_request.created` (with `number`, `urgency` and `via`), `work_request.accepted` (with the `workOrderId` and `priority`) and `work_request.declined` (without the reason).
 
+## Crafts and technicians
+
+Crafts are the trades a workspace plans maintenance by, such as Mechanical, Electrical or Instrumentation. POST `/crafts` takes a `name` (1-60), unique in the workspace ignoring case (409 CRAFT_EXISTS); a workspace has at most 50 (409 STORAGE_LIMIT). GET `/crafts` lists every craft by name with `technicians`, the number of active technicians who hold it. PATCH `/crafts/{id}` renames or retires a craft with `version` (409 VERSION_CONFLICT). Crafts are never deleted and are referred to by name everywhere else in the API; a rename follows every technician and work order that holds the craft, and a retired craft stays where it was already used but cannot be given to anyone new (400 UNKNOWN_CRAFT, as for a name that does not exist).
+
+A technician is someone who does the work: a member of the workspace, the owner included, or a contractor. POST `/technicians` takes either `memberId` (the member's user ID, as listed by GET `/account/team`) or `name` (1-80, for a contractor), plus `crafts` (up to 20 active craft names, each once) and `weeklyHours` (hours available for maintenance in a normal week, 0-168, default 40):
+
+```json
+{
+  "memberId": "0b6c8f5e-2d3a-4f1b-9c7e-5a4d3b2c1e0f",
+  "crafts": ["Mechanical", "Hydraulics"],
+  "weeklyHours": 32
+}
+```
+
+A `memberId` that is not the owner or a current member returns 404, like any record outside the workspace. Each member is a technician at most once, and contractor names are unique among the workspace's contractors ignoring case (409 TECHNICIAN_EXISTS). A workspace has at most 100 technicians (409 STORAGE_LIMIT), so one page lists them all. A technician reports its `kind` (`member` or `contractor`), `memberId` and `name`: a member is shown under their account name, which follows renames, and never by email address.
+
+GET `/technicians` and GET `/technicians/{id}` (work-orders:read) list and read technicians by name; filter by `active` and by `craft` name. PATCH `/technicians/{id}` changes `crafts` (replacing the set; retired crafts already held may stay), `weeklyHours`, `active` and, for contractors only, `name` (400 MEMBER_NAME for a member), with `version`. Technicians are never deleted. When a member leaves the workspace or is removed, their technician record is made inactive in the same transaction (audited as `technician.updated` with `memberLeft: true`), and reactivating it before they rejoin returns 409 NOT_A_MEMBER.
+
+Creating and changing crafts and technicians needs `assets:write`, held by planners, admins and the owner, since they are workspace configuration like the failure-code catalogue. Changes are audited as `craft.created`, `craft.updated`, `technician.created` (with `kind` and `memberId`; a contractor's name is not logged) and `technician.updated`.
+
 ## Capacity planning
 
 POST /planning/calculate requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff. Ranges and formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner uses the same pure calculation locally without authentication.
@@ -265,7 +289,7 @@ POST /planning/calculate requires hours, machines, cycleSeconds, availability, p
 | 500    | INTERNAL_ERROR                                                                           | Retain requestId for operator diagnostics                            |
 | 503    | BACKEND_UNAVAILABLE                                                                      | Operator must fix configuration or storage                           |
 
-Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
+Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), crafts 2000, technicians 4000, telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
 
 Private API traffic also uses a 120/minute account cap. Login, registration and password changes have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
 
@@ -289,12 +313,12 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | Scope              | Operations                                                               |
 | ------------------ | ------------------------------------------------------------------------ |
 | assets:read        | List/get owned assets                                                    |
-| assets:write       | Create/edit owned assets                                                 |
+| assets:write       | Create/edit owned assets; failure codes, crafts and technicians          |
 | telemetry:read     | List telemetry, summaries and anomaly scans                              |
 | telemetry:write    | Ingest telemetry                                                         |
 | reports:read       | List/get/export reports                                                  |
 | reports:write      | Create/import/edit/delete reports                                        |
-| work-orders:read   | Work orders, work requests, schedules, reliability, costs                |
+| work-orders:read   | Work orders, work requests, schedules, reliability, costs, technicians   |
 | work-orders:write  | Work orders, schedules, run; labor entries; accept/decline work requests |
 | planning:calculate | POST /planning/calculate and /planning/line                              |
 | summary:read       | GET /summary                                                             |
@@ -524,7 +548,7 @@ Every account owns a workspace: the assets, work orders, telemetry, reports and 
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | viewer     | Read assets, telemetry, reports, work orders, alerts, production, inventory and totals; calculate plans; report problems as work requests  |
 | technician | Viewer, plus record telemetry, update work orders and checklists, accept or decline work requests, book parts and labor, record production |
-| planner    | Technician, plus manage assets, alert rules and reports, and read the audit log                                                            |
+| planner    | Technician, plus manage assets, crafts, technicians, alert rules and reports, and read the audit log                                       |
 | admin      | Everything a token scope allows, plus invite and manage planners, technicians and viewers                                                  |
 | owner      | Everything, including admins, team settings, account export, webhooks and two-factor requirements                                          |
 
