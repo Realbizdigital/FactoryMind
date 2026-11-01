@@ -11,6 +11,7 @@ import { ReliabilitySection } from './workspace/reliability';
 import { SchedulesSection } from './workspace/schedules';
 import { ProductionSection } from './workspace/production';
 import { OeeReportSection } from './workspace/oee-report';
+import { EnergyPerformanceSection } from './workspace/energy-performance';
 import { InventorySection } from './workspace/inventory';
 import { PurchaseOrdersSection } from './workspace/purchase-orders';
 import { StockOptimisationSection } from './workspace/stock-optimisation';
@@ -332,6 +333,7 @@ export function ServerWorkspace() {
           />
           <ProductionSection assets={assets} busy={busy} perform={perform} />
           <OeeReportSection assets={assets} />
+          <EnergyPerformanceSection assets={assets} />
           <AlertsSection
             assets={assets}
             rules={rules}
