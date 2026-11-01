@@ -128,7 +128,7 @@ export function fleetTimeline(intervals: UptimeInterval[]): FleetTimeline {
 }
 
 /** Regularized lower incomplete gamma P(a, x): series below a + 1, continued fraction above. */
-function regularizedGamma(a: number, x: number) {
+export function regularizedGamma(a: number, x: number) {
   if (!(x > 0)) return 0;
   const logPrefix = a * Math.log(x) - x - logGamma(a);
   if (x < a + 1) {
