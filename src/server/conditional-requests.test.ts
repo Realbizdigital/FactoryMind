@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFixture, reportDraft } from '@/test/backend-fixtures';
 import { alertHelpers } from '@/test/alert-helpers';
+import { base32Decode, currentStep, totpCode } from './mfa';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
 beforeEach(async () => {
@@ -140,5 +141,71 @@ describe('conditional reads', () => {
     expect((await conditionalWrite.json()).error.code).toBe(
       'INVALID_PRECONDITION'
     );
+  });
+});
+
+describe('responses that show a secret once', () => {
+  const password = 'Test-only-password-2026';
+  const post = async (path: string, body: unknown) => {
+    const response = await fixture.request(path, { method: 'POST', body });
+    expect(response.status, await response.clone().text()).toBeLessThan(300);
+    return response;
+  };
+  const uncached = (response: Response, name: string) => {
+    expect(response.headers.get('ETag'), name).toBeNull();
+    expect(response.headers.get('Last-Modified'), name).toBeNull();
+    expect(response.headers.get('Cache-Control'), name).toBe('no-store');
+  };
+
+  it('carries no validators and stays no-store', async () => {
+    const token = await post('/auth/tokens', {
+      name: 'Collector',
+      password,
+      scopes: ['telemetry:write'],
+      expiresInDays: 1,
+    });
+    expect((await token.clone().json()).data.secret).toBeTruthy();
+    uncached(token, 'API token');
+
+    const hook = await post('/account/webhooks', {
+      name: 'Pager',
+      url: 'https://hooks.example.com/pager',
+      events: ['alert.opened'],
+      password,
+    });
+    const { webhook, secret } = (await hook.clone().json()).data;
+    expect(secret).toBeTruthy();
+    uncached(hook, 'webhook secret');
+    const rotated = await post(
+      `/account/webhooks/${webhook.id}/rotate-secret`,
+      {
+        password,
+        version: webhook.version,
+      }
+    );
+    expect((await rotated.clone().json()).data.secret).not.toBe(secret);
+    uncached(rotated, 'rotated webhook secret');
+
+    const invitation = await post('/account/team/invitations', {
+      role: 'technician',
+    });
+    expect((await invitation.clone().json()).data.code).toMatch(/^fmi_/);
+    uncached(invitation, 'invitation code');
+
+    const setup = await post('/auth/mfa/setup', { password });
+    const seed = (await setup.clone().json()).data.secret;
+    expect(seed).toBeTruthy();
+    uncached(setup, 'two-factor setup');
+    const enabled = await post('/auth/mfa/enable', {
+      code: totpCode(base32Decode(seed), currentStep(fixture.now())),
+    });
+    expect((await enabled.clone().json()).data.recoveryCodes).toHaveLength(10);
+    uncached(enabled, 'recovery codes');
+  });
+
+  it('clears the browser cache at sign-out', async () => {
+    const response = await fixture.request('/auth/logout', { method: 'POST' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Clear-Site-Data')).toBe('"cache"');
   });
 });
