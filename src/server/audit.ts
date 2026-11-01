@@ -13,6 +13,10 @@ export function runAsActor<T>(actorId: string, work: () => T) {
 export function currentActor() {
   return acting.getStore()?.actorId ?? null;
 }
+/** Start work that outlives the request (timers, background loops) with no actor. */
+export function withoutActor<T>(work: () => T) {
+  return acting.exit(work);
+}
 
 type AuditListener = (
   db: DatabaseSync,

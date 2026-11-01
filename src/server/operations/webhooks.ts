@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { webhookEvents, type WebhookEvent } from '@/lib/webhook-events';
-import { audit, onAudit } from '../audit';
+import { audit, onAudit, withoutActor } from '../audit';
 import { transaction } from '../database';
 import { ApiError, notFound } from '../errors';
 import { logger, type ServiceLog } from '../logger';
@@ -798,35 +798,39 @@ export function scheduleWebhookDispatch(db: DatabaseSync) {
   }
   const active = state;
   active.running = true;
-  setImmediate(async () => {
-    try {
-      do {
-        active.again = false;
-        // Each attempted delivery finishes or moves at least a lease into the future.
-        while ((await dispatchWebhooks(db)) > 0);
-      } while (active.again);
-      const due = nextDue(db);
-      if (active.timer) clearTimeout(active.timer);
-      active.timer = undefined;
-      if (due !== null) {
-        active.timer = setTimeout(
-          () => {
-            active.timer = undefined;
-            scheduleWebhookDispatch(db);
-          },
-          Math.min(Math.max(due - Date.now(), 0) + 50, 2147483647)
-        );
-        active.timer.unref?.();
+  // The loop serves every account; it must not attribute its audit entries to whichever
+  // request happened to start it.
+  withoutActor(() =>
+    setImmediate(async () => {
+      try {
+        do {
+          active.again = false;
+          // Each attempted delivery finishes or moves at least a lease into the future.
+          while ((await dispatchWebhooks(db)) > 0);
+        } while (active.again);
+        const due = nextDue(db);
+        if (active.timer) clearTimeout(active.timer);
+        active.timer = undefined;
+        if (due !== null) {
+          active.timer = setTimeout(
+            () => {
+              active.timer = undefined;
+              scheduleWebhookDispatch(db);
+            },
+            Math.min(Math.max(due - Date.now(), 0) + 50, 2147483647)
+          );
+          active.timer.unref?.();
+        }
+      } catch (cause) {
+        // A closed database (shutdown, tests) ends the loop quietly.
+        if (db.isOpen)
+          (runtime.config.log ?? logger).error({
+            event: 'webhook.dispatch_failed',
+            error: errorMessage(cause),
+          });
+      } finally {
+        active.running = false;
       }
-    } catch (cause) {
-      // A closed database (shutdown, tests) ends the loop quietly.
-      if (db.isOpen)
-        (runtime.config.log ?? logger).error({
-          event: 'webhook.dispatch_failed',
-          error: errorMessage(cause),
-        });
-    } finally {
-      active.running = false;
-    }
-  });
+    })
+  );
 }
