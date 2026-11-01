@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add usage-based maintenance: plans open a work order when a telemetry counter such as run hours or cycles reaches the next service point (less a lead), evaluated during ingestion. Late readings never move a counter back, a reset counter keeps the remaining distance, and missed service points are skipped and audited instead of flooding the backlog. Migration 15 adds meter_plans and links generated work orders.
 - Add failure reporting and Pareto analysis: work orders record problem, cause and remedy codes from a catalogue of standard ISO 14224-style codes plus the workspace's own, and the production downtime lost. GET /reliability/pareto ranks failure modes, causes, remedies or bad-actor assets with downtime, cost, cumulative share, the vital few that cause 80% of failures, and how much of the data is coded. Migration 14 adds failure_codes and the work-order failure columns.
 
 ## 0.6.0 - 2026-11-01

@@ -7,6 +7,7 @@ import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset } from './assets';
 import { evaluateAlertRules } from './alert-evaluation';
+import { evaluateMeterPlans } from './meter-plans';
 export function ingestTelemetry(
   db: DatabaseSync,
   userId: string,
@@ -95,6 +96,7 @@ export function ingestTelemetry(
       );
     }
     evaluateAlertRules(db, userId, assetId, canonical, now);
+    evaluateMeterPlans(db, userId, assetId, canonical, now);
     audit(
       db,
       userId,

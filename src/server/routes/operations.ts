@@ -301,6 +301,68 @@ export const operationRoutes: Route[] = [
     },
   },
   {
+    pattern: 'meter-plans',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.listMeterPlans(
+              context.db,
+              context.user.id,
+              search(context, contract.meterPlanFiltersSchema)
+            ),
+            context.requestId
+          ),
+      },
+      POST: {
+        access: 'work-orders:write',
+        handle: async (context) =>
+          json(
+            operations.createMeterPlan(
+              context.db,
+              context.user.id,
+              await body(context, contract.meterPlanSchema, 12000),
+              context.now
+            ),
+            context.requestId,
+            201
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'meter-plans/:id',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.getMeterPlan(
+              context.db,
+              context.user.id,
+              contract.idSchema.parse(context.params.id)
+            ),
+            context.requestId
+          ),
+      },
+      PATCH: {
+        access: 'work-orders:write',
+        handle: async (context) =>
+          json(
+            operations.patchMeterPlan(
+              context.db,
+              context.user.id,
+              contract.idSchema.parse(context.params.id),
+              await body(context, contract.meterPlanPatchSchema, 12000),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
     pattern: 'reliability/pareto',
     operations: {
       GET: {

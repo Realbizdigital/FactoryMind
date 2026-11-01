@@ -1,0 +1,228 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { backendFixture } from '@/test/backend-fixtures';
+
+let fixture: Awaited<ReturnType<typeof backendFixture>>;
+beforeEach(async () => {
+  fixture = await backendFixture();
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+});
+afterEach(() => {
+  fixture.db.close();
+  vi.restoreAllMocks();
+});
+async function data(response: Response | Promise<Response>) {
+  const value = await response;
+  expect(value.status, await value.clone().text()).toBeLessThan(300);
+  return (await value.json()).data;
+}
+const send = (path: string, body?: unknown, method = 'POST') =>
+  fixture.request(path, { method, ...(body === undefined ? {} : { body }) });
+let tick = 0;
+/** Store one sample per reading set, each a second after the previous one. */
+async function readings(assetId: string, ...values: Record<string, number>[]) {
+  for (const value of values) {
+    tick += 1000;
+    await data(
+      send('/assets/' + assetId + '/telemetry', {
+        samples: [
+          {
+            recordedAt: new Date(fixture.now() - 600000 + tick).toISOString(),
+            readings: value,
+          },
+        ],
+      })
+    );
+  }
+}
+const generated = async (planId: string) =>
+  (await data(fixture.request('/work-orders?limit=100'))).items.filter(
+    (order: { meterPlanId: string | null }) => order.meterPlanId === planId
+  );
+beforeEach(() => {
+  tick = 0;
+});
+
+describe('usage-based maintenance plans', () => {
+  it('opens a work order when the counter reaches the next service point', async () => {
+    const compressor = await data(
+      send('/assets', { name: 'Compressor', equipmentType: 'Compressor' })
+    );
+    await readings(compressor.id, { run_hours: 120 });
+    const created = await data(
+      send('/meter-plans', {
+        assetId: compressor.id,
+        title: 'Change oil',
+        metric: 'run_hours',
+        interval: 500,
+        lead: 20,
+        checklist: [{ description: 'Drain oil' }],
+      })
+    );
+    // Defaults to the latest reading plus one interval.
+    expect(created).toMatchObject({
+      nextDue: 620,
+      lastValue: 120,
+      usedPercent: 0,
+      active: true,
+      version: 1,
+    });
+    await readings(compressor.id, { run_hours: 590 }, { temperature: 70 });
+    expect(await generated(created.id)).toEqual([]);
+    // Inside the lead window (620 - 20).
+    await readings(compressor.id, { run_hours: 601 });
+    const [order] = await generated(created.id);
+    expect(order).toMatchObject({
+      title: 'Change oil',
+      assetId: compressor.id,
+      maintenanceType: 'preventive',
+      meterDue: 620,
+      checklist: { total: 1, requiredOpen: 1 },
+    });
+    expect(order.description).toContain('Due at run_hours 620; reading 601');
+    const after = await data(fixture.request('/meter-plans/' + created.id));
+    expect(after).toMatchObject({ nextDue: 1120, lastValue: 601 });
+    // The next interval starts at 620, after the current reading, so none of it is used.
+    expect(after.usedPercent).toBe(0);
+    expect(after.lastGeneratedAt).not.toBeNull();
+    // Another reading in the same interval opens nothing new.
+    await readings(compressor.id, { run_hours: 640 });
+    expect(await generated(created.id)).toHaveLength(1);
+  });
+
+  it('skips missed service points, ignores late readings and survives counter resets', async () => {
+    const press = await data(
+      send('/assets', { name: 'Press', equipmentType: 'Press' })
+    );
+    const created = await data(
+      send('/meter-plans', {
+        assetId: press.id,
+        title: 'Inspect clutch',
+        maintenanceType: 'inspection',
+        metric: 'strokes',
+        interval: 1000,
+        nextDue: 1000,
+      })
+    );
+    // A jump past several service points opens one order and skips the rest.
+    await readings(press.id, { strokes: 3500 });
+    let orders = await generated(created.id);
+    expect(orders.map((order: { meterDue: number }) => order.meterDue)).toEqual(
+      [1000]
+    );
+    expect(
+      (await data(fixture.request('/meter-plans/' + created.id))).nextDue
+    ).toBe(4000);
+    // An older sample arriving late never moves the counter back.
+    await data(
+      send('/assets/' + press.id + '/telemetry', {
+        samples: [
+          {
+            recordedAt: new Date(fixture.now() - 3600000).toISOString(),
+            readings: { strokes: 10 },
+          },
+        ],
+      })
+    );
+    expect(
+      (await data(fixture.request('/meter-plans/' + created.id))).lastValue
+    ).toBe(3500);
+    // A reset keeps the 500 strokes that were left before the next service.
+    await readings(press.id, { strokes: 40 });
+    const reset = await data(fixture.request('/meter-plans/' + created.id));
+    expect(reset).toMatchObject({ lastValue: 40, nextDue: 540 });
+    await readings(press.id, { strokes: 560 });
+    orders = await generated(created.id);
+    expect(
+      orders.map((order: { meterDue: number }) => order.meterDue).sort()
+    ).toEqual([1000, 540].sort());
+    const events = (await data(fixture.request('/audit?limit=50'))).items.map(
+      (item: { event: string }) => item.event
+    );
+    expect(events).toEqual(
+      expect.arrayContaining([
+        'meter_plan.points_skipped',
+        'meter_plan.counter_reset',
+      ])
+    );
+  });
+
+  it('validates, edits, pauses and isolates plans', async () => {
+    const mixer = await data(
+      send('/assets', { name: 'Mixer', equipmentType: 'Mixer' })
+    );
+    const base = {
+      assetId: mixer.id,
+      title: 'Grease',
+      metric: 'cycles',
+      interval: 100,
+    };
+    for (const body of [
+      { ...base, interval: 0 },
+      { ...base, lead: 100 },
+      { ...base, metric: '' },
+      { ...base, extra: true },
+    ])
+      expect(
+        (await send('/meter-plans', body)).status,
+        JSON.stringify(body)
+      ).toBe(400);
+    expect(
+      (
+        await fixture.request('/meter-plans', {
+          method: 'POST',
+          cookie: fixture.bob.cookie,
+          body: base,
+        })
+      ).status
+    ).toBe(404);
+    const created = await data(send('/meter-plans', base));
+    expect(created.nextDue).toBe(100);
+    expect(created.usedPercent).toBeNull();
+    const paused = await data(
+      send(
+        '/meter-plans/' + created.id,
+        { active: false, interval: 200, version: 1 },
+        'PATCH'
+      )
+    );
+    expect(paused).toMatchObject({ active: false, interval: 200, version: 2 });
+    await readings(mixer.id, { cycles: 150 });
+    expect(await generated(created.id)).toEqual([]);
+    expect(
+      (
+        await send(
+          '/meter-plans/' + created.id,
+          { lead: 300, version: 2 },
+          'PATCH'
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await send(
+          '/meter-plans/' + created.id,
+          { title: 'x', version: 1 },
+          'PATCH'
+        )
+      ).status
+    ).toBe(409);
+    const listed = await data(
+      fixture.request('/meter-plans?active=false&assetId=' + mixer.id)
+    );
+    expect(listed.total).toBe(1);
+    expect(
+      (
+        await fixture.request('/meter-plans/' + created.id, {
+          cookie: fixture.bob.cookie,
+        })
+      ).status
+    ).toBe(404);
+    await data(
+      send('/assets/' + mixer.id, { status: 'retired', version: 1 }, 'PATCH')
+    );
+    const retired = await send('/meter-plans', base);
+    expect(retired.status).toBe(409);
+    expect((await retired.json()).error.code).toBe('ASSET_RETIRED');
+  });
+});
