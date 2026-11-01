@@ -1,0 +1,271 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { backendFixture } from '@/test/backend-fixtures';
+import { audit, linkHash, runAsActor, verifyAuditChain } from './audit';
+import { pruneDatabase } from './database';
+import {
+  isAuditStreamGap,
+  listAudit,
+  readAuditStream,
+  type AuditStreamEvent,
+  type AuditStreamRecord,
+} from './operations';
+import { auditView, PERSONAL_AUDIT_EVENTS } from './teams';
+
+const DAY = 86400000;
+const owner = auditView('owner');
+const member = auditView('planner');
+
+let fixture: Awaited<ReturnType<typeof backendFixture>>;
+beforeEach(async () => {
+  fixture = await backendFixture();
+});
+afterEach(() => fixture.db.close());
+
+function record(
+  event: string,
+  metadata: Record<string, string | number | boolean | null> = {},
+  userId = fixture.alice.id
+) {
+  fixture.advance(1000);
+  audit(fixture.db, userId, event, null, metadata, fixture.now());
+}
+const read = (
+  after = 0,
+  limit = 1000,
+  view = owner,
+  userId = fixture.alice.id
+) => readAuditStream(fixture.db, userId, { after, limit }, view);
+const events = (items: AuditStreamRecord[]) =>
+  items.filter((item): item is AuditStreamEvent => !isAuditStreamGap(item));
+/** The positions a page covers, gap by gap and event by event. */
+const positions = (items: AuditStreamRecord[]) =>
+  items.flatMap((item) =>
+    isAuditStreamGap(item)
+      ? Array.from(
+          { length: item.throughSeq - item.seq + 1 },
+          (_, index) => item.seq + index
+        )
+      : [item.seq]
+  );
+
+describe('audit stream', () => {
+  it('reads the chain in sequence order with every field its hash covers', () => {
+    record('asset.created', { count: 1 });
+    const actor = fixture.bob.id;
+    runAsActor(actor, () =>
+      record('work_order.created', { priority: 'high', note: 'a=b|c\nd' })
+    );
+    record('asset.updated');
+    const page = read();
+    expect(page).toMatchObject({ next: 3, head: 3 });
+    const [first, second, third] = events(page.items);
+    expect(page.items).toHaveLength(3);
+    expect(second).toEqual({
+      seq: 2,
+      id: expect.any(String),
+      accountId: fixture.alice.id,
+      event: 'work_order.created',
+      resourceId: null,
+      metadata: { priority: 'high', note: 'a=b|c\nd' },
+      metadataJson: '{"priority":"high","note":"a=b|c\\nd"}',
+      createdAt: new Date(fixture.now() - 1000).toISOString(),
+      actorId: actor,
+      actorName: 'bob',
+      prevHash: first.hash,
+      hash: third.prevHash,
+    });
+    // A collector recomputes each hash from the record alone.
+    for (const item of [first, second, third])
+      expect(
+        linkHash(item.prevHash!, {
+          seq: item.seq,
+          userId: item.accountId,
+          event: item.event,
+          resourceId: item.resourceId,
+          metadataJson: item.metadataJson,
+          createdAt: item.createdAt,
+          actorId: item.actorId,
+        })
+      ).toBe(item.hash);
+    expect(third.hash).toBe(
+      verifyAuditChain(fixture.db, fixture.alice.id).head?.hash
+    );
+  });
+
+  it('pages by position and resumes after the cursor', () => {
+    for (let index = 0; index < 7; index += 1) record('asset.updated');
+    const seen: number[] = [];
+    let after = 0;
+    for (let pages = 0; pages < 10; pages += 1) {
+      const page = read(after, 3);
+      expect(page.items.length).toBeLessThanOrEqual(3);
+      expect(page.head).toBe(7);
+      seen.push(...positions(page.items));
+      after = page.next;
+      if (after === page.head) break;
+    }
+    expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // At or beyond the head a page is empty and keeps the cursor.
+    expect(read(7)).toEqual({ items: [], next: 7, head: 7 });
+    expect(read(12)).toEqual({ items: [], next: 12, head: 7 });
+  });
+
+  it('starts an empty chain at position 0 and leaves out unchained events', () => {
+    expect(read()).toEqual({ items: [], next: 0, head: 0 });
+    fixture.db
+      .prepare(
+        "INSERT INTO audit_events (id, user_id, event, resource_id, metadata_json, created_at) VALUES ('legacy', ?, 'asset.created', NULL, '{}', ?)"
+      )
+      .run(fixture.alice.id, new Date(fixture.now()).toISOString());
+    record('asset.updated');
+    expect(positions(read().items)).toEqual([1]);
+  });
+
+  it('covers pruned positions with a gap that carries the anchor', () => {
+    for (let index = 0; index < 3; index += 1) record('asset.updated');
+    fixture.advance(100 * DAY);
+    record('asset.updated');
+    pruneDatabase(fixture.db, fixture.now(), 90);
+    const anchor = fixture.db
+      .prepare('SELECT seq, hash FROM audit_anchors WHERE user_id = ?')
+      .get(fixture.alice.id)!;
+    const page = read();
+    expect(page.items[0]).toEqual({
+      seq: 1,
+      throughSeq: 3,
+      gap: 'pruned',
+      hash: anchor.hash,
+    });
+    const [next, prune] = events(page.items);
+    expect(next).toMatchObject({ seq: 4, prevHash: anchor.hash });
+    expect(prune).toMatchObject({
+      seq: 5,
+      event: 'audit.pruned',
+      metadata: { throughSeq: 3, anchorHash: anchor.hash },
+    });
+    expect(page).toMatchObject({ next: 5, head: 5 });
+    // A cursor inside the pruned range gets only the rest of it; past it, no gap.
+    expect(read(2).items[0]).toMatchObject({ seq: 3, throughSeq: 3 });
+    expect(positions(read(3).items)).toEqual([4, 5]);
+    expect(read(3).items.some(isAuditStreamGap)).toBe(false);
+    // A member learns where the anchor is, not its hash.
+    expect(read(0, 1000, member).items[0]).toMatchObject({
+      gap: 'pruned',
+      hash: null,
+    });
+  });
+
+  it('reports the anchor as the head once every event was pruned', () => {
+    record('asset.updated');
+    fixture.db
+      .prepare('DELETE FROM audit_events WHERE user_id = ?')
+      .run(fixture.alice.id);
+    fixture.db
+      .prepare(
+        "INSERT INTO audit_anchors (user_id, seq, hash, updated_at) VALUES (?, 1, 'anchor', ?)"
+      )
+      .run(fixture.alice.id, new Date(fixture.now()).toISOString());
+    expect(read()).toEqual({
+      items: [{ seq: 1, throughSeq: 1, gap: 'pruned', hash: 'anchor' }],
+      next: 1,
+      head: 1,
+    });
+  });
+
+  it('withholds from members exactly the events the audit log hides from them', () => {
+    const names = [
+      'account.created',
+      'asset.created',
+      'session.created',
+      'Session.Revoked',
+      'mfa.enabled',
+      'work_order.created',
+      'api_token.created',
+      'apiXtoken.created',
+      'webhook.deleted',
+      'team.member_joined',
+      'session.revoked',
+      'audit.pruned',
+      'accounting.closed',
+    ];
+    for (const name of names) record(name);
+    const shown = read(0, 1000, member);
+    const logged = listAudit(
+      fixture.db,
+      fixture.alice.id,
+      100,
+      0,
+      PERSONAL_AUDIT_EVENTS
+    );
+    expect(
+      events(shown.items)
+        .map((item) => item.event)
+        .sort()
+    ).toEqual(logged.items.map((item) => String(item.event)).sort());
+    expect(events(shown.items).map((item) => item.event)).toEqual([
+      'asset.created',
+      'work_order.created',
+      'team.member_joined',
+      'audit.pruned',
+      'accounting.closed',
+    ]);
+    // Runs of withheld events are one gap each, and every position is covered once.
+    expect(shown.items.filter(isAuditStreamGap)).toEqual([
+      { seq: 1, throughSeq: 1, gap: 'withheld', hash: null },
+      { seq: 3, throughSeq: 5, gap: 'withheld', hash: null },
+      { seq: 7, throughSeq: 9, gap: 'withheld', hash: null },
+      { seq: 11, throughSeq: 11, gap: 'withheld', hash: null },
+    ]);
+    expect(positions(shown.items)).toEqual(names.map((_, index) => index + 1));
+    expect(shown).toMatchObject({ next: 13, head: 13 });
+    expect(
+      events(shown.items).every(
+        (item) => item.hash === null && item.prevHash === null
+      )
+    ).toBe(true);
+    // The owner sees every event.
+    expect(events(read().items).map((item) => item.event)).toEqual(names);
+  });
+
+  it('does not join withheld events across a deleted position', () => {
+    for (const name of ['session.created', 'mfa.enabled', 'session.revoked'])
+      record(name);
+    fixture.db
+      .prepare('DELETE FROM audit_events WHERE user_id = ? AND seq = 2')
+      .run(fixture.alice.id);
+    expect(read(0, 1000, member).items).toEqual([
+      { seq: 1, throughSeq: 1, gap: 'withheld', hash: null },
+      { seq: 3, throughSeq: 3, gap: 'withheld', hash: null },
+    ]);
+  });
+
+  it('links a withheld gap to the next event for callers who see hashes', () => {
+    record('asset.created');
+    record('session.created');
+    record('session.revoked');
+    record('asset.updated');
+    const page = read(0, 1000, {
+      hiddenEvents: PERSONAL_AUDIT_EVENTS,
+      chainHashes: true,
+    });
+    const gap = page.items[1];
+    expect(gap).toMatchObject({ seq: 2, throughSeq: 3, gap: 'withheld' });
+    expect(events(page.items)[1].prevHash).toBe(
+      isAuditStreamGap(gap) ? gap.hash : null
+    );
+  });
+
+  it('reads only the account’s own chain', () => {
+    record('asset.created');
+    record('asset.created', {}, fixture.bob.id);
+    record('asset.updated', {}, fixture.bob.id);
+    expect(read()).toMatchObject({ next: 1, head: 1 });
+    expect(
+      events(read(0, 1000, owner, fixture.bob.id).items).every(
+        (item) => item.accountId === fixture.bob.id
+      )
+    ).toBe(true);
+    expect(read(0, 1000, owner, fixture.bob.id).head).toBe(2);
+  });
+});

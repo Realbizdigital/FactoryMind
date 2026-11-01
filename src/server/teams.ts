@@ -183,6 +183,24 @@ export const PERSONAL_AUDIT_EVENTS = [
   'webhook.%',
 ];
 
+/**
+ * What a caller sees of a workspace's audit log: the owner (and the owner's API tokens)
+ * every event with its chain hashes; members the operational history, without the
+ * owner's personal events and without hashes. Every hash after a withheld event commits
+ * to it, and its fields (an event name, a time to the millisecond, a few small values)
+ * are few enough to guess and test against the next hash, so a member who saw hashes
+ * could recover what the log withholds.
+ */
+export type AuditView = {
+  hiddenEvents: readonly string[];
+  chainHashes: boolean;
+};
+export function auditView(role: ActingRole): AuditView {
+  return role === 'owner'
+    ? { hiddenEvents: [], chainHashes: true }
+    : { hiddenEvents: PERSONAL_AUDIT_EVENTS, chainHashes: false };
+}
+
 /** Admins manage members below admin; only the owner grants, changes or removes admins. */
 function assertCanManage(
   actingRole: ActingRole,

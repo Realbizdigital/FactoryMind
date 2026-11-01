@@ -106,6 +106,20 @@ export function dashboardSummary(
     generatedAt: new Date(now).toISOString(),
   };
 }
+/**
+ * A condition on audit events `e` that holds for the events matching any of the LIKE
+ * `patterns` (so ASCII case is ignored and `_` matches any character), with its values.
+ * The audit log and the audit stream both hide events through it, so they hide the same.
+ */
+export function auditEventMatches(patterns: readonly string[]) {
+  return {
+    sql: patterns.length
+      ? '(' + patterns.map(() => 'e.event LIKE ?').join(' OR ') + ')'
+      : '0',
+    values: patterns,
+  };
+}
+
 export function listAudit(
   db: DatabaseSync,
   userId: string,
@@ -114,13 +128,13 @@ export function listAudit(
   /** LIKE patterns to leave out, for example the owner's own sign-in events. */
   exclude: readonly string[] = []
 ) {
-  const hidden = exclude.map(() => ' AND e.event NOT LIKE ?').join('');
+  const hidden = auditEventMatches(exclude);
   return {
     items: db
       .prepare(
-        `SELECT e.id, e.event, e.resource_id, e.metadata_json, e.created_at, e.actor_id, u.name AS actor_name FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.user_id = ?${hidden} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`
+        `SELECT e.id, e.event, e.resource_id, e.metadata_json, e.created_at, e.actor_id, u.name AS actor_name FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.user_id = ? AND NOT ${hidden.sql} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`
       )
-      .all(userId, ...exclude, limit, offset)
+      .all(userId, ...hidden.values, limit, offset)
       .map((row) => ({
         id: row.id,
         event: row.event,
@@ -134,9 +148,9 @@ export function listAudit(
     total: Number(
       db
         .prepare(
-          `SELECT count(*) AS total FROM audit_events e WHERE e.user_id = ?${hidden}`
+          `SELECT count(*) AS total FROM audit_events e WHERE e.user_id = ? AND NOT ${hidden.sql}`
         )
-        .get(userId, ...exclude)!.total
+        .get(userId, ...hidden.values)!.total
     ),
     limit,
     offset,

@@ -7,7 +7,7 @@ import { summarizeTelemetry } from '../telemetry-summary';
 import { analyzeTelemetry } from '../telemetry-anomalies';
 import { body, search, type Route, type RouteContext } from '../routing';
 import { ApiError } from '../errors';
-import { PERSONAL_AUDIT_EVENTS } from '../teams';
+import { auditView } from '../teams';
 import { verifyAuditChainInBackground } from '../audit';
 import { consumeLimits } from '../rate-limit';
 
@@ -45,7 +45,7 @@ export const operationRoutes: Route[] = [
               context.user.id,
               filters.limit,
               filters.offset,
-              context.role === 'owner' ? [] : PERSONAL_AUDIT_EVENTS
+              auditView(context.role).hiddenEvents
             ),
             context.requestId
           );
