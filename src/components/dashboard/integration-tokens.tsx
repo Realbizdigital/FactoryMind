@@ -189,6 +189,7 @@ export function IntegrationTokens() {
                   expiresInDays: Number(data.get('days')),
                   scopes,
                   assetId: assetId || null,
+                  ...(data.get('code') ? { code: data.get('code') } : {}),
                 }),
               });
               setSecret(result.secret);
@@ -269,6 +270,17 @@ export function IntegrationTokens() {
               required
               maxLength={128}
               autoComplete="current-password"
+            />
+          </div>
+          <div>
+            <Label htmlFor="integration-code">
+              Authentication code (only with two-factor authentication)
+            </Label>
+            <Input
+              id="integration-code"
+              name="code"
+              autoComplete="one-time-code"
+              maxLength={32}
             />
           </div>
           <fieldset className="space-y-2 sm:col-span-2">

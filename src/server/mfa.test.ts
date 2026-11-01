@@ -233,6 +233,84 @@ describe('two-factor enrolment and sign-in', () => {
     expect((await change({ code: code(secret) })).status).toBe(200);
   });
 
+  it('needs a code to create API tokens and webhooks once enabled', async () => {
+    const { secret } = await enrol();
+    const token = (extra = {}) =>
+      send('/auth/tokens', {
+        name: 'Collector',
+        password: PASSWORD,
+        scopes: ['assets:read'],
+        expiresInDays: 30,
+        ...extra,
+      });
+    expect((await (await token()).json()).error.code).toBe('MFA_REQUIRED');
+    expect((await (await token({ code: '000000' })).json()).error.code).toBe(
+      'INVALID_MFA_CODE'
+    );
+    fixture.advance(30000);
+    expect((await token({ code: code(secret) })).status).toBe(201);
+    const hook = (extra = {}) =>
+      send('/account/webhooks', {
+        name: 'Pager',
+        url: 'https://hooks.example.com/pager',
+        events: ['alert.opened'],
+        password: PASSWORD,
+        ...extra,
+      });
+    expect((await (await hook()).json()).error.code).toBe('MFA_REQUIRED');
+    fixture.advance(30000);
+    const created = await data(hook({ code: code(secret) }));
+    const path = '/account/webhooks/' + created.webhook.id;
+    expect(
+      (
+        await (
+          await send(
+            path,
+            {
+              url: 'https://other.example.com/hook',
+              password: PASSWORD,
+              version: 1,
+            },
+            { method: 'PATCH' }
+          )
+        ).json()
+      ).error.code
+    ).toBe('MFA_REQUIRED');
+    expect(
+      (
+        await (
+          await send(path + '/rotate-secret', {
+            password: PASSWORD,
+            version: 1,
+          })
+        ).json()
+      ).error.code
+    ).toBe('MFA_REQUIRED');
+    fixture.advance(30000);
+    expect(
+      (
+        await send(path + '/rotate-secret', {
+          password: PASSWORD,
+          code: code(secret),
+          version: 1,
+        })
+      ).status
+    ).toBe(200);
+  });
+
+  it('shares one guess budget across sign-in, password change and settings', async () => {
+    await enrol();
+    // Enrolment used two attempts; eight wrong sign-in codes reach the limit of ten.
+    for (let attempt = 0; attempt < 8; attempt += 1)
+      expect((await login({ code: '000000' })).status).toBe(401);
+    const change = await send('/auth/password', {
+      currentPassword: PASSWORD,
+      newPassword: 'Another-test-password-2026',
+      code: '000000',
+    });
+    expect(change.status).toBe(429);
+  });
+
   it('budgets code guesses per account', async () => {
     await enrol();
     let status = 0;

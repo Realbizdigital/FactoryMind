@@ -4639,7 +4639,8 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "x-workspace-roles": ["admin", "planner"]
+        "x-workspace-roles": ["admin", "planner"],
+        "description": "Members acting in a shared workspace do not see the owner's account, session, two-factor, API-token and webhook events."
       }
     },
     "/api/health": {
@@ -18736,6 +18737,12 @@
           "assetId": {
             "type": ["string", "null"],
             "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 32,
+            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
           }
         },
         "required": ["name", "password", "expiresInDays", "scopes"],
@@ -21561,6 +21568,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "code": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 32,
+            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
           }
         },
         "required": ["name", "url", "events", "password"],
@@ -21611,6 +21624,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "code": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 32,
+            "description": "Required with password when url changes and two-factor authentication is on."
           }
         },
         "required": ["version"],
@@ -21641,6 +21660,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "code": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 32,
+            "description": "Authenticator or recovery code; required when two-factor authentication is on (401 MFA_REQUIRED otherwise)."
           }
         },
         "required": ["password", "version"],

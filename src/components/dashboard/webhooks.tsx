@@ -121,6 +121,7 @@ export function Webhooks() {
                     url: data.get('url'),
                     events,
                     password: data.get('password'),
+                    ...(data.get('code') ? { code: data.get('code') } : {}),
                   }),
                 }
               );
@@ -161,6 +162,17 @@ export function Webhooks() {
               required
               maxLength={128}
               autoComplete="current-password"
+            />
+          </div>
+          <div>
+            <Label htmlFor="webhook-code">
+              Webhook authentication code (only with two-factor authentication)
+            </Label>
+            <Input
+              id="webhook-code"
+              name="code"
+              autoComplete="one-time-code"
+              maxLength={32}
             />
           </div>
           <fieldset className="space-y-2 sm:col-span-2">
@@ -366,13 +378,19 @@ function WebhookItem({
             onSubmit={(event) => {
               event.preventDefault();
               const form = event.currentTarget;
-              const password = new FormData(form).get('password');
+              const fields = new FormData(form);
+              const password = fields.get('password');
+              const code = fields.get('code');
               void run(async () => {
                 const result = await apiRequest<{ secret: string }>(
                   path + '/rotate-secret',
                   {
                     method: 'POST',
-                    body: JSON.stringify({ password, version: hook.version }),
+                    body: JSON.stringify({
+                      password,
+                      ...(code ? { code } : {}),
+                      version: hook.version,
+                    }),
                   }
                 );
                 onSecret(result.secret);
@@ -391,6 +409,17 @@ function WebhookItem({
                 required
                 maxLength={128}
                 autoComplete="current-password"
+              />
+            </div>
+            <div>
+              <Label htmlFor={'rotate-code-' + hook.id}>
+                Code to replace the signing secret (with two-factor on)
+              </Label>
+              <Input
+                id={'rotate-code-' + hook.id}
+                name="code"
+                autoComplete="one-time-code"
+                maxLength={32}
               />
             </div>
             <Button size="sm" disabled={busy}>

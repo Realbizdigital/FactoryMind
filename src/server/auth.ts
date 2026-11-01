@@ -5,7 +5,12 @@ import { ApiError } from './errors';
 import { audit } from './audit';
 import { transaction } from './database';
 import { consumeLimits } from './rate-limit';
-import { consumeSecondFactor, mfaEnabled } from './mfa';
+import {
+  budgetSecondFactor,
+  consumeSecondFactor,
+  mfaEnabled,
+  requireSecondFactor,
+} from './mfa';
 import {
   digest,
   equalSecret,
@@ -135,12 +140,15 @@ export async function login(
       'Email or password is incorrect.'
     );
   // Only a correct password reveals that a second factor is needed.
-  if (mfaEnabled(db, String(row.id)) && !input.code)
-    throw new ApiError(
-      401,
-      'MFA_REQUIRED',
-      'Enter the code from your authenticator app or a recovery code.'
-    );
+  if (mfaEnabled(db, String(row.id))) {
+    if (!input.code)
+      throw new ApiError(
+        401,
+        'MFA_REQUIRED',
+        'Enter the code from your authenticator app or a recovery code.'
+      );
+    budgetSecondFactor(db, String(row.id), now);
+  }
   return transaction(db, () => {
     const current = db
       .prepare('SELECT password_hash FROM users WHERE id = ?')
@@ -230,16 +238,10 @@ export async function changePassword(
       'Current password is incorrect.'
     );
   // With two-factor authentication on, a stolen session and password are not enough.
-  if (mfaEnabled(db, user.id) && !code)
-    throw new ApiError(
-      401,
-      'MFA_REQUIRED',
-      'Enter the code from your authenticator app or a recovery code.'
-    );
+  const stepUp = requireSecondFactor(db, user.id, code, now);
   const nextHash = await hashPassword(replacement);
   transaction(db, () => {
-    if (code !== undefined && mfaEnabled(db, user.id))
-      consumeSecondFactor(db, user.id, code, now);
+    if (stepUp) consumeSecondFactor(db, user.id, code!, now);
     const update = db
       .prepare(
         'UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?'
