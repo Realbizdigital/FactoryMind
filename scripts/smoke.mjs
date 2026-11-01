@@ -442,6 +442,35 @@ try {
   const seal = (await request('/parts?search=SMOKE-3')).data.items[0];
   assert.equal(seal.onHand, 6);
   assert.equal(seal.unitCost, 2.5);
+  // Stock optimisation: parts registered just now have no whole period of history yet.
+  const optimised = await request(
+    '/inventory/optimisation?period=week&leadTimeDays=7&serviceLevel=0.99'
+  );
+  assert.equal(optimised.response.status, 200);
+  assert.equal(optimised.data.parameters.periods, 52);
+  assert.equal(optimised.data.parameters.serviceLevel, 0.99);
+  const smokeBearing = optimised.data.items.find(
+    (item) => item.sku === 'SMOKE-1'
+  );
+  assert.equal(smokeBearing.status, 'short-history');
+  assert.equal(smokeBearing.demand.periods, 0);
+  assert.equal(smokeBearing.recommended, null);
+  assert.ok(optimised.data.summary.shortHistory >= 3);
+  const apply = (version) =>
+    request('/inventory/optimisation/apply', {
+      method: 'POST',
+      body: {
+        parameters: optimised.data.parameters,
+        parts: [{ partId: smokeBearing.partId, version }],
+      },
+    });
+  assert.equal(
+    (await apply(smokeBearing.version)).error.code,
+    'NO_RECOMMENDATION'
+  );
+  assert.equal((await apply(1)).error.code, 'VERSION_CONFLICT');
+  const outOfRange = await request('/inventory/optimisation?serviceLevel=0.5');
+  assert.equal(outOfRange.response.status, 400);
   const privateHook = await request('/account/webhooks', {
     method: 'POST',
     body: {
@@ -812,7 +841,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, spreadsheet imports, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
