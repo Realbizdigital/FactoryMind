@@ -19,6 +19,7 @@ import {
   getSchedule,
   laborRow,
   listCrafts,
+  listSlaTargets,
   listWebhooks,
 } from './operations';
 import { consumeLimits } from './rate-limit';
@@ -120,6 +121,8 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       workRequests: allWorkRequests(db, user.id),
       crafts: listCrafts(db, user.id).items,
       technicians: allTechnicians(db, user.id),
+      // One entry per priority; work orders carry their own clocks.
+      slaTargets: listSlaTargets(db, user.id).items,
       // CROSS JOIN keeps orders outermost, so lines come in index order and the LIMIT
       // stops the walk instead of sorting every line of the account.
       purchaseOrderLines: bounded(

@@ -81,6 +81,11 @@ it('returns every workspace list with the same content as the individual endpoin
     { name: 'Foreign', equipmentType: 'X' },
     fixture.bob.cookie
   );
+  // No order here is critical, so no clock runs on the background dispatcher's time.
+  await fixture.request('/sla/targets/critical', {
+    method: 'PATCH',
+    body: { responseHours: 1, resolutionHours: 4, version: 0 },
+  });
   const response = await fixture.request('/account/workspace');
   expect(response.status).toBe(200);
   const snapshot = (await response.json()).data;
@@ -116,6 +121,11 @@ it('returns every workspace list with the same content as the individual endpoin
   ]);
   expect(snapshot.capacity).toEqual(await single('/planning/capacity'));
   expect(snapshot.capacity.weeks).toHaveLength(4);
+  expect(snapshot.slaTargets).toEqual(await single('/sla/targets'));
+  expect(snapshot.slaTargets.items[0]).toMatchObject({
+    priority: 'critical',
+    responseHours: 1,
+  });
   expect(snapshot.summary).toEqual(await single('/summary'));
   expect(snapshot.audit.limit).toBe(20);
   expect(

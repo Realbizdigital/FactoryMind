@@ -113,6 +113,7 @@ export function workspaceSnapshot(
       contract.capacityFiltersSchema.parse({}),
       now
     ),
+    slaTargets: operations.listSlaTargets(db, userId),
   };
 }
 export type WorkspaceSnapshot = ReturnType<typeof workspaceSnapshot>;

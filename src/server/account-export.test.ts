@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { backendFixture, reportDraft } from '@/test/backend-fixtures';
 import { transaction } from './database';
+import { configureWebhookDispatch } from './operations';
 import { EXPORT_AUDIT_LIMIT, EXPORT_TELEMETRY_LIMIT } from './account-export';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
@@ -284,6 +285,49 @@ it('exports planned weeks and the planned work of schedules and meter plans', as
   expect(document.workOrders).toMatchObject([
     { id: order.id, scheduledWeek: '2026-W46' },
   ]);
+});
+
+it("exports each priority's targets and each order's clocks", async () => {
+  // The clocks are measured on the fixture's time, not the background dispatcher's.
+  const restore = configureWebhookDispatch({ automatic: false });
+  try {
+    const patch = (cookie: string, responseHours: number) =>
+      fixture.request('/sla/targets/high', {
+        method: 'PATCH',
+        cookie,
+        body: { responseHours, resolutionHours: 24, version: 0 },
+      });
+    expect((await patch(fixture.alice.cookie, 2)).status).toBe(200);
+    const order = await post('/work-orders', {
+      title: 'Seal leaking',
+      priority: 'high',
+    });
+    expect((await patch(fixture.bob.cookie, 8)).status).toBe(200);
+    fixture.advance(3 * 3600000);
+    const document = JSON.parse(
+      await (await fixture.request('/account/export')).text()
+    );
+    expect(document.slaTargets).toEqual(
+      (await (await fixture.request('/sla/targets')).json()).data.items
+    );
+    expect(document.slaTargets).toHaveLength(4);
+    expect(document.slaTargets[1]).toMatchObject({
+      priority: 'high',
+      responseHours: 2,
+      version: 1,
+    });
+    expect(document.workOrders).toMatchObject([
+      {
+        id: order.id,
+        sla: {
+          response: { state: 'breached', dueAt: order.sla.response.dueAt },
+          resolution: { state: 'on_track' },
+        },
+      },
+    ]);
+  } finally {
+    restore();
+  }
 });
 
 it('bounds large histories and limits repeated exports', async () => {

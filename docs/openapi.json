@@ -8905,6 +8905,15 @@
                       "items": {
                         "$ref": "#/components/schemas/Technician"
                       }
+                    },
+                    "slaTargets": {
+                      "type": "array",
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "items": {
+                        "$ref": "#/components/schemas/SlaTarget"
+                      },
+                      "description": "Service-level targets of every priority."
                     }
                   }
                 }
@@ -27928,6 +27937,10 @@
           "capacity": {
             "$ref": "#/components/schemas/CapacityReport",
             "description": "GET /planning/capacity for the default four weeks, for the weekly load board."
+          },
+          "slaTargets": {
+            "$ref": "#/components/schemas/SlaTargetList",
+            "description": "GET /sla/targets: every priority, most urgent first."
           }
         },
         "required": [
@@ -27949,7 +27962,8 @@
           "technicians",
           "myWork",
           "people",
-          "capacity"
+          "capacity",
+          "slaTargets"
         ],
         "additionalProperties": false
       },
