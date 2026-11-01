@@ -8,6 +8,7 @@ import {
 import type { z } from 'zod';
 import type { User } from './auth';
 import { digest, verifyPassword } from './security';
+import { consumeSecondFactor, requireSecondFactor } from './mfa';
 import { consumeLimits } from './rate-limit';
 import { transaction } from './database';
 import { ApiError, notFound } from './errors';
@@ -63,6 +64,8 @@ export async function createToken(
       'INVALID_CREDENTIALS',
       'Current password is incorrect.'
     );
+  // A long-lived credential outlives every session, so it needs the second factor too.
+  const stepUp = requireSecondFactor(db, user.id, input.code, now);
   return transaction(db, () => {
     if (
       db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id)
@@ -73,6 +76,7 @@ export async function createToken(
         'CONFLICT',
         'Account changed. Sign in again before creating credentials.'
       );
+    if (stepUp) consumeSecondFactor(db, user.id, input.code!, now);
     if (input.assetId) getAsset(db, user.id, input.assetId);
     const count = Number(
       db

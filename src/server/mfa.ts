@@ -113,8 +113,15 @@ export function mfaEnabled(db: DatabaseSync, userId: string) {
   return state(db, userId).enabledAt !== null;
 }
 
-/** Second-factor attempts are budgeted per account on every path that accepts a code. */
-function budget(db: DatabaseSync, userId: string, now: number) {
+/**
+ * Second-factor attempts share one budget per account. Call it before the transaction on
+ * every path that accepts a code (rate limits record in their own transaction).
+ */
+export function budgetSecondFactor(
+  db: DatabaseSync,
+  userId: string,
+  now: number
+) {
   consumeLimits(
     db,
     userId,
@@ -126,7 +133,7 @@ function budget(db: DatabaseSync, userId: string, now: number) {
 /**
  * Check an authenticator or recovery code for an account with two-factor authentication
  * enabled, consuming it. Run inside the caller's transaction so the use commits with the
- * action it authorizes.
+ * action it authorizes, after `budgetSecondFactor` outside it.
  */
 export function consumeSecondFactor(
   db: DatabaseSync,
@@ -214,7 +221,7 @@ async function requirePassword(
   password: string,
   now: number
 ) {
-  budget(db, user.id, now);
+  budgetSecondFactor(db, user.id, now);
   const hash = state(db, user.id).passwordHash;
   if (!(await verifyPassword(password, hash)))
     throw new ApiError(
@@ -274,7 +281,7 @@ export function enableMfa(
   sessionToken: string | undefined,
   now = Date.now()
 ) {
-  budget(db, user.id, now);
+  budgetSecondFactor(db, user.id, now);
   return transaction(db, () => {
     const current = state(db, user.id);
     if (current.enabledAt)
@@ -445,4 +452,26 @@ export function operatorResetMfa(
     audit(db, id, 'mfa.reset_by_operator', id, { wasEnabled, signedOut }, now);
     return { status: 'reset', wasEnabled, signedOut };
   });
+}
+
+/**
+ * Step-up check for sensitive actions taken with the password (credentials, webhooks):
+ * when two-factor authentication is on, a code is required and budgeted. Call before the
+ * transaction; then call `consumeSecondFactor` inside it with the same code.
+ */
+export function requireSecondFactor(
+  db: DatabaseSync,
+  userId: string,
+  code: string | undefined,
+  now: number
+) {
+  if (!mfaEnabled(db, userId)) return false;
+  if (!code)
+    throw new ApiError(
+      401,
+      'MFA_REQUIRED',
+      'Enter the code from your authenticator app or a recovery code.'
+    );
+  budgetSecondFactor(db, userId, now);
+  return true;
 }

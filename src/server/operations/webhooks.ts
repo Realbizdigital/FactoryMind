@@ -8,6 +8,7 @@ import { ApiError, notFound } from '../errors';
 import { logger, type ServiceLog } from '../logger';
 import { consumeLimits } from '../rate-limit';
 import { verifyPassword } from '../security';
+import { consumeSecondFactor, requireSecondFactor } from '../mfa';
 import {
   createWebhookTransport,
   signPayload,
@@ -51,6 +52,8 @@ const eventsSchema = z
     'Duplicate events are not allowed.'
   );
 const password = z.string().min(1).max(128);
+/** Required with the password when the account has two-factor authentication on. */
+const code = z.string().trim().min(6).max(32).optional();
 const version = z.number().int().positive();
 export const webhookCreateSchema = z
   .object({
@@ -58,6 +61,7 @@ export const webhookCreateSchema = z
     url: urlSchema,
     events: eventsSchema,
     password,
+    code,
   })
   .strict();
 export const webhookPatchSchema = z
@@ -67,6 +71,7 @@ export const webhookPatchSchema = z
     events: eventsSchema.optional(),
     enabled: z.boolean().optional(),
     password: password.optional(),
+    code,
     version,
   })
   .strict()
@@ -82,7 +87,9 @@ export const webhookPatchSchema = z
     path: ['password'],
   });
 export const webhookVersionSchema = z.object({ version }).strict();
-export const webhookRotateSchema = z.object({ password, version }).strict();
+export const webhookRotateSchema = z
+  .object({ password, code, version })
+  .strict();
 export const deliveryFiltersSchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -225,8 +232,10 @@ export async function createWebhook(
   now = Date.now()
 ) {
   const hash = await confirmPassword(db, user, input.password, now);
+  const stepUp = requireSecondFactor(db, user.id, input.code, now);
   return transaction(db, () => {
     samePassword(db, user, hash);
+    if (stepUp) consumeSecondFactor(db, user.id, input.code!, now);
     const count = Number(
       db
         .prepare('SELECT count(*) AS total FROM webhooks WHERE user_id = ?')
@@ -297,8 +306,12 @@ export async function patchWebhook(
     input.password === undefined
       ? null
       : await confirmPassword(db, user, input.password, now);
+  // Changing where events go is as sensitive as creating the webhook.
+  const stepUp =
+    hash !== null && requireSecondFactor(db, user.id, input.code, now);
   return transaction(db, () => {
     if (hash) samePassword(db, user, hash);
+    if (stepUp) consumeSecondFactor(db, user.id, input.code!, now);
     const old = current(db, user.id, id, input.version);
     const enabled = input.enabled ?? old.enabled;
     db.prepare(
@@ -342,8 +355,10 @@ export async function rotateWebhookSecret(
 ) {
   getWebhook(db, user.id, id);
   const hash = await confirmPassword(db, user, input.password, now);
+  const stepUp = requireSecondFactor(db, user.id, input.code, now);
   return transaction(db, () => {
     samePassword(db, user, hash);
+    if (stepUp) consumeSecondFactor(db, user.id, input.code!, now);
     const old = current(db, user.id, id, input.version);
     const secret = newSecret();
     db.prepare(
