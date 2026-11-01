@@ -10,6 +10,8 @@ import { ReliabilitySection } from './workspace/reliability';
 import { SchedulesSection } from './workspace/schedules';
 import { ProductionSection } from './workspace/production';
 import { OeeReportSection } from './workspace/oee-report';
+import { InventorySection } from './workspace/inventory';
+import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -19,9 +21,11 @@ import type {
   AlertRule,
   Asset,
   MaintenanceSchedule,
+  Part,
   WorkOrder,
 } from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
+import type { WorkspaceSnapshot } from '@/server/workspace-snapshot';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -34,7 +38,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-type Page<T> = { items: T[]; total: number };
 type Audit = { id: string; event: string; createdAt: string };
 type Summary = ReturnType<
   typeof import('@/server/operations').dashboardSummary
@@ -47,6 +50,7 @@ export function ServerWorkspace() {
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
+  const [parts, setParts] = useState<Part[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -54,37 +58,21 @@ export function ServerWorkspace() {
   const [signedOut, setSignedOut] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ServerReport | null>(null);
   const load = useCallback(
-    () =>
-      Promise.all([
-        apiRequest<Page<Asset>>('/assets?limit=100'),
-        apiRequest<Page<WorkOrder>>('/work-orders?limit=100'),
-        apiRequest<Page<ServerReport>>('/reports?limit=100'),
-        apiRequest<Summary>('/summary'),
-        apiRequest<Page<Audit>>('/audit?limit=20'),
-        apiRequest<Page<AlertRule>>('/alert-rules?limit=100'),
-        apiRequest<Page<Alert>>('/alerts?status=active&limit=100'),
-        apiRequest<Page<MaintenanceSchedule>>(
-          '/maintenance-schedules?limit=100'
-        ),
-      ]),
+    () => apiRequest<WorkspaceSnapshot>('/account/workspace'),
     []
   );
-  const accept = useCallback(
-    ([a, w, r, s, events, ruleItems, alertItems, scheduleItems]: Awaited<
-      ReturnType<typeof load>
-    >) => {
-      setAssets(a.items);
-      setOrders(w.items);
-      setReports(r.items);
-      setSummary(s);
-      setAudit(events.items);
-      setRules(ruleItems.items);
-      setAlerts(alertItems.items);
-      setSchedules(scheduleItems.items);
-      setSignedOut(false);
-    },
-    []
-  );
+  const accept = useCallback((snapshot: WorkspaceSnapshot) => {
+    setAssets(snapshot.assets.items);
+    setOrders(snapshot.workOrders.items);
+    setReports(snapshot.reports.items);
+    setSummary(snapshot.summary);
+    setAudit(snapshot.audit.items as Audit[]);
+    setRules(snapshot.alertRules.items);
+    setAlerts(snapshot.alerts.items);
+    setSchedules(snapshot.maintenanceSchedules.items);
+    setParts(snapshot.parts.items);
+    setSignedOut(false);
+  }, []);
   const refresh = useCallback(() => load().then(accept), [load, accept]);
   const fail = useCallback((cause: unknown) => {
     if (cause instanceof BackendRequestError && cause.status === 401)
@@ -193,6 +181,7 @@ export function ServerWorkspace() {
               {[
                 ['Active critical alerts', summary.alerts.critical],
                 ['Unacknowledged alerts', summary.alerts.open],
+                ['Parts to reorder', summary.inventory.belowReorderPoint],
                 ['Assets', summary.assets],
                 ['Overdue work orders', summary.maintenance.overdue],
                 ['Critical open work orders', summary.maintenance.critical],
@@ -239,6 +228,7 @@ export function ServerWorkspace() {
           <OrdersSection
             assets={assets}
             orders={orders}
+            parts={parts}
             busy={busy}
             perform={perform}
           />
@@ -249,6 +239,8 @@ export function ServerWorkspace() {
             perform={perform}
           />
           <ReliabilitySection assets={assets} />
+          <MaintenanceCostsSection assets={assets} />
+          <InventorySection parts={parts} busy={busy} perform={perform} />
           <ProductionSection assets={assets} busy={busy} perform={perform} />
           <OeeReportSection assets={assets} />
           <AlertsSection

@@ -74,6 +74,7 @@ describe('schedule records', () => {
       nextDueAt: day(10),
       active: true,
       lastGeneratedAt: null,
+      checklist: [],
       version: 1,
     });
     const sooner = await create({
@@ -190,7 +191,7 @@ describe('schedule records', () => {
       for (let index = 0; index < 500; index += 1)
         fixture.db
           .prepare(
-            "INSERT INTO maintenance_schedules VALUES (?, ?, NULL, 't', '', 'low', 'preventive', 30, 0, ?, 1, NULL, 1, ?, ?)"
+            "INSERT INTO maintenance_schedules (id, user_id, asset_id, title, description, priority, maintenance_type, interval_days, lead_days, next_due_at, active, last_generated_at, version, created_at, updated_at) VALUES (?, ?, NULL, 't', '', 'low', 'preventive', 30, 0, ?, 1, NULL, 1, ?, ?)"
           )
           .run(randomUUID(), fixture.alice.id, stamp, stamp, stamp);
     });

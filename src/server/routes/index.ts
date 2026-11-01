@@ -2,10 +2,14 @@ import { compileRoutes, matchRoute } from '../routing';
 import { accountRoutes } from './account';
 import { alertRoutes } from './alerts';
 import { authRoutes } from './auth';
+import { checklistRoutes } from './checklists';
+import { costRoutes } from './costs';
+import { inventoryRoutes } from './inventory';
 import { operationRoutes } from './operations';
 import { productionRoutes } from './production';
 import { reportRoutes } from './reports';
 import { scheduleRoutes } from './schedules';
+import { webhookRoutes } from './webhooks';
 
 /** Every /api/v1 operation. Token scopes, method checks and log templates derive from this table. */
 export const apiRoutes = compileRoutes([
@@ -16,6 +20,10 @@ export const apiRoutes = compileRoutes([
   ...alertRoutes,
   ...scheduleRoutes,
   ...productionRoutes,
+  ...inventoryRoutes,
+  ...costRoutes,
+  ...checklistRoutes,
+  ...webhookRoutes,
 ]);
 
 /** Normalize a v1 path to its route template, without leaking identifiers or unknown segments. */

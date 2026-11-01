@@ -71,6 +71,50 @@ CREATE INDEX production_runs_owner_start ON production_runs(user_id, started_at 
 CREATE INDEX production_runs_asset_start ON production_runs(user_id, asset_id, started_at);
 `,
   },
+  {
+    version: 7,
+    sql: `
+CREATE TABLE parts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), sku TEXT NOT NULL COLLATE NOCASE, name TEXT NOT NULL, unit TEXT NOT NULL, unit_cost REAL NOT NULL CHECK(unit_cost >= 0), on_hand REAL NOT NULL CHECK(on_hand >= 0), reorder_point REAL NOT NULL CHECK(reorder_point >= 0), reorder_quantity REAL NOT NULL CHECK(reorder_quantity >= 0), location TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, sku)) STRICT;
+CREATE INDEX parts_owner_name ON parts(user_id, name, id);
+CREATE TABLE part_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), part_id TEXT NOT NULL REFERENCES parts(id), work_order_id TEXT REFERENCES work_orders(id), kind TEXT NOT NULL CHECK(kind IN ('receive','adjust','issue','return')), quantity REAL NOT NULL CHECK(quantity != 0), unit_cost REAL NOT NULL CHECK(unit_cost >= 0), balance_after REAL NOT NULL CHECK(balance_after >= 0), note TEXT NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX part_transactions_part ON part_transactions(user_id, part_id, created_at DESC, id DESC);
+CREATE INDEX part_transactions_order ON part_transactions(user_id, work_order_id, part_id);
+`,
+  },
+  {
+    version: 8,
+    sql: `
+CREATE TABLE labor_entries (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), work_order_id TEXT NOT NULL REFERENCES work_orders(id), technician TEXT NOT NULL, performed_at TEXT NOT NULL, hours REAL NOT NULL CHECK(hours > 0 AND hours <= 24), hourly_rate REAL NOT NULL CHECK(hourly_rate >= 0), note TEXT NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX labor_entries_order ON labor_entries(user_id, work_order_id, performed_at);
+CREATE INDEX labor_entries_performed ON labor_entries(user_id, performed_at);
+CREATE INDEX part_transactions_created ON part_transactions(user_id, created_at);
+`,
+  },
+  {
+    version: 9,
+    sql: `
+CREATE TABLE work_order_checklist (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), work_order_id TEXT NOT NULL REFERENCES work_orders(id), position INTEGER NOT NULL, description TEXT NOT NULL, required INTEGER NOT NULL CHECK(required IN (0,1)), done_at TEXT, note TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(work_order_id, position)) STRICT;
+CREATE INDEX work_order_checklist_order ON work_order_checklist(user_id, work_order_id, position);
+ALTER TABLE maintenance_schedules ADD COLUMN checklist_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(checklist_json));
+`,
+  },
+  {
+    version: 10,
+    sql: `
+ALTER TABLE assets ADD COLUMN parent_id TEXT REFERENCES assets(id) CHECK(parent_id IS NULL OR parent_id <> id);
+CREATE INDEX assets_parent ON assets(user_id, parent_id);
+`,
+  },
+  {
+    version: 11,
+    sql: `
+CREATE TABLE webhooks (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, events_json TEXT NOT NULL CHECK(json_valid(events_json) AND json_array_length(events_json) > 0), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), failure_streak INTEGER NOT NULL DEFAULT 0 CHECK(failure_streak >= 0), last_delivery_at TEXT, last_status TEXT CHECK(last_status IN ('delivered','failed')), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX webhooks_owner ON webhooks(user_id, enabled);
+CREATE TABLE webhook_deliveries (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), webhook_id TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE, event TEXT NOT NULL, payload_json TEXT NOT NULL CHECK(json_valid(payload_json)), status TEXT NOT NULL CHECK(status IN ('pending','delivered','failed')), attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0), next_attempt_ms INTEGER, response_status INTEGER, error TEXT, created_at TEXT NOT NULL, completed_at TEXT, CHECK((status = 'pending') = (next_attempt_ms IS NOT NULL))) STRICT;
+CREATE INDEX webhook_deliveries_due ON webhook_deliveries(status, next_attempt_ms);
+CREATE INDEX webhook_deliveries_hook ON webhook_deliveries(webhook_id, created_at);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -175,6 +219,13 @@ export function pruneDatabase(
       db
         .prepare(
           "DELETE FROM alerts WHERE status = 'resolved' AND resolved_at < ?"
+        )
+        .run(new Date(now - retentionDays * 86400000).toISOString()).changes
+    ),
+    webhookDeliveries: Number(
+      db
+        .prepare(
+          "DELETE FROM webhook_deliveries WHERE status != 'pending' AND created_at < ?"
         )
         .run(new Date(now - retentionDays * 86400000).toISOString()).changes
     ),

@@ -67,6 +67,15 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await page.getByLabel('Equipment type', { exact: true }).fill('Motor');
   await page.getByRole('button', { name: 'Register asset' }).click();
   await expect(page.getByRole('status')).toContainText('Asset registered.');
+  await page.getByLabel('Asset name').fill('Browser bearing');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Bearing');
+  await page
+    .getByLabel('Parent asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(
+    page.getByRole('list', { name: 'Assets under Browser motor' })
+  ).toContainText('Browser bearing');
   await page
     .getByLabel('Monitored asset')
     .selectOption({ label: 'Browser motor' });
@@ -168,6 +177,47 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await expect(
     page.getByRole('table').filter({ hasText: 'Downtime by reason' })
   ).toContainText('Unclassified');
+  await page.getByLabel('SKU', { exact: true }).fill('BRG-6204');
+  await page.getByLabel('Part name').fill('Bearing 6204');
+  await page.getByLabel('Unit cost', { exact: true }).fill('10');
+  await page.getByLabel('Opening quantity').fill('6');
+  await page.getByLabel('Reorder point', { exact: true }).fill('4');
+  await page.getByRole('button', { name: 'Add part' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Part added.' })
+  ).toBeVisible();
+  await page
+    .getByText('Parts, labor and cost for Inspect browser motor')
+    .click();
+  const panel = page.locator('details').filter({
+    hasText: 'Parts, labor and cost for Inspect browser motor',
+  });
+  await expect(panel).toContainText('Total 0');
+  await panel
+    .getByLabel('Part to book')
+    .selectOption({ label: 'BRG-6204 (6 each)' });
+  await panel.getByLabel('Part quantity').fill('3');
+  await panel.getByRole('button', { name: 'Book parts' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Parts issued.' })
+  ).toBeVisible();
+  await panel.getByLabel('Technician').fill('Ana');
+  await panel.getByLabel('Hours worked').fill('2');
+  await panel.getByLabel('Hourly rate').fill('40');
+  await panel.getByRole('button', { name: 'Log labor' }).click();
+  await expect(panel).toContainText('Total 110: parts 30, labor 80 for 2 h.');
+  await expect(page.getByRole('note')).toContainText(
+    '1 at or below the reorder point: BRG-6204.'
+  );
+  await page.getByText('Checklist for Inspect browser motor').click();
+  const checklist = page.locator('details').filter({
+    hasText: 'Checklist for Inspect browser motor',
+  });
+  await checklist.getByLabel('New checklist step').fill('Lock out motor');
+  await checklist.getByRole('button', { name: 'Add step' }).click();
+  await expect(checklist).toContainText('(0 of 1 done, 1 required open)');
+  await checklist.getByLabel('Lock out motor').check();
+  await expect(checklist).toContainText('(1 of 1 done)');
   const productionAudit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
@@ -191,6 +241,24 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await page.getByRole('button', { name: 'Revoke all API tokens' }).click();
   await page.getByRole('button', { name: 'Confirm revocation' }).click();
   await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
+  await page.getByLabel('Webhook name').fill('Browser receiver');
+  await page
+    .getByLabel('Endpoint URL')
+    .fill('https://factorymind-browser.invalid/hook');
+  await page.getByLabel('Work order completed').check();
+  await page.getByLabel('Current password for webhooks').fill(password);
+  await page.getByRole('button', { name: 'Create webhook' }).click();
+  await expect(page.getByLabel('Webhook signing secret')).toHaveValue(
+    /^whsec_/
+  );
+  await page
+    .getByRole('button', { name: 'Send test event to Browser receiver' })
+    .click();
+  // The .invalid host never resolves, so the attempt is reported and retried later.
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Test event not delivered' })
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Forget displayed secret' }).click();
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

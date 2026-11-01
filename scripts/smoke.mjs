@@ -149,6 +149,25 @@ try {
   });
   assert.equal(asset.response.status, 201);
   const id = asset.data.id;
+  const bearing = await request('/assets', {
+    method: 'POST',
+    body: { name: 'Smoke bearing', equipmentType: 'Bearing', parentId: id },
+  });
+  assert.equal(bearing.response.status, 201);
+  const tree = await request(`/assets/${bearing.data.id}/hierarchy`);
+  assert.deepEqual(
+    tree.data.ancestors.map((item) => item.name),
+    ['Smoke motor']
+  );
+  assert.equal(
+    (
+      await request(`/assets/${id}`, {
+        method: 'PATCH',
+        body: { parentId: bearing.data.id, version: 1 },
+      })
+    ).response.status,
+    409
+  );
   assert.equal(
     (
       await request('/assets', {
@@ -238,7 +257,7 @@ try {
   assert.equal(exported.status, 200);
   const portable = await exported.json();
   assert.equal(portable.format, 'factorymind.account-export');
-  assert.equal(portable.assets.length, 1);
+  assert.equal(portable.assets.length, 2);
   const scrape = await fetch(url + '/api/metrics', {
     headers: metricsToken ? { Authorization: 'Bearer ' + metricsToken } : {},
   });
@@ -270,6 +289,94 @@ try {
   const oee = await request('/oee');
   assert.equal(oee.data.runCount, 1);
   assert.equal(oee.data.downtime[0].reason, 'Changeover');
+  const part = await request('/parts', {
+    method: 'POST',
+    body: {
+      sku: 'SMOKE-1',
+      name: 'Smoke bearing',
+      unitCost: 10,
+      initialQuantity: 4,
+      reorderPoint: 5,
+    },
+  });
+  assert.equal(part.response.status, 201);
+  assert.equal(part.data.belowReorderPoint, true);
+  const receipt = await request(`/parts/${part.data.id}/transactions`, {
+    method: 'POST',
+    body: { kind: 'receive', quantity: 4, unitCost: 14 },
+  });
+  assert.equal(receipt.data.part.unitCost, 12);
+  const job = await request('/work-orders', {
+    method: 'POST',
+    body: { title: 'Smoke repair', assetId: id, maintenanceType: 'corrective' },
+  });
+  const booked = await request(`/work-orders/${job.data.id}/parts`, {
+    method: 'POST',
+    body: { partId: part.data.id, quantity: 2 },
+  });
+  assert.equal(booked.data.totals.partsCost, 24);
+  const logged = await request(`/work-orders/${job.data.id}/labor`, {
+    method: 'POST',
+    body: { technician: 'Smoke', hours: 1.5, hourlyRate: 40 },
+  });
+  assert.equal(logged.data.totals.totalCost, 84);
+  assert.equal((await request('/maintenance-costs')).data.totals.totalCost, 84);
+  const privateHook = await request('/account/webhooks', {
+    method: 'POST',
+    body: {
+      name: 'Metadata',
+      url: 'https://169.254.169.254/latest',
+      events: ['alert.opened'],
+      password,
+    },
+  });
+  assert.equal(privateHook.response.status, 400);
+  const hook = await request('/account/webhooks', {
+    method: 'POST',
+    body: {
+      name: 'Smoke receiver',
+      url: 'https://factorymind-smoke.invalid/hook',
+      events: ['work_order.completed'],
+      password,
+    },
+  });
+  assert.equal(hook.response.status, 201);
+  assert.match(hook.data.secret, /^whsec_/);
+  const step = await request(`/work-orders/${job.data.id}/checklist`, {
+    method: 'POST',
+    body: { description: 'Verify lockout' },
+  });
+  assert.equal(step.data.requiredOpen, 1);
+  await request(`/work-orders/${job.data.id}`, {
+    method: 'PATCH',
+    body: { status: 'in_progress', version: 1 },
+  });
+  const blocked = await request(`/work-orders/${job.data.id}`, {
+    method: 'PATCH',
+    body: { status: 'completed', version: 2 },
+  });
+  assert.equal(blocked.response.status, 409);
+  assert.equal(blocked.error.code, 'CHECKLIST_INCOMPLETE');
+  await request(
+    `/work-orders/${job.data.id}/checklist/${step.data.items[0].id}`,
+    { method: 'PATCH', body: { done: true } }
+  );
+  const finished = await request(`/work-orders/${job.data.id}`, {
+    method: 'PATCH',
+    body: { status: 'completed', version: 2 },
+  });
+  assert.equal(finished.data.status, 'completed');
+  const hookPath = `/account/webhooks/${hook.data.webhook.id}`;
+  const queued = await request(hookPath + '/deliveries');
+  assert.deepEqual(
+    queued.data.items.map((item) => item.event),
+    ['work_order.completed']
+  );
+  // The .invalid name never resolves, so attempts fail and are retried later.
+  const ping = await request(hookPath + '/test', { method: 'POST' });
+  assert.equal(ping.data.attempts, 1);
+  assert.equal(ping.data.status, 'pending');
+  assert.ok(ping.data.error);
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -347,7 +454,7 @@ try {
   );
   assert.equal((await request('/assets', { bearer })).response.status, 401);
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, webhooks, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

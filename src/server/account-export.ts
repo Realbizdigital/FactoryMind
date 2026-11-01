@@ -4,18 +4,23 @@ import { audit } from './audit';
 import { migrations, transaction } from './database';
 import { listTokens } from './integration-tokens';
 import {
+  checklistRow,
   getAlert,
   getAlertRule,
   getAsset,
   getOrder,
+  getPart,
   getProductionRun,
   getSchedule,
+  laborRow,
+  listWebhooks,
 } from './operations';
 import { consumeLimits } from './rate-limit';
 import { getReport } from './reports';
 
 export const EXPORT_TELEMETRY_LIMIT = 20000;
 export const EXPORT_AUDIT_LIMIT = 5000;
+export const EXPORT_HISTORY_LIMIT = 20000;
 
 const ids = (db: DatabaseSync, sql: string, ...values: (string | number)[]) =>
   db
@@ -45,6 +50,16 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
         `SELECT id FROM ${table} WHERE user_id = ? ORDER BY ${order}`,
         user.id
       );
+    const bounded = <T>(
+      sql: string,
+      map: (row: Record<string, unknown>) => T
+    ) => {
+      const rows = db.prepare(sql).all(user.id, EXPORT_HISTORY_LIMIT + 1);
+      return {
+        truncated: rows.length > EXPORT_HISTORY_LIMIT,
+        items: rows.slice(0, EXPORT_HISTORY_LIMIT).map(map),
+      };
+    };
     const telemetryRows = db
       .prepare(
         'SELECT id, asset_id, recorded_at, received_at, readings_json FROM telemetry WHERE user_id = ? ORDER BY recorded_at DESC, id DESC LIMIT ?'
@@ -74,7 +89,36 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       productionRuns: owned('production_runs', 'started_at, id').map((id) =>
         getProductionRun(db, user.id, id)
       ),
+      parts: owned('parts', 'sku, id').map((id) => getPart(db, user.id, id)),
+      partTransactions: bounded(
+        'SELECT * FROM part_transactions WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?',
+        (row) => ({
+          id: String(row.id),
+          partId: String(row.part_id),
+          workOrderId:
+            row.work_order_id === null ? null : String(row.work_order_id),
+          kind: String(row.kind),
+          quantity: Number(row.quantity),
+          unitCost: Number(row.unit_cost),
+          balanceAfter: Number(row.balance_after),
+          note: String(row.note),
+          createdAt: String(row.created_at),
+        })
+      ),
+      laborEntries: bounded(
+        'SELECT * FROM labor_entries WHERE user_id = ? ORDER BY performed_at DESC, id DESC LIMIT ?',
+        laborRow
+      ),
+      checklistItems: bounded(
+        'SELECT * FROM work_order_checklist WHERE user_id = ? ORDER BY work_order_id, position LIMIT ?',
+        (row) => ({
+          workOrderId: String(row.work_order_id),
+          ...checklistRow(row),
+        })
+      ),
       apiTokens: listTokens(db, user.id),
+      // Signing secrets are never exported.
+      webhooks: listWebhooks(db, user.id).items,
       telemetry: {
         truncated: telemetryRows.length > EXPORT_TELEMETRY_LIMIT,
         items: telemetryRows.slice(0, EXPORT_TELEMETRY_LIMIT).map((row) => ({

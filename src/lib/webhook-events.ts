@@ -1,0 +1,20 @@
+/** Events an account can subscribe a webhook to, with plain-language labels. */
+export const webhookEvents = [
+  'alert.opened',
+  'alert.reopened',
+  'alert.acknowledged',
+  'alert.resolved',
+  'work_order.created',
+  'work_order.completed',
+  'part.reorder_needed',
+] as const;
+export type WebhookEvent = (typeof webhookEvents)[number];
+export const webhookEventLabels: Record<WebhookEvent, string> = {
+  'alert.opened': 'Alert opened',
+  'alert.reopened': 'Alert reopened',
+  'alert.acknowledged': 'Alert acknowledged',
+  'alert.resolved': 'Alert resolved',
+  'work_order.created': 'Work order created',
+  'work_order.completed': 'Work order completed',
+  'part.reorder_needed': 'Part reached its reorder point',
+};
