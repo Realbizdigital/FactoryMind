@@ -263,13 +263,13 @@ describe('part import limits and concurrency', () => {
   it('keeps opening balances within the stock ledger limit', () => {
     const bearing = add({ sku: 'B-1' });
     const stamp = new Date(fixture.now()).toISOString();
-    transaction(fixture.db, () => {
-      const insert = fixture.db.prepare(
-        "INSERT INTO part_transactions (id, user_id, part_id, work_order_id, kind, quantity, unit_cost, balance_after, note, created_at) VALUES (?, ?, ?, NULL, 'adjust', 1, 0, 1, 'Filler', ?)"
-      );
-      for (let index = 0; index < PART_TRANSACTION_LIMIT - 1; index += 1)
-        insert.run(randomUUID(), fixture.alice.id, bearing.id, stamp);
-    });
+    // Generated inside SQLite with ascending IDs: 200,000 single inserts with random IDs
+    // outlast the test timeout under coverage on a loaded machine.
+    fixture.db
+      .prepare(
+        "WITH RECURSIVE filler(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM filler WHERE n < ?) INSERT INTO part_transactions (id, user_id, part_id, work_order_id, kind, quantity, unit_cost, balance_after, note, created_at) SELECT printf('filler-%06d', n), ?, ?, NULL, 'adjust', 1, 0, 1, 'Filler', ? FROM filler"
+      )
+      .run(PART_TRANSACTION_LIMIT - 1, fixture.alice.id, bearing.id, stamp);
     const report = run(
       csv('sku,name,initial_quantity', 'N-1,New,1', 'N-2,New,', 'N-3,New,2')
     );
