@@ -592,6 +592,18 @@ export const oeeFiltersSchema = z
 export type ProductionRunInput = z.infer<typeof productionRunSchema>;
 const quantity = z.number().finite().positive().max(1e9);
 const money = z.number().finite().min(0).max(1e9);
+/**
+ * 0 for none; otherwise at least 0.001, like meter intervals, so the suggestion of whole
+ * multiples that clears a reorder point of up to 1e9 stays an exact, finite count.
+ */
+const reorderQuantity = z
+  .number()
+  .finite()
+  .max(1e9)
+  .refine(
+    (value) => value === 0 || value >= 0.001,
+    'Use 0 for no reorder quantity, or at least 0.001.'
+  );
 export const partSchema = z
   .object({
     sku: z.string().trim().min(1).max(64),
@@ -600,7 +612,7 @@ export const partSchema = z
     unitCost: money.default(0),
     initialQuantity: z.number().finite().min(0).max(1e9).default(0),
     reorderPoint: z.number().finite().min(0).max(1e9).default(0),
-    reorderQuantity: z.number().finite().min(0).max(1e9).default(0),
+    reorderQuantity: reorderQuantity.default(0),
     location: z.string().trim().max(120).default(''),
   })
   .strict();
@@ -611,7 +623,7 @@ export const partPatchSchema = z
     unit: z.string().trim().min(1).max(16).optional(),
     unitCost: money.optional(),
     reorderPoint: z.number().finite().min(0).max(1e9).optional(),
-    reorderQuantity: z.number().finite().min(0).max(1e9).optional(),
+    reorderQuantity: reorderQuantity.optional(),
     location: z.string().trim().max(120).optional(),
     active: z.boolean().optional(),
     version: z.number().int().positive(),
@@ -660,7 +672,7 @@ const supplierName = z.string().trim().min(1).max(120);
 const supplierReference = z.string().trim().max(64);
 const purchaseNote = z.string().trim().max(1000);
 const expectedAt = z.string().datetime({ offset: true }).nullable();
-const purchaseLinesSchema = z
+export const purchaseLinesSchema = z
   .array(
     z
       .object({
@@ -735,8 +747,9 @@ export const purchaseReceiptSchema = z
         (lines) => distinct(lines.map((line) => line.lineId)),
         'List each line once.'
       ),
-    receivedAt: z.string().datetime({ offset: true }).optional(),
     note: z.string().trim().max(500).default(''),
+    /** The order version the receipt was entered against, so a retry cannot post twice. */
+    version: z.number().int().positive(),
   })
   .strict();
 export const reorderDraftSchema = z

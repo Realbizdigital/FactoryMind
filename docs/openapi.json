@@ -18348,7 +18348,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Fits a two-parameter Weibull distribution to lives traced from completed work orders: a failure is a completed order that is corrective or has a problem code, a completed preventive order ends a life as a suspension, and so does the time from the last renewal to until. Reports median-rank regression and maximum likelihood fits, the headline fit (likelihood from 10 failures), MTTF, B10 life, survival, the failure pattern and, with both costs, the age-replacement interval of least cost. At most 20,000 orders are read.",
+        "description": "Fits a two-parameter Weibull distribution to lives traced from completed work orders: a failure is a completed order that is corrective or has a problem code, a completed preventive order ends a life as a suspension, and so does the time from the last renewal to until. Reports median-rank regression and maximum likelihood fits, the headline fit (likelihood from 10 failures), MTTF, B10 life, survival, the failure pattern and, with both costs, the age-replacement interval of least cost. Lives without spread (a shape above 20) or spanning many orders of magnitude (below 0.1) give insufficient-data. An interval is recommended only for wear-out (beta above 1.05) and at least one hour. At most 20,000 orders are read.",
         "x-required-scope": "work-orders:read",
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
@@ -19375,7 +19375,7 @@
             "sessionCookie": []
           }
         ],
-        "description": "Session only, for the owner and admins. Read-only: computed on each request from the workspace two-factor settings, API tokens, webhooks, stored secrets, invitations, the owner's sessions and the audit chain. Never returns secrets, token values or hashes.",
+        "description": "Session only, for the owner and admins. Read-only: computed on each request from the workspace two-factor settings, API tokens, webhooks, stored secrets, invitations, the owner's sessions and the audit chain. Never returns secrets, token values or hashes. The owner's own sign-in security is for the owner only: admins get neither a finding nor a pass for owner-mfa-off and owner-sessions-many, and their secrets-unencrypted count leaves out the owner's two-factor seeds.",
         "x-workspace-access": "admin"
       }
     },
@@ -19785,7 +19785,7 @@
                   "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/PurchaseOrderDetail"
+                      "$ref": "#/components/schemas/ReorderDraft"
                     },
                     "requestId": {
                       "type": "string",
@@ -19917,7 +19917,7 @@
             "integrationToken": []
           }
         ],
-        "description": "One line per part that needs reordering, at its suggestedOrderQuantity and current average cost. 409 NOTHING_TO_ORDER when there is none and LINE_LIMIT when more than 200 parts qualify.",
+        "description": "One line per part that needs reordering, at its suggestedOrderQuantity and current average cost. Parts already on an open draft are left out and listed in skipped. 409 NOTHING_TO_ORDER when no part needs ordering, ALREADY_DRAFTED when every one is already on a draft, and LINE_LIMIT when more than 200 parts are left to order.",
         "x-required-scope": "inventory:write",
         "requestBody": {
           "required": true,
@@ -20257,7 +20257,7 @@
             "integrationToken": []
           }
         ],
-        "description": "409 VERSION_CONFLICT for a stale version, ORDER_NOT_DRAFT for edits after placing, INVALID_TRANSITION and PART_INACTIVE. Cancelling keeps receipts and closes the remainder.",
+        "description": "409 VERSION_CONFLICT for a stale version, ORDER_NOT_DRAFT for edits after placing, INVALID_TRANSITION and PART_INACTIVE. Placing returns 409 ALREADY_ON_ORDER when a part's stock is at or below its reorder point but another placed order already lifts stock plus on order above it. Cancelling keeps receipts and closes the remainder.",
         "x-required-scope": "inventory:write",
         "requestBody": {
           "required": true,
@@ -20438,7 +20438,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Posts a receipt per line to the stock ledger in one transaction. 409 ORDER_NOT_PLACED, ORDER_CLOSED or OVER_RECEIPT; 400 INVALID_TIMESTAMP.",
+        "description": "Posts a receipt per line to the stock ledger in one transaction, dated now. 409 VERSION_CONFLICT for a stale version (a retried receipt), ORDER_NOT_PLACED, ORDER_CLOSED or OVER_RECEIPT.",
         "x-required-scope": "inventory:write",
         "requestBody": {
           "required": true,
@@ -20821,7 +20821,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Every workspace role may report. The reporter comes from the session or token. 409 DUPLICATE_REQUEST with error.existingId when an open request for the same asset (or for no asset) with the same title, ignoring case, punctuation and spacing, was reported in the last 24 hours; OPEN_REQUEST_LIMIT at 1,000 open and STORAGE_LIMIT at 10,000 requests per account. 30 reports per hour per person or token (429).",
+        "description": "Every workspace role may report. The reporter comes from the session or token. 409 DUPLICATE_REQUEST (with error.existingId and the request number for callers holding work-orders:read, which every role has) when an open request for the same asset (or for no asset) with the same title, ignoring case, punctuation and spacing, was reported in the last 24 hours; OPEN_REQUEST_LIMIT at 1,000 open and STORAGE_LIMIT at 10,000 requests per account. 30 reports per hour per person or token (429).",
         "x-required-scope": "requests:write",
         "requestBody": {
           "required": true,
@@ -22427,7 +22427,7 @@
               "existingId": {
                 "type": "string",
                 "format": "uuid",
-                "description": "With 409 DUPLICATE_REQUEST: the open request that already reports the problem."
+                "description": "With 409 DUPLICATE_REQUEST, for callers who may read requests (work-orders:read): the open request that already reports the problem."
               }
             },
             "required": ["code", "message"],
@@ -24741,9 +24741,18 @@
             "default": 0
           },
           "reorderQuantity": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 0
+              },
+              {
+                "type": "number",
+                "minimum": 0.001,
+                "maximum": 1000000000
+              }
+            ],
+            "description": "0 for none, otherwise at least 0.001.",
             "default": 0
           },
           "location": {
@@ -24786,9 +24795,18 @@
             "maximum": 1000000000
           },
           "reorderQuantity": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000000
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 0
+              },
+              {
+                "type": "number",
+                "minimum": 0.001,
+                "maximum": 1000000000
+              }
+            ],
+            "description": "0 for none, otherwise at least 0.001."
           },
           "location": {
             "type": "string",
@@ -24848,7 +24866,8 @@
           "reorderQuantity": {
             "type": "number",
             "minimum": 0,
-            "maximum": 1000000000
+            "maximum": 1000000000,
+            "description": "0 for none. Values below 0.001 can only remain from before 0.8."
           },
           "location": {
             "type": "string",
@@ -24875,7 +24894,7 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1000000000,
-            "description": "When reorderNeeded, enough to lift onHand + onOrder above the reorder point: the fewest whole multiples of reorderQuantity that clear the gap, or the gap plus 1 when reorderQuantity is 0. Otherwise 0."
+            "description": "When reorderNeeded, enough to lift onHand + onOrder above the reorder point: the fewest whole multiples of reorderQuantity that clear the gap, or the gap plus 1 when reorderQuantity is 0, at most 1e9 (the most one purchase order line takes). Otherwise 0."
           },
           "stockValue": {
             "type": "number",
@@ -26627,7 +26646,7 @@
           "status": {
             "type": "string",
             "enum": ["fitted", "insufficient-data"],
-            "description": "A fit needs at least 3 failures with distinct lives."
+            "description": "A fit needs at least 3 failures with distinct lives and a headline shape between 0.1 and 20; interpretation says why otherwise."
           },
           "regression": {
             "type": ["object", "null"],
@@ -26681,7 +26700,8 @@
               },
               "method": {
                 "type": "string",
-                "enum": ["median-rank-regression", "maximum-likelihood"]
+                "enum": ["median-rank-regression", "maximum-likelihood"],
+                "description": "maximum-likelihood from 10 failures, unless that fit has no solution; median-rank regression otherwise."
               }
             },
             "required": ["beta", "eta", "method"],
@@ -26734,7 +26754,7 @@
               },
               "reason": {
                 "type": ["string", "null"],
-                "description": "Why no interval is recommended: beta of 1 or less, a failure no dearer than a planned replacement, or a saving under 1%."
+                "description": "Why no interval is recommended: no wear-out (beta of 1.05 or less), a failure no dearer than a planned replacement, a saving under 1%, or a cheapest age under one hour."
               },
               "hours": {
                 "type": ["number", "null"],
@@ -27268,7 +27288,7 @@
                 "audit-unchained"
               ]
             },
-            "description": "Checks that found nothing, in report order."
+            "description": "Checks that found nothing, in report order. An admin's report omits the owner-only checks from both lists."
           }
         },
         "required": ["score", "grade", "checkedAt", "findings", "passed"],
@@ -27452,18 +27472,19 @@
               "additionalProperties": false
             }
           },
-          "receivedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Default now; not before the order was placed or more than five minutes ahead."
-          },
           "note": {
             "type": "string",
             "maxLength": 500,
             "default": ""
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The order version the receipt was entered against. A retried receipt carries an old version and is refused with 409 VERSION_CONFLICT instead of posting twice."
           }
         },
-        "required": ["lines"],
+        "required": ["lines", "version"],
         "additionalProperties": false
       },
       "PurchaseOrder": {
@@ -27518,7 +27539,7 @@
           "closedAt": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "When the last receipt completed the order, or when it was cancelled."
+            "description": "When the last receipt completed the order, which is also when its ledger movements are dated, or when it was cancelled."
           },
           "lineCount": {
             "type": "integer",
@@ -27687,7 +27708,7 @@
           "closedAt": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "When the last receipt completed the order, or when it was cancelled."
+            "description": "When the last receipt completed the order, which is also when its ledger movements are dated, or when it was cancelled."
           },
           "lineCount": {
             "type": "integer",
@@ -27743,6 +27764,152 @@
           "createdAt",
           "updatedAt",
           "lines"
+        ],
+        "additionalProperties": false
+      },
+      "ReorderDraft": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^PO-\\d{6,}$",
+            "description": "Allocated per account in creation order."
+          },
+          "supplier": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "supplierReference": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The supplier's quotation or order reference."
+          },
+          "supplierEmail": {
+            "type": ["string", "null"],
+            "format": "email",
+            "maxLength": 254
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "ordered",
+              "partially_received",
+              "received",
+              "cancelled"
+            ]
+          },
+          "expectedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "orderedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the last receipt completed the order, or when it was cancelled."
+          },
+          "lineCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "totalCost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Sum of quantity x unit cost, rounded to cents."
+          },
+          "receivedCost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Sum of received quantity x unit cost, rounded to cents."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lines": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/PurchaseOrderLine"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "maxItems": 5000,
+            "description": "Parts that needed ordering but are already listed on an open draft, which is named; they are left out of this draft.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "partId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sku": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "purchaseOrderId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "purchaseOrderNumber": {
+                  "type": "string",
+                  "pattern": "^PO-\\d{6,}$"
+                }
+              },
+              "required": [
+                "partId",
+                "sku",
+                "purchaseOrderId",
+                "purchaseOrderNumber"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "supplier",
+          "supplierReference",
+          "supplierEmail",
+          "status",
+          "expectedAt",
+          "note",
+          "orderedAt",
+          "closedAt",
+          "lineCount",
+          "totalCost",
+          "receivedCost",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "lines",
+          "skipped"
         ],
         "additionalProperties": false
       },

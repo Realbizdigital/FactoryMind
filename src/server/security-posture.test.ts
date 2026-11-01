@@ -432,8 +432,10 @@ describe('access', () => {
     const admin = await posture(fixture.bob.cookie);
     const summary = (report: PostureReport) =>
       report.findings.map(({ id, count }) => [id, count]);
-    expect(summary(admin)).toEqual(summary(owner));
-    expect(admin.score).toBe(owner.score);
+    expect(summary(admin)).toEqual(
+      summary(owner).filter(([id]) => id !== 'owner-mfa-off')
+    );
+    expect(admin.score).toBe(postureScore(admin.findings));
     // Admins see the members they manage, but not the owner's credentials by name.
     expect(finding(owner, 'tokens-expiring')?.detail).toMatch(/: Auditor\.$/);
     expect(finding(owner, 'webhook-secrets-stale')?.detail).toMatch(
@@ -460,6 +462,50 @@ describe('access', () => {
       (await fixture.request('/account/security-posture', { cookie: '' }))
         .status
     ).toBe(401);
+  });
+
+  it("keeps the owner's own sign-in security out of an admin's report", async () => {
+    // A pending owner seed in plain text, the owner at the session limit, no second factor.
+    useKeyRing(loadKeyRing({}));
+    await data(alice()('/auth/mfa/setup', { password: PASSWORD }));
+    const extra = fixture.db.prepare(
+      'INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms, id) VALUES (?, ?, ?, ?, ?)'
+    );
+    for (let index = 1; index < SESSION_LIMIT; index += 1)
+      extra.run(
+        digest(randomUUID()),
+        fixture.alice.id,
+        fixture.now(),
+        fixture.now() + 3600000,
+        randomUUID()
+      );
+    await join('admin');
+    const ownerOnly = ['owner-mfa-off', 'owner-sessions-many'];
+    const owner = await posture();
+    expect(ids(owner)).toEqual(expect.arrayContaining(ownerOnly));
+    expect(finding(owner, 'secrets-unencrypted')?.count).toBe(1);
+    const admin = await posture(fixture.bob.cookie);
+    for (const id of ownerOnly) {
+      expect(ids(admin)).not.toContain(id);
+      expect(admin.passed).not.toContain(id);
+    }
+    // The pending seed is the owner's two-factor state: admins count webhook secrets only.
+    expect(admin.passed).toContain('secrets-unencrypted');
+    await webhook('Pager');
+    expect(
+      finding(await posture(fixture.bob.cookie), 'secrets-unencrypted')
+    ).toMatchObject({
+      count: 1,
+      detail: expect.stringMatching(
+        /^The server has no usable encryption key, so 1 webhook signing secret of this workspace is stored/
+      ),
+    });
+    expect(finding(await posture(), 'secrets-unencrypted')?.count).toBe(2);
+    // Enrolling changes nothing an admin can see.
+    const before = await posture(fixture.bob.cookie);
+    await enrol(fixture.alice.cookie);
+    const after = await posture(fixture.bob.cookie);
+    expect({ ...after, checkedAt: before.checkedAt }).toEqual(before);
   });
 
   it('reviews only the workspace the session acts in', async () => {

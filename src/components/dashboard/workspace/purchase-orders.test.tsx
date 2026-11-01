@@ -111,9 +111,22 @@ const sentBody = (call: number) =>
   JSON.parse(String(vi.mocked(apiRequest).mock.calls[call][1]?.body));
 
 it('lists orders with status and totals and drafts one from the reorder suggestions', async () => {
-  vi.mocked(apiRequest).mockResolvedValue(
-    detail({ number: 'PO-000004', lineCount: 3 }) as never
-  );
+  vi.mocked(apiRequest)
+    .mockResolvedValueOnce({
+      ...detail({ number: 'PO-000004', lineCount: 3 }),
+      skipped: [],
+    } as never)
+    .mockResolvedValueOnce({
+      ...detail({ number: 'PO-000005', lineCount: 1 }),
+      skipped: [
+        {
+          partId: 'p9',
+          sku: 'SEAL-1',
+          purchaseOrderId: 'po4',
+          purchaseOrderNumber: 'PO-000004',
+        },
+      ],
+    } as never);
   view([
     header(),
     header({
@@ -165,6 +178,16 @@ it('lists orders with status and totals and drafts one from the reorder suggesti
   });
   expect(screen.getByLabelText('Supplier for the reorder draft')).toHaveValue(
     ''
+  );
+  // A second planner's draft leaves out what the first one already lists.
+  fill('Supplier for the reorder draft', 'Seal House');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Draft order from reorder suggestions' })
+  );
+  await waitFor(() =>
+    expect(messages.at(-1)).toBe(
+      'Drafted PO-000005 with 1 line from the reorder suggestions. Left out, already on a draft: SEAL-1 (PO-000004).'
+    )
   );
   cleanup();
   view([]);
@@ -322,6 +345,7 @@ it('receives quantities per line and refuses an empty receipt', async () => {
     body: JSON.stringify({
       lines: [{ lineId: 'l1', quantity: 5 }],
       note: 'DN-1',
+      version: 3,
     }),
   });
   const next = screen.getByLabelText('Receive BRG-6204 on PO-000002');
@@ -341,6 +365,8 @@ it('receives quantities per line and refuses an empty receipt', async () => {
   await waitFor(() =>
     expect(messages.at(-1)).toBe('PO-000002 received in full; stock updated.')
   );
+  // Each receipt is entered against the version it was shown, so a retry cannot repeat it.
+  expect(sentBody(2)).toMatchObject({ version: 4 });
   expect(screen.getByText(/Received on/)).toHaveTextContent(
     'Received on 2026-11-02.'
   );

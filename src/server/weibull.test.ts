@@ -351,7 +351,19 @@ describe('Weibull life analysis', () => {
     expect(random.interpretation).not.toContain('straight line');
     expect(random.interval).toMatchObject({
       recommended: false,
-      reason: expect.stringMatching(/^Replacing on age cannot lower cost/),
+      reason: expect.stringMatching(/^Replacing on age pays only for wear-out/),
+    });
+    // At the edge of random failure no interval is offered, however dear a failure.
+    const edge = await run(
+      'Edge',
+      quantiles(1.04, 1000, 6),
+      '&preventiveCost=1&correctiveCost=1000'
+    );
+    expect(edge.pattern).toBe('random');
+    expect(edge.interval).toMatchObject({
+      recommended: false,
+      hours: null,
+      reason: expect.stringMatching(/^Replacing on age pays only for wear-out/),
     });
     const wearOut = await run(
       'Worn',
@@ -370,8 +382,81 @@ describe('Weibull life analysis', () => {
     const identical = await run('Batch', [10, 10, 10]);
     expect(identical.status).toBe('insufficient-data');
     expect(identical.interpretation).toMatch(
-      /^All 3 failures came after the same time in service/
+      /^The 3 failures came after the same, or almost the same, time in service/
     );
+  });
+
+  it('reports no fit or interval for lives without spread, and no interval under an hour', async () => {
+    // A site-wide event: pumps registered together each logged a failure seconds apart.
+    const start = fixture.now() - 1100 * HOUR;
+    for (const count of [3, 12]) {
+      const type = 'Booster ' + count;
+      for (let index = 0; index < count; index += 1) {
+        const pump = await asset(`${type} #${index}`, type);
+        fixture.db
+          .prepare('UPDATE assets SET created_at = ? WHERE id = ?')
+          .run(iso(start), pump.id);
+        storeOrder(
+          pump.id,
+          'corrective',
+          null,
+          start + 1000 * HOUR + index * 5000,
+          start + 1001 * HOUR
+        );
+      }
+      const report = await weibull(
+        `equipmentType=${encodeURIComponent(type)}&since=${iso(start)}&until=${iso(start + 1002 * HOUR)}&preventiveCost=100&correctiveCost=1000`
+      );
+      expect(report).toMatchObject({
+        status: 'insufficient-data',
+        headline: null,
+        regression: null,
+        likelihood: null,
+        derived: null,
+        pattern: null,
+        interval: null,
+        data: { failures: count },
+      });
+      expect(report.interpretation).toMatch(
+        new RegExp(
+          `^The ${count} failures came after the same, or almost the same, time in service`
+        )
+      );
+    }
+    // A millisecond, an hour and over two years: no single failure mode spreads so far.
+    const spread = await history(
+      'Mixed',
+      Date.parse('2023-01-01T00:00:00.000Z'),
+      [1 / HOUR, 1, 20000]
+    );
+    const mixed = await weibull(
+      `assetId=${spread.id}&until=${iso(spread.end)}&preventiveCost=1&correctiveCost=10`
+    );
+    expect(mixed).toMatchObject({
+      status: 'insufficient-data',
+      headline: null,
+      interval: null,
+    });
+    expect(mixed.interpretation).toMatch(
+      /^The lives of the 3 failures spread over so many orders of magnitude that the shape β would be below 0\.1/
+    );
+    // The cheapest age would be minutes: no schedule can follow it.
+    const { id, end } = await history(
+      'Fragile',
+      Date.parse('2024-01-01T00:00:00.000Z'),
+      quantiles(1.2, 1000, 6)
+    );
+    const report = await weibull(
+      `assetId=${id}&until=${iso(end)}&preventiveCost=0.001&correctiveCost=1000000000`
+    );
+    expect(report.pattern).toBe('wear-out');
+    expect(report.interval).toMatchObject({
+      recommended: false,
+      hours: null,
+      reason: expect.stringMatching(
+        /^The cheapest replacement age is under 1 hour/
+      ),
+    });
   });
 
   it('bounds the orders read and the probability plot', async () => {

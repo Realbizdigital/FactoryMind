@@ -57,8 +57,15 @@ export type WorkRequest = {
   createdAt: string;
   updatedAt: string;
 };
-/** The member acting in the workspace (null for its owner) and the API token used, if any. */
-export type RequestActor = { memberId: string | null; tokenId: string | null };
+/**
+ * The member acting in the workspace (null for its owner), the API token used, if any,
+ * and whether they may read requests (work-orders:read).
+ */
+export type RequestActor = {
+  memberId: string | null;
+  tokenId: string | null;
+  readsRequests: boolean;
+};
 
 const PRIORITY: Record<WorkRequestUrgency, OrderInput['priority']> = {
   low: 'low',
@@ -163,12 +170,17 @@ export function allWorkRequests(db: DatabaseSync, userId: string) {
     .map(workRequest);
 }
 
-/** A line of operators reporting one fault should not open ten requests. */
+/**
+ * A line of operators reporting one fault should not open ten requests. The existing
+ * request is identified only to callers who may read requests: a reporting-only token
+ * learns that the problem is known, not which request holds it.
+ */
 function assertNotDuplicate(
   db: DatabaseSync,
   userId: string,
   assetId: string | null,
   key: string,
+  reveal: boolean,
   now: number
 ) {
   const existing = db
@@ -182,6 +194,12 @@ function assertNotDuplicate(
       new Date(now - DUPLICATE_WINDOW_MS).toISOString()
     );
   if (!existing) return;
+  if (!reveal)
+    throw new ApiError(
+      409,
+      'DUPLICATE_REQUEST',
+      'This problem is already reported and waiting for triage.'
+    );
   const error = new ApiError(
     409,
     'DUPLICATE_REQUEST',
@@ -229,7 +247,14 @@ export function createWorkRequest(
   return transaction(db, () => {
     if (input.assetId) getAsset(db, userId, input.assetId);
     const key = titleKey(input.title);
-    assertNotDuplicate(db, userId, input.assetId, key, now);
+    assertNotDuplicate(
+      db,
+      userId,
+      input.assetId,
+      key,
+      actor.readsRequests,
+      now
+    );
     assertCapacity(db, userId);
     const number = Number(
       db

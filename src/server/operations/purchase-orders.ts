@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { z } from 'zod';
-import type {
-  PurchaseOrderInput,
-  purchaseOrderFiltersSchema,
-  purchaseOrderPatchSchema,
-  purchaseReceiptSchema,
-  reorderDraftSchema,
+import {
+  purchaseLinesSchema,
+  type PurchaseOrderInput,
+  type purchaseOrderFiltersSchema,
+  type purchaseOrderPatchSchema,
+  type purchaseReceiptSchema,
+  type reorderDraftSchema,
 } from '../contracts';
 import { audit } from '../audit';
 import { transaction } from '../database';
@@ -68,12 +69,25 @@ export type PurchaseOrderLine = {
 export type PurchaseOrderDetail = PurchaseOrder & {
   lines: PurchaseOrderLine[];
 };
+/** A part that needed ordering but was left out because an open draft already lists it. */
+export type DraftedPart = {
+  partId: string;
+  sku: string;
+  purchaseOrderId: string;
+  purchaseOrderNumber: string;
+};
+export type ReorderDraft = PurchaseOrderDetail & { skipped: DraftedPart[] };
 type LineInput = { partId: string; quantity: number; unitCost?: number };
 type Line = { partId: string; quantity: number; unitCost: number };
 
 const OPEN = "('draft','ordered','partially_received')";
-const SELECT_ORDER =
-  'SELECT o.*, count(l.id) AS line_count, coalesce(sum(l.quantity * l.unit_cost), 0) AS total_cost, coalesce(sum(l.received_quantity * l.unit_cost), 0) AS received_cost FROM purchase_orders o LEFT JOIN purchase_order_lines l ON l.purchase_order_id = o.id AND l.user_id = o.user_id';
+/**
+ * Orders with their line totals. `orders` chooses the orders, with any LIMIT, before
+ * their lines are aggregated through purchase_order_lines_order, so a page costs its own
+ * lines rather than every line of the account.
+ */
+const withTotals = (orders: string, direction: 'ASC' | 'DESC' = 'DESC') =>
+  `SELECT o.*, count(l.id) AS line_count, coalesce(sum(l.quantity * l.unit_cost), 0) AS total_cost, coalesce(sum(l.received_quantity * l.unit_cost), 0) AS received_cost FROM (${orders}) o LEFT JOIN purchase_order_lines l ON l.user_id = o.user_id AND l.purchase_order_id = o.id GROUP BY o.number ORDER BY o.number ${direction}`;
 const transitions: Record<PurchaseOrderStatus, PurchaseOrderStatus[]> = {
   draft: ['ordered', 'cancelled'],
   ordered: ['cancelled'],
@@ -157,7 +171,9 @@ export function getPurchaseOrder(
   id: string
 ): PurchaseOrderDetail {
   const row = db
-    .prepare(SELECT_ORDER + ' WHERE o.id = ? AND o.user_id = ? GROUP BY o.id')
+    .prepare(
+      withTotals('SELECT * FROM purchase_orders WHERE id = ? AND user_id = ?')
+    )
     .get(id, userId);
   if (!row) throw notFound();
   const order = purchaseOrder(row);
@@ -195,7 +211,9 @@ export function listPurchaseOrders(
   return {
     items: db
       .prepare(
-        `${SELECT_ORDER} WHERE ${clause} GROUP BY o.id ORDER BY o.number DESC LIMIT ? OFFSET ?`
+        withTotals(
+          `SELECT o.* FROM purchase_orders o WHERE ${clause} ORDER BY o.number DESC LIMIT ? OFFSET ?`
+        )
       )
       .all(...args, filters.limit, filters.offset)
       .map(purchaseOrder),
@@ -215,7 +233,7 @@ export function listPurchaseOrders(
 export function allPurchaseOrders(db: DatabaseSync, userId: string) {
   return db
     .prepare(
-      SELECT_ORDER + ' WHERE o.user_id = ? GROUP BY o.id ORDER BY o.number'
+      withTotals('SELECT * FROM purchase_orders WHERE user_id = ?', 'ASC')
     )
     .all(userId)
     .map(purchaseOrder);
@@ -352,15 +370,38 @@ export function createPurchaseOrder(
 }
 
 /**
+ * The open draft each part is listed on, the oldest when several are. Drafts are not on
+ * order, so this is what keeps two reorder drafts from covering the same need. At most
+ * the open-order limit of drafts with 200 lines each are read.
+ */
+function draftedParts(db: DatabaseSync, userId: string) {
+  const drafted = new Map<string, { id: string; number: string }>();
+  // CROSS JOIN keeps the drafts outermost, reached through the status index.
+  const rows = db
+    .prepare(
+      "SELECT l.part_id, o.id, o.number FROM purchase_orders o CROSS JOIN purchase_order_lines l ON l.user_id = o.user_id AND l.purchase_order_id = o.id WHERE o.user_id = ? AND o.status = 'draft' ORDER BY o.number DESC"
+    )
+    .all(userId);
+  for (const row of rows)
+    drafted.set(String(row.part_id), {
+      id: String(row.id),
+      number: orderNumber(Number(row.number)),
+    });
+  return drafted;
+}
+
+/**
  * Draft one order for the parts that need ordering, each for its suggested quantity (which
- * lifts on hand plus on order above the reorder point) at its current average cost.
+ * lifts on hand plus on order above the reorder point) at its current average cost. Parts
+ * already on an open draft are left out and reported in `skipped`, so two planners
+ * drafting from the same suggestions do not order the same need twice.
  */
 export function draftReorderPurchase(
   db: DatabaseSync,
   userId: string,
   input: z.infer<typeof reorderDraftSchema>,
   now = Date.now()
-) {
+): ReorderDraft {
   return transaction(db, () => {
     const candidates = input.partIds
       ? input.partIds.map((id) => getPart(db, userId, id))
@@ -372,12 +413,42 @@ export function draftReorderPurchase(
         'NOTHING_TO_ORDER',
         'Nothing needs ordering: no active part has stock plus open purchase orders at or below its reorder point.'
       );
-    if (needed.length > PURCHASE_ORDER_LINE_LIMIT)
+    const drafted = draftedParts(db, userId);
+    const skipped: DraftedPart[] = [];
+    const wanted = needed.filter((item) => {
+      const draft = drafted.get(item.id);
+      if (draft)
+        skipped.push({
+          partId: item.id,
+          sku: item.sku,
+          purchaseOrderId: draft.id,
+          purchaseOrderNumber: draft.number,
+        });
+      return !draft;
+    });
+    if (!wanted.length) {
+      const numbers = [
+        ...new Set(skipped.map((part) => part.purchaseOrderNumber)),
+      ];
+      throw new ApiError(
+        409,
+        'ALREADY_DRAFTED',
+        `Every part that needs ordering is already on an open draft (${numbers.slice(0, 5).join(', ')}${numbers.length > 5 ? ' and more' : ''}). Place or cancel those drafts first.`
+      );
+    }
+    if (wanted.length > PURCHASE_ORDER_LINE_LIMIT)
       throw new ApiError(
         409,
         'LINE_LIMIT',
-        `${needed.length} parts need ordering, but an order holds at most ${PURCHASE_ORDER_LINE_LIMIT} lines. Choose the parts with partIds.`
+        `${wanted.length} parts need ordering, but an order holds at most ${PURCHASE_ORDER_LINE_LIMIT} lines. Choose the parts with partIds.`
       );
+    const lines = wanted.map((item) => ({
+      partId: item.id,
+      quantity: item.suggestedOrderQuantity,
+      unitCost: item.unitCost,
+    }));
+    // Suggested lines meet the same limits as lines entered by hand.
+    purchaseLinesSchema.parse(lines);
     const id = insertDraft(
       db,
       userId,
@@ -388,35 +459,55 @@ export function draftReorderPurchase(
         expectedAt: null,
         note: '',
       },
-      needed.map((item) => ({
-        partId: item.id,
-        quantity: item.suggestedOrderQuantity,
-        unitCost: item.unitCost,
-      })),
+      lines,
       'reorder',
       now
     );
-    return getPurchaseOrder(db, userId, id);
+    return { ...getPurchaseOrder(db, userId, id), skipped };
   });
 }
 
-/** Every part on an order must still be active when it is placed. */
-function assertOrderable(
+/**
+ * Checks before a draft is placed: every part must still be active, and none may already
+ * be covered by another placed order. Drafts are not on order, so a draft prepared while
+ * a part needed ordering can arrive after another order met that need; placing it would
+ * order the part twice. A part counts as covered when its stock is at or below the
+ * reorder point but stock plus what is on order is above it.
+ */
+function assertPlaceable(
   db: DatabaseSync,
   userId: string,
   order: PurchaseOrder
 ) {
-  const inactive = db
+  const lines = db
     .prepare(
-      'SELECT p.sku FROM purchase_order_lines l JOIN parts p ON p.id = l.part_id AND p.user_id = l.user_id WHERE l.user_id = ? AND l.purchase_order_id = ? AND p.active = 0 ORDER BY l.position LIMIT 1'
+      'SELECT l.part_id, p.sku, p.active FROM purchase_order_lines l JOIN parts p ON p.id = l.part_id AND p.user_id = l.user_id WHERE l.user_id = ? AND l.purchase_order_id = ? ORDER BY l.position'
     )
-    .get(userId, order.id);
+    .all(userId, order.id);
+  const inactive = lines.find((line) => Number(line.active) === 0);
   if (inactive)
     throw new ApiError(
       409,
       'PART_INACTIVE',
       `Reactivate ${String(inactive.sku)} or remove it from ${order.number} before placing the order.`
     );
+  for (const line of lines) {
+    const item = getPart(db, userId, String(line.part_id));
+    if (!item.belowReorderPoint || item.reorderNeeded) continue;
+    // CROSS JOIN walks the placed open orders (at most the open-order limit), not the
+    // part's whole order history.
+    const covering = db
+      .prepare(
+        "SELECT min(o.number) AS number FROM purchase_orders o CROSS JOIN purchase_order_lines l ON l.purchase_order_id = o.id AND l.user_id = o.user_id WHERE o.user_id = ? AND o.status IN ('ordered','partially_received') AND l.part_id = ?"
+      )
+      .get(userId, item.id)!;
+    const other = orderNumber(Number(covering.number));
+    throw new ApiError(
+      409,
+      'ALREADY_ON_ORDER',
+      `${item.sku} is already on order: ${other} lifts its stock plus open orders above the reorder point of ${quantityText(item.reorderPoint)}. Remove it from ${order.number}, or cancel ${other}, before placing.`
+    );
+  }
 }
 
 /**
@@ -453,7 +544,7 @@ export function patchPurchaseOrder(
       );
     if (input.lines)
       writeLines(db, userId, id, orderableLines(db, userId, input.lines));
-    if (input.status === 'ordered') assertOrderable(db, userId, old);
+    if (input.status === 'ordered') assertPlaceable(db, userId, old);
     // Read before the order closes, so parts it was covering can be announced afterwards.
     const uncovered =
       input.status === 'cancelled' && old.status !== 'draft'
@@ -517,7 +608,8 @@ export function patchPurchaseOrder(
 /**
  * Receive quantities against a placed order: each line is posted to the stock ledger at
  * its ordered unit cost through the ordinary receipt path, so the moving average and the
- * running balance move exactly as for a manual receipt. Over-receipt is refused.
+ * running balance move exactly as for a manual receipt, dated now like one. Over-receipt
+ * is refused, and the order version makes a retried receipt fail instead of posting twice.
  */
 export function receivePurchaseOrder(
   db: DatabaseSync,
@@ -540,18 +632,11 @@ export function receivePurchaseOrder(
         'ORDER_CLOSED',
         `${order.number} is ${order.status}; nothing more can be received.`
       );
-    const receivedAt = new Date(input.receivedAt ?? now).toISOString();
-    if (Date.parse(receivedAt) > now + 300000)
+    if (order.version !== input.version)
       throw new ApiError(
-        400,
-        'INVALID_TIMESTAMP',
-        'Receipts cannot be dated more than five minutes in the future.'
-      );
-    if (receivedAt < order.orderedAt!)
-      throw new ApiError(
-        400,
-        'INVALID_TIMESTAMP',
-        `Receipts cannot be dated before ${order.number} was placed.`
+        409,
+        'VERSION_CONFLICT',
+        `${order.number} changed since this receipt was entered, possibly by the same receipt. Reload it and check what was received before posting again.`
       );
     const byId = new Map(order.lines.map((line) => [line.id, line]));
     const receipts = input.lines.map((item) => {
@@ -604,21 +689,16 @@ export function receivePurchaseOrder(
     const status: PurchaseOrderStatus = complete
       ? 'received'
       : 'partially_received';
+    const stamp = new Date(now).toISOString();
     db.prepare(
       'UPDATE purchase_orders SET status = ?, closed_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
-    ).run(
-      status,
-      complete ? receivedAt : null,
-      new Date(now).toISOString(),
-      id,
-      userId
-    );
+    ).run(status, complete ? stamp : null, stamp, id, userId);
     audit(
       db,
       userId,
       'purchase_order.received',
       id,
-      { number: order.number, lines: receipts.length, status, receivedAt },
+      { number: order.number, lines: receipts.length, status },
       now
     );
     return getPurchaseOrder(db, userId, id);

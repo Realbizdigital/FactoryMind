@@ -2,7 +2,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
 import {
   analyzeLife,
+  LIKELIHOOD_MINIMUM_FAILURES,
   optimalReplacement,
+  PLAUSIBLE_SHAPE,
   reliability,
   type FailurePattern,
   type FitMethod,
@@ -21,6 +23,8 @@ export const WEIBULL_ORDER_LIMIT = 20000;
 export const WEIBULL_PLOT_POINTS = 200;
 /** One week, 30 days, 90 days and a year of operation. */
 export const DEFAULT_SURVIVAL_AGES = [168, 720, 2160, 8760];
+/** Replacement intervals shorter than this are not a workable schedule. */
+export const SHORTEST_INTERVAL_HOURS = 1;
 
 export type WeibullReport = {
   scope: {
@@ -209,11 +213,29 @@ const patternText: Record<FailurePattern, (beta: string) => string> = {
     `β ${beta} is above 1: the failure rate rises with age (wear-out), so replacing before failure can pay off.`,
 };
 
+const insufficientText: Record<
+  Extract<LifeAnalysis, { status: 'insufficient-data' }>['reason'],
+  (failures: number) => string
+> = {
+  'too-few-failures': (failures) =>
+    `${plural(failures, 'failure')} with a measurable life found; a Weibull fit needs at least 3. Close corrective work orders against their asset (with a problem code to study one failure mode), widen the window or pool the equipment type.`,
+  'no-spread': (failures) =>
+    `The ${failures} failures came after the same, or almost the same, time in service, so the spread of lives cannot be estimated: the shape β would be above ${PLAUSIBLE_SHAPE.maximum}, steeper than any real wear-out. This usually means one event was recorded as several failures; check for orders that were reported or completed together.`,
+  'implausible-shape': (failures) =>
+    `The lives of the ${failures} failures spread over so many orders of magnitude that the shape β would be below ${PLAUSIBLE_SHAPE.minimum}, which no single failure mode produces. The data probably mixes failure modes or unlike assets, or holds mistyped dates; analyse one problem code or one asset at a time.`,
+};
+
+function methodText(analysis: Extract<LifeAnalysis, { status: 'fitted' }>) {
+  if (analysis.method === 'maximum-likelihood')
+    return `Estimated by maximum likelihood from ${analysis.failures} failures.`;
+  return analysis.failures < LIKELIHOOD_MINIMUM_FAILURES
+    ? `Estimated by median-rank regression, the better estimator below ${LIKELIHOOD_MINIMUM_FAILURES} failures.`
+    : `Estimated by median-rank regression: maximum likelihood found no shape for these ${analysis.failures} failures.`;
+}
+
 function interpret(analysis: LifeAnalysis) {
   if (analysis.status === 'insufficient-data')
-    return analysis.reason === 'too-few-failures'
-      ? `${plural(analysis.failures, 'failure')} with a measurable life found; a Weibull fit needs at least 3. Close corrective work orders against their asset (with a problem code to study one failure mode), widen the window or pool the equipment type.`
-      : `All ${analysis.failures} failures came after the same time in service, so the spread of lives cannot be estimated. Check for orders that were completed together.`;
+    return insufficientText[analysis.reason](analysis.failures);
   const parts = [
     patternText[analysis.pattern](significant(analysis.beta, 3).toString()),
   ];
@@ -221,11 +243,7 @@ function interpret(analysis: LifeAnalysis) {
     parts.push(
       `One item in ten fails by ${significant(analysis.b10, 3).toLocaleString('en')} hours (B10 life).`
     );
-  parts.push(
-    analysis.method === 'maximum-likelihood'
-      ? `Estimated by maximum likelihood from ${analysis.failures} failures.`
-      : 'Estimated by median-rank regression, the better estimator below 10 failures.'
-  );
+  parts.push(methodText(analysis));
   if (analysis.regression.rSquared < 0.9)
     parts.push(
       `The probability plot is not a straight line (R² ${analysis.regression.rSquared.toFixed(2)}): the data may mix failure modes or unlike assets, so analyse one problem code or one asset at a time.`
@@ -238,11 +256,12 @@ const intervalReasons: Record<
   string
 > = {
   'no-wear-out':
-    'Replacing on age cannot lower cost when β is 1 or less: a new item is no less likely to fail than the old one.',
+    'Replacing on age pays only for wear-out (β above 1.05): otherwise a new item is no less likely to fail than the old one.',
   'failure-not-costlier':
     'A failure costs no more than a planned replacement, so running to failure is cheapest.',
   'no-saving':
     'Replacing on age would save less than 1% over running to failure.',
+  'too-short': `The cheapest replacement age is under ${plural(SHORTEST_INTERVAL_HOURS, 'hour')} in service, which no schedule can follow. Check the two costs: a failure that much dearer than a planned replacement calls for redundancy or condition monitoring instead.`,
 };
 
 function describeInterval(plan: ReplacementPlan): ReplacementAdvice {
@@ -373,7 +392,14 @@ export function weibullAnalysis(
     interpretation: interpret(analysis),
     interval:
       fitted && costs
-        ? describeInterval(optimalReplacement(fitted.beta, fitted.eta, costs))
+        ? describeInterval(
+            optimalReplacement(
+              fitted.beta,
+              fitted.eta,
+              costs,
+              SHORTEST_INTERVAL_HOURS
+            )
+          )
         : null,
     plot: {
       points: thin(points, WEIBULL_PLOT_POINTS).map((point) => ({

@@ -395,7 +395,11 @@ function ReceiptForm({
               throw new Error(
                 `Enter a quantity to receive on ${order.number}.`
               );
-            return { lines, note: String(data.get('note') ?? '') };
+            return {
+              lines,
+              note: String(data.get('note') ?? ''),
+              version: order.version,
+            };
           },
           (next) =>
             next.status === 'received'

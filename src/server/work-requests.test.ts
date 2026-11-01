@@ -301,6 +301,45 @@ describe('reporting problems', () => {
       )
     );
   });
+
+  it('names the existing request only to callers who may read requests', async () => {
+    const press = await machine('Press 4');
+    const first = await data(
+      report({
+        assetId: press.id,
+        title: 'Hydraulic leak',
+        description: 'Under the ram',
+      })
+    );
+    const kiosk = withToken((await token(['requests:write'])).secret);
+    const duplicate = { assetId: press.id, title: 'HYDRAULIC  leak!' };
+    const hidden = await refused(
+      kiosk('/work-requests', duplicate),
+      409,
+      'DUPLICATE_REQUEST'
+    );
+    expect(hidden).toEqual({
+      code: 'DUPLICATE_REQUEST',
+      message: 'This problem is already reported and waiting for triage.',
+    });
+    // A reporting token cannot read requests any other way either.
+    await refused(kiosk('/work-requests/' + first.id), 403);
+    const reader = withToken(
+      (await token(['requests:write', 'work-orders:read'])).secret
+    );
+    expect(
+      (await refused(reader('/work-requests', duplicate), 409)).existingId
+    ).toBe(first.id);
+    // Every workspace role reads requests, so members are told which one it is.
+    await join('viewer');
+    const shown = await refused(
+      report(duplicate, fixture.bob.cookie),
+      409,
+      'DUPLICATE_REQUEST'
+    );
+    expect(shown).toMatchObject({ existingId: first.id });
+    expect(shown.message).toContain('WR-000001');
+  });
 });
 
 describe('triage', () => {

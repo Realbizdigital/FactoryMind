@@ -374,7 +374,7 @@ function ReplacementAdvice({
 }) {
   if (!interval.recommended)
     return <p className="text-sm">{interval.reason}</p>;
-  const days = Math.max(1, Math.round(interval.days));
+  const days = Math.round(interval.days);
   const create = () =>
     perform(
       () =>
@@ -404,6 +404,11 @@ function ReplacementAdvice({
         <p className="text-xs text-muted-foreground">
           The interval applies to each pooled asset; analyse one asset to
           schedule it.
+        </p>
+      ) : interval.days < 1 ? (
+        <p className="text-xs text-muted-foreground">
+          Schedules repeat in whole days, so an interval under a day cannot be
+          scheduled.
         </p>
       ) : days > SCHEDULE_MAXIMUM_DAYS ? (
         <p className="text-xs text-muted-foreground">

@@ -66,7 +66,7 @@ const GRADES: [number, PostureGrade][] = [
 type Named = { name: string };
 type Facts = {
   now: number;
-  /** The owner's tokens and webhooks are named for the owner only. */
+  /** The owner's tokens and webhooks are named, and two-factor seeds counted, for the owner only. */
   ownerView: boolean;
   ownerMfa: boolean;
   teamRequiresMfa: boolean;
@@ -94,6 +94,12 @@ type Check = {
   id: string;
   severity: Severity;
   title: string;
+  /**
+   * Facts about the owner's own sign-in security. The audit log withholds the owner's
+   * session and two-factor events from admins, so these checks are not run for them:
+   * neither a finding nor a pass would be theirs to see.
+   */
+  ownerOnly?: true;
   evaluate: (facts: Facts) => Outcome | null;
 };
 
@@ -116,6 +122,7 @@ const checks: Check[] = [
     id: 'owner-mfa-off',
     severity: 'high',
     title: 'The workspace owner has no two-factor authentication',
+    ownerOnly: true,
     evaluate: (facts) =>
       found(facts.ownerMfa ? 0 : 1, {
         detail:
@@ -251,11 +258,18 @@ const checks: Check[] = [
     severity: 'medium',
     title: 'Stored secrets are not encrypted at rest',
     evaluate: (facts) => {
-      const secrets = counted(
-        facts.plainSecrets,
-        'two-factor seed or webhook signing secret of this workspace is',
-        'two-factor seeds and webhook signing secrets of this workspace are'
-      );
+      // Admins are not told about the owner's two-factor seeds, only the webhooks'.
+      const secrets = facts.ownerView
+        ? counted(
+            facts.plainSecrets,
+            'two-factor seed or webhook signing secret of this workspace is',
+            'two-factor seeds and webhook signing secrets of this workspace are'
+          )
+        : counted(
+            facts.plainSecrets,
+            'webhook signing secret of this workspace is',
+            'webhook signing secrets of this workspace are'
+          );
       return found(
         facts.plainSecrets,
         facts.encryption
@@ -307,6 +321,7 @@ const checks: Check[] = [
     id: 'owner-sessions-many',
     severity: 'low',
     title: 'The owner is signed in on many devices',
+    ownerOnly: true,
     evaluate: (facts) =>
       // Sign-in keeps at most SESSION_LIMIT sessions, so reaching it is the signal.
       found(facts.sessions >= SESSION_LIMIT ? facts.sessions : 0, {
@@ -367,8 +382,7 @@ function readFacts(
     )
     .all(ownerId, WEBHOOK_LIMIT);
   const storedSecrets = [
-    owner.totp_secret,
-    owner.totp_pending_secret,
+    ...(ownerView ? [owner.totp_secret, owner.totp_pending_secret] : []),
     ...webhooks.map((row) => row.secret),
   ].filter((value) => value !== null);
   return {
@@ -452,7 +466,8 @@ export function postureGrade(score: number): PostureGrade {
 
 /**
  * Review the workspace owned by `ownerId` for its owner or an admin. Findings are ranked
- * by severity, then by how many things they affect; `passed` lists the clean checks.
+ * by severity, then by how many things they affect; `passed` lists the clean checks. An
+ * admin's report leaves out the owner-only checks and the owner's two-factor seeds.
  */
 export function securityPosture(
   db: DatabaseSync,
@@ -464,6 +479,7 @@ export function securityPosture(
   const findings: PostureFinding[] = [];
   const passed: string[] = [];
   for (const check of checks) {
+    if (check.ownerOnly && role !== 'owner') continue;
     const outcome = check.evaluate(facts);
     if (outcome)
       findings.push({

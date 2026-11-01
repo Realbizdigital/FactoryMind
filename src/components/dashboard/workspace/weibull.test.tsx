@@ -302,8 +302,22 @@ it('offers schedules only within the schedule limits', async () => {
     interval: { ...fitted.interval!, hours: 9, days: 0.38 },
   } as never);
   analyse();
+  // Rounding 9 hours up to a daily schedule would replace far too late.
   expect(
-    await screen.findByRole('button', { name: 'Create a schedule every 1 day' })
+    await screen.findByText(/an interval under a day cannot be scheduled/)
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /Create a schedule/ })
+  ).not.toBeInTheDocument();
+  vi.mocked(apiRequest).mockResolvedValueOnce({
+    ...fitted,
+    interval: { ...fitted.interval!, hours: 36, days: 1.5 },
+  } as never);
+  analyse();
+  expect(
+    await screen.findByRole('button', {
+      name: 'Create a schedule every 2 days',
+    })
   ).toBeEnabled();
   vi.mocked(apiRequest).mockResolvedValueOnce({
     ...fitted,

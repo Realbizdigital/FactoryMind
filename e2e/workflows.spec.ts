@@ -223,6 +223,17 @@ test('account workspace registers assets, stores telemetry and manages work orde
       hasText: 'Drafted PO-000001 with 1 line from the reorder suggestions.',
     })
   ).toBeVisible();
+  // A second draft from the same suggestions would order the bearing twice.
+  await page.getByLabel('Supplier for the reorder draft').fill('Second source');
+  await page
+    .getByRole('button', { name: 'Draft order from reorder suggestions' })
+    .click();
+  await expect(
+    page.getByRole('alert').filter({
+      hasText:
+        'Every part that needs ordering is already on an open draft (PO-000001).',
+    })
+  ).toBeVisible();
   await page.getByText('PO-000001 from Browser bearings: Draft').click();
   await expect(
     page.getByLabel('Quantity of BRG-6204 on PO-000001')

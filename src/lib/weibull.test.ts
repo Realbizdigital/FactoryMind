@@ -12,6 +12,7 @@ import {
   OBSERVATION_LIMIT,
   optimalReplacement,
   percentileLife,
+  PLAUSIBLE_SHAPE,
   reliability,
   survivalIntegral,
   type LifeObservation,
@@ -213,7 +214,7 @@ describe('life analysis', () => {
       failures: 3,
       suspensions: 1,
       status: 'insufficient-data',
-      reason: 'identical-failure-times',
+      reason: 'no-spread',
     });
     expect(() =>
       analyzeLife(failed(...Array<number>(OBSERVATION_LIMIT + 1).fill(1)))
@@ -241,10 +242,10 @@ describe('life analysis', () => {
     expect(large.pattern).toBe('infant-mortality');
   });
 
-  it('keeps every derived value finite for lives spanning fifty orders of magnitude', () => {
+  it('keeps every derived value finite for lives near the top of the number range', () => {
     const analysis = analyzeLife([
-      ...failed(1e150, 1e180, 5e190, 1e200),
-      ...suspended(3e170),
+      ...failed(1e200, 3e200, 7e200, 1.5e201),
+      ...suspended(2e201),
     ]);
     if (analysis.status !== 'fitted') throw new Error('expected a fit');
     for (const value of [
@@ -256,6 +257,65 @@ describe('life analysis', () => {
     ])
       expect(Number.isFinite(value)).toBe(true);
     expect(analysis.pattern).toBe('infant-mortality');
+  });
+
+  it('reports no fit when the shape would leave 0.1-20, whichever estimator heads', () => {
+    expect(PLAUSIBLE_SHAPE).toEqual({ minimum: 0.1, maximum: 20 });
+    const seconds = (count: number) =>
+      failed(
+        ...Array.from({ length: count }, (_, index) => 1000 + index / 720)
+      );
+    // One event logged as failures 5 s apart: regression put β near 635,000 with 3 of
+    // them, and with 12 the likelihood fit had no root and regression stood in for it.
+    for (const count of [3, 12])
+      expect(analyzeLife(seconds(count))).toMatchObject({
+        status: 'insufficient-data',
+        reason: 'no-spread',
+      });
+    expect(fitLikelihood(seconds(12))).toBeNull();
+    expect(analyzeLife(failed(950, 980, 1000, 1020, 1050, 1060))).toMatchObject(
+      { reason: 'no-spread' }
+    );
+    expect(
+      analyzeLife([...failed(1e150, 1e180, 5e190, 1e200), ...suspended(3e170)])
+    ).toMatchObject({
+      status: 'insufficient-data',
+      reason: 'implausible-shape',
+    });
+    // Just inside either end, a fit is still reported.
+    const quantiles = (beta: number, count: number) =>
+      failed(
+        ...Array.from(
+          { length: count },
+          (_, index) =>
+            1000 * (-Math.log(1 - (index + 0.7) / (count + 0.4))) ** (1 / beta)
+        )
+      );
+    expect(analyzeLife(quantiles(15, 10))).toMatchObject({
+      status: 'fitted',
+      method: 'maximum-likelihood',
+      pattern: 'wear-out',
+    });
+    expect(analyzeLife(quantiles(0.12, 5))).toMatchObject({
+      status: 'fitted',
+      method: 'median-rank-regression',
+      pattern: 'infant-mortality',
+    });
+  });
+
+  it('heads with regression when the likelihood fit has no root', () => {
+    // Suspensions beyond any real horizon push the likelihood shape below 0.01, while
+    // the failures alone place a plausible regression line.
+    const analysis = analyzeLife([
+      ...failed(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+      ...Array.from({ length: 200 }, () => suspended(1e60)[0]),
+    ]);
+    expect(analysis).toMatchObject({
+      failures: 10,
+      status: 'fitted',
+      likelihood: null,
+      method: 'median-rank-regression',
+    });
   });
 });
 
@@ -333,11 +393,36 @@ describe('age replacement', () => {
     ).toMatchObject({ recommended: false, reason: 'failure-not-costlier' });
     // The optimum runs off the end of the search range.
     expect(
-      optimalReplacement(1.0001, 100, { preventive: 1, corrective: 1.0001 })
+      optimalReplacement(1.06, 100, { preventive: 1, corrective: 1.0001 })
     ).toMatchObject({ recommended: false, reason: 'no-saving' });
     // An interior optimum that saves well under 1%.
     expect(
-      optimalReplacement(1.05, 100, { preventive: 1, corrective: 10 })
+      optimalReplacement(2, 100, { preventive: 1, corrective: 1.5 })
     ).toMatchObject({ recommended: false, reason: 'no-saving' });
+  });
+
+  it('recommends only for the wear-out pattern and only intervals that can be kept', () => {
+    // β 1.05 reads as random failure, which replacement does not help, however costly.
+    for (const beta of [1.01, 1.05])
+      expect(failurePattern(beta)).toBe('random');
+    for (const corrective of [100, 1e9])
+      expect(
+        optimalReplacement(1.05, 1000, { preventive: 1, corrective })
+      ).toMatchObject({ recommended: false, reason: 'no-wear-out' });
+    expect(
+      optimalReplacement(1.06, 1000, { preventive: 1, corrective: 100 })
+    ).toMatchObject({ recommended: true });
+    // An optimum at the bottom of the search range, 1e-9·η, is not an interval.
+    expect(
+      optimalReplacement(1.06, 100, { preventive: 1e-9, corrective: 1e9 })
+    ).toMatchObject({ recommended: false, reason: 'too-short' });
+    const costs = { preventive: 1, corrective: 1e4 };
+    const plan = optimalReplacement(1.2, 1000, costs, 1);
+    if (!plan.recommended) throw new Error('expected an interval');
+    near(plan.interval, 1.775, 0.1);
+    expect(optimalReplacement(1.2, 1000, costs, 2)).toMatchObject({
+      recommended: false,
+      reason: 'too-short',
+    });
   });
 });

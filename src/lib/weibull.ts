@@ -9,7 +9,10 @@
  * censored score equation for the shape and gives the scale in closed form. With few
  * failures the likelihood estimate of the shape is biased high, overstating wear-out,
  * and regression is the better small-sample estimator (Abernethy, The New Weibull
- * Handbook), so the likelihood fit becomes the headline only from 10 failures.
+ * Handbook), so the likelihood fit becomes the headline only from 10 failures. A headline
+ * shape outside 0.1-20 is not reported: real failure modes fall well inside it, and
+ * shapes beyond it come from lives with almost no spread (one event logged as several
+ * failures) or from data spanning many orders of magnitude.
  */
 export type LifeObservation = { time: number; failed: boolean };
 export type ProbabilityPoint = {
@@ -38,7 +41,7 @@ export type LifeAnalysis = Counts &
   (
     | {
         status: 'insufficient-data';
-        reason: 'too-few-failures' | 'identical-failure-times';
+        reason: 'too-few-failures' | 'no-spread' | 'implausible-shape';
       }
     | {
         status: 'fitted';
@@ -65,15 +68,18 @@ export type ReplacementPlan = { runToFailureCostRate: number } & (
     }
   | {
       recommended: false;
-      reason: 'no-wear-out' | 'failure-not-costlier' | 'no-saving';
+      reason:
+        'no-wear-out' | 'failure-not-costlier' | 'no-saving' | 'too-short';
     }
 );
 
 export const MINIMUM_FAILURES = 3;
 export const LIKELIHOOD_MINIMUM_FAILURES = 10;
 export const OBSERVATION_LIMIT = 100000;
-/** Shapes outside this range are not physical and mark degenerate data. */
+/** The likelihood equation is solved only in this range. */
 const SHAPE_RANGE: [number, number] = [0.01, 100];
+/** Headline shapes outside this range mark degenerate data rather than a failure mode. */
+export const PLAUSIBLE_SHAPE = { minimum: 0.1, maximum: 20 } as const;
 const LANCZOS = [
   0.99999999999980993, 676.5203681218851, -1259.1392167224028,
   771.32342877765313, -176.61502916214059, 12.507343278686905,
@@ -247,7 +253,10 @@ export function fitLikelihood(
   return { beta, eta: scaledEta * longest, logLikelihood };
 }
 
-/** Fit both estimators and choose the headline one; fewer than 3 failures is not enough. */
+/**
+ * Fit both estimators and choose the headline one. Fewer than 3 failures is not enough,
+ * and neither is a headline shape outside PLAUSIBLE_SHAPE.
+ */
 export function analyzeLife(observations: LifeObservation[]): LifeAnalysis {
   if (observations.length > OBSERVATION_LIMIT)
     throw new RangeError(
@@ -268,15 +277,19 @@ export function analyzeLife(observations: LifeObservation[]): LifeAnalysis {
     };
   const regression = fitRegression(lives);
   if (!regression)
-    return {
-      ...counts,
-      status: 'insufficient-data',
-      reason: 'identical-failure-times',
-    };
+    return { ...counts, status: 'insufficient-data', reason: 'no-spread' };
   const likelihood = fitLikelihood(lives);
   const useLikelihood =
     likelihood !== null && failures >= LIKELIHOOD_MINIMUM_FAILURES;
   const { beta, eta } = useLikelihood ? likelihood : regression;
+  if (!(beta <= PLAUSIBLE_SHAPE.maximum))
+    return { ...counts, status: 'insufficient-data', reason: 'no-spread' };
+  if (!(beta >= PLAUSIBLE_SHAPE.minimum))
+    return {
+      ...counts,
+      status: 'insufficient-data',
+      reason: 'implausible-shape',
+    };
   return {
     ...counts,
     status: 'fitted',
@@ -329,19 +342,23 @@ const GOLDEN = (Math.sqrt(5) - 1) / 2;
 export const MINIMUM_SAVING_PERCENT = 1;
 
 /**
- * The age-replacement interval with the lowest cost rate. Only wear-out (β > 1) with a
- * failure dearer than a planned replacement can beat running to failure, whose cost rate
- * is Cf / MTTF. The search runs in units of η over a logarithmic grid from 1e-9·η to the
- * age that one item in a billion survives, then narrows the best cell by golden section.
- * An optimum at the end of that range, or one saving under 1%, is not recommended.
+ * The age-replacement interval with the lowest cost rate. Only the wear-out pattern
+ * (β above 1.05) with a failure dearer than a planned replacement is considered: closer
+ * to 1 the gain rests on a shape the data cannot tell from random failure, which the
+ * interpretation says replacement does not help. Running to failure costs Cf / MTTF. The
+ * search runs in units of η over a logarithmic grid from 1e-9·η to the age that one item
+ * in a billion survives, then narrows the best cell by golden section. An optimum at
+ * either end of that range or shorter than `shortest` (in the unit of η) is too short or
+ * long to trust, and one saving under 1% is not worth a schedule.
  */
 export function optimalReplacement(
   beta: number,
   eta: number,
-  costs: ReplacementCosts
+  costs: ReplacementCosts,
+  shortest = 0
 ): ReplacementPlan {
   const runToFailureCostRate = costs.corrective / meanLife(beta, eta);
-  if (!(beta > 1))
+  if (failurePattern(beta) !== 'wear-out')
     return { runToFailureCostRate, recommended: false, reason: 'no-wear-out' };
   if (!(costs.corrective > costs.preventive))
     return {
@@ -361,6 +378,8 @@ export function optimalReplacement(
   const best = rates.indexOf(Math.min(...rates));
   if (best === GRID_POINTS)
     return { runToFailureCostRate, recommended: false, reason: 'no-saving' };
+  if (best === 0)
+    return { runToFailureCostRate, recommended: false, reason: 'too-short' };
   let low = grid[Math.max(0, best - 1)];
   let high = grid[best + 1];
   for (let iteration = 0; iteration < 200; iteration += 1) {
@@ -371,6 +390,8 @@ export function optimalReplacement(
     else low = left;
   }
   const age = (low + high) / 2;
+  if (age * eta < shortest)
+    return { runToFailureCostRate, recommended: false, reason: 'too-short' };
   const normalisedRate = rate(age);
   const costRateAtOptimum = normalisedRate / eta;
   const savingPercent = (1 - costRateAtOptimum / runToFailureCostRate) * 100;

@@ -110,8 +110,10 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       ),
       purchaseOrders: allPurchaseOrders(db, user.id),
       workRequests: allWorkRequests(db, user.id),
+      // CROSS JOIN keeps orders outermost, so lines come in index order and the LIMIT
+      // stops the walk instead of sorting every line of the account.
       purchaseOrderLines: bounded(
-        'SELECT l.* FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.user_id = l.user_id WHERE l.user_id = ? ORDER BY o.number DESC, l.position LIMIT ?',
+        'SELECT l.* FROM purchase_orders o CROSS JOIN purchase_order_lines l ON l.user_id = o.user_id AND l.purchase_order_id = o.id WHERE o.user_id = ? ORDER BY o.number DESC, l.position LIMIT ?',
         (row) => ({
           id: String(row.id),
           purchaseOrderId: String(row.purchase_order_id),

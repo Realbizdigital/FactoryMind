@@ -95,7 +95,12 @@ const receive = (
   order: Order,
   lines: { lineId: string; quantity: number }[],
   extra: Record<string, unknown> = {}
-) => send(`/purchase-orders/${order.id}/receipts`, { lines, ...extra });
+) =>
+  send(`/purchase-orders/${order.id}/receipts`, {
+    lines,
+    version: order.version,
+    ...extra,
+  });
 const ordered = async (partId: string, quantity: number, unitCost?: number) =>
   place(await draft([{ partId, quantity, unitCost }]));
 const events = async () =>
@@ -334,11 +339,14 @@ describe('receiving', () => {
     });
     const placed = await ordered(viaOrder.id, 30, 14);
     const [line] = placed.lines;
-    const partial = await receive(placed, [{ lineId: line.id, quantity: 10 }], {
-      note: 'Delivery note 7781',
-    });
-    expect(partial.status).toBe(201);
-    expect((await partial.json()).data).toMatchObject({
+    const response = await receive(
+      placed,
+      [{ lineId: line.id, quantity: 10 }],
+      { note: 'Delivery note 7781' }
+    );
+    expect(response.status).toBe(201);
+    const partial = (await response.json()).data;
+    expect(partial).toMatchObject({
       status: 'partially_received',
       receivedCost: 140,
       closedAt: null,
@@ -356,13 +364,12 @@ describe('receiving', () => {
       unitCost: 12,
     });
     fixture.advance(3600000);
-    const receivedAt = new Date(fixture.now() - 1800000).toISOString();
     const complete = await data(
-      receive(placed, [{ lineId: line.id, quantity: 20 }], { receivedAt })
+      receive(partial, [{ lineId: line.id, quantity: 20 }])
     );
     expect(complete).toMatchObject({
       status: 'received',
-      closedAt: receivedAt,
+      closedAt: new Date(fixture.now()).toISOString(),
       receivedCost: 420,
       lines: [{ receivedQuantity: 30, outstandingQuantity: 0 }],
     });
@@ -399,9 +406,43 @@ describe('receiving', () => {
     const recorded = await events();
     expect(count(recorded, 'purchase_order.received')).toBe(2);
     expect(count(recorded, 'part.receive')).toBe(6);
+    // The ledger and the order agree on when the goods arrived.
+    const [latest] = (
+      await data(fixture.request('/parts/' + viaOrder.id + '/transactions'))
+    ).items;
+    expect(latest.createdAt).toBe(complete.closedAt);
   });
 
-  it('refuses over-receipt, unknown lines and impossible dates without posting', async () => {
+  it('refuses a retried or stale receipt instead of posting it twice', async () => {
+    const value = await part({ unitCost: 1 });
+    const placed = await ordered(value.id, 10);
+    const lines = [{ lineId: placed.lines[0].id, quantity: 5 }];
+    const first = await data(receive(placed, lines, { note: 'Delivery 7731' }));
+    const retried = await refused(
+      receive(placed, lines, { note: 'Delivery 7731' }),
+      409,
+      'VERSION_CONFLICT'
+    );
+    expect(retried.message).toContain('PO-000001 changed');
+    expect(await readPart(value.id)).toMatchObject({ onHand: 5, onOrder: 5 });
+    expect(first).toMatchObject({
+      status: 'partially_received',
+      lines: [{ receivedQuantity: 5, outstandingQuantity: 5 }],
+    });
+    // Without a version, or dated by the caller, the receipt is not accepted at all.
+    for (const extra of [
+      { version: undefined },
+      { receivedAt: new Date(fixture.now()).toISOString() },
+    ])
+      await refused(receive(first, lines, extra), 400, 'VALIDATION_ERROR');
+    expect(await data(receive(first, lines))).toMatchObject({
+      status: 'received',
+      version: first.version + 1,
+    });
+    expect((await readPart(value.id)).onHand).toBe(10);
+  });
+
+  it('refuses over-receipt and unknown lines without posting', async () => {
     const shaft = await part({ sku: 'SFT-1', name: 'Shaft' });
     const seal = await part({ sku: 'SEAL-1', name: 'Seal' });
     const order = await draft([
@@ -430,22 +471,6 @@ describe('receiving', () => {
     const other = await ordered(seal.id, 1);
     for (const lineId of [randomUUID(), other.lines[0].id])
       await refused(receive(placed, [{ lineId, quantity: 1 }]), 404);
-    const at = (offset: number) =>
-      new Date(fixture.now() + offset).toISOString();
-    await refused(
-      receive(placed, [{ lineId: shaftLine.id, quantity: 1 }], {
-        receivedAt: at(600000),
-      }),
-      400,
-      'INVALID_TIMESTAMP'
-    );
-    await refused(
-      receive(placed, [{ lineId: shaftLine.id, quantity: 1 }], {
-        receivedAt: at(-60000),
-      }),
-      400,
-      'INVALID_TIMESTAMP'
-    );
     for (const lines of [
       [],
       [{ lineId: shaftLine.id, quantity: 0 }],
@@ -465,9 +490,11 @@ describe('receiving', () => {
     const oil = await part({ sku: 'OIL-46', unit: 'litre' });
     const placed = await ordered(oil.id, 0.3, 2);
     const [line] = placed.lines;
-    await data(receive(placed, [{ lineId: line.id, quantity: 0.1 }]));
+    const first = await data(
+      receive(placed, [{ lineId: line.id, quantity: 0.1 }])
+    );
     const done = await data(
-      receive(placed, [{ lineId: line.id, quantity: 0.2 }])
+      receive(first, [{ lineId: line.id, quantity: 0.2 }])
     );
     expect(done).toMatchObject({
       status: 'received',
@@ -614,15 +641,16 @@ describe('on-order quantities', () => {
       reorderPoint: 5,
       reorderQuantity: 4,
     });
-    const first = await ordered(value.id, 4);
+    // The first order leaves the part short, so the second may still be placed.
+    const first = await ordered(value.id, 2);
     const second = await ordered(value.id, 4);
-    await data(patch(second, { status: 'cancelled' }));
+    await data(patch(first, { status: 'cancelled' }));
     expect(await readPart(value.id)).toMatchObject({
       onOrder: 4,
       reorderNeeded: false,
     });
     expect(count(await events(), 'part.reorder_needed')).toBe(0);
-    await data(patch(first, { status: 'cancelled' }));
+    await data(patch(second, { status: 'cancelled' }));
     expect(await readPart(value.id)).toMatchObject({
       onOrder: 0,
       reorderNeeded: true,
@@ -680,16 +708,36 @@ describe('on-order quantities', () => {
       reorderNeeded: true,
       suggestedOrderQuantity: 1,
     });
+    const chosen = await data(
+      send('/purchase-orders/from-reorder', {
+        supplier: 'Belt House',
+        partIds: [fresh.id],
+      })
+    );
+    expect(chosen).toMatchObject({
+      number: 'PO-000003',
+      lines: [{ sku: 'F-1', quantity: 6 }],
+      skipped: [],
+    });
     const response = await send('/purchase-orders/from-reorder', {
       supplier: 'Acme Industrial',
     });
     expect(response.status).toBe(201);
     const suggested = (await response.json()).data;
     expect(suggested).toMatchObject({
-      number: 'PO-000003',
+      number: 'PO-000004',
       supplier: 'Acme Industrial',
       status: 'draft',
-      totalCost: 77,
+      totalCost: 32,
+      // Already on the Belt House draft, so not drafted a second time.
+      skipped: [
+        {
+          partId: fresh.id,
+          sku: 'F-1',
+          purchaseOrderId: chosen.id,
+          purchaseOrderNumber: 'PO-000003',
+        },
+      ],
     });
     expect(
       suggested.lines.map(
@@ -701,16 +749,8 @@ describe('on-order quantities', () => {
       )
     ).toEqual([
       ['P-1', 8, 4],
-      ['F-1', 6, 7.5],
       ['L-1', 1, 0],
     ]);
-    const chosen = await data(
-      send('/purchase-orders/from-reorder', {
-        supplier: 'Belt House',
-        partIds: [fresh.id],
-      })
-    );
-    expect(chosen.lines).toMatchObject([{ sku: 'F-1', quantity: 6 }]);
     await refused(
       send('/purchase-orders/from-reorder', {
         supplier: 'Acme',
@@ -735,6 +775,130 @@ describe('on-order quantities', () => {
     expect(
       (await data(fixture.request('/purchase-orders?status=draft'))).total
     ).toBe(2);
+  });
+
+  it('drafts and places each need once when planners order at the same time', async () => {
+    const seal = await part({
+      sku: 'SEAL-1',
+      name: 'Seal',
+      initialQuantity: 2,
+      reorderPoint: 5,
+      reorderQuantity: 4,
+    });
+    const first = await data(
+      send('/purchase-orders/from-reorder', { supplier: 'Acme' })
+    );
+    expect(first.lines).toMatchObject([{ sku: 'SEAL-1', quantity: 4 }]);
+    const again = await refused(
+      send('/purchase-orders/from-reorder', { supplier: 'Seal House' }),
+      409,
+      'ALREADY_DRAFTED'
+    );
+    expect(again.message).toContain('PO-000001');
+    await refused(
+      send('/purchase-orders/from-reorder', {
+        supplier: 'Seal House',
+        partIds: [seal.id],
+      }),
+      409,
+      'ALREADY_DRAFTED'
+    );
+    const gasket = await part({
+      sku: 'GSK-1',
+      name: 'Gasket',
+      reorderPoint: 1,
+    });
+    const second = await data(
+      send('/purchase-orders/from-reorder', { supplier: 'Seal House' })
+    );
+    expect(second).toMatchObject({
+      lines: [{ partId: gasket.id }],
+      skipped: [{ partId: seal.id, purchaseOrderNumber: 'PO-000001' }],
+    });
+    // A draft written by hand can still list the part, but placing both is refused.
+    const manual = await draft([{ partId: seal.id, quantity: 4 }]);
+    await place(first);
+    const doubled = await refused(
+      patch(manual, { status: 'ordered' }),
+      409,
+      'ALREADY_ON_ORDER'
+    );
+    expect(doubled.message).toBe(
+      'SEAL-1 is already on order: PO-000001 lifts its stock plus open orders above the reorder point of 5. Remove it from PO-000003, or cancel PO-000001, before placing.'
+    );
+    expect(await readPart(seal.id)).toMatchObject({ onOrder: 4 });
+    // Once the first order is gone, the need is uncovered and the draft may be placed.
+    const current = await data(fixture.request('/purchase-orders/' + first.id));
+    await data(patch(current, { status: 'cancelled' }));
+    await place(manual);
+    expect(await readPart(seal.id)).toMatchObject({
+      onOrder: 4,
+      reorderNeeded: false,
+    });
+  });
+
+  it('bounds reorder quantities and keeps every suggestion an orderable line', async () => {
+    for (const reorderQuantity of [1e-300, 0.0009, -1])
+      await refused(
+        send('/parts', {
+          sku: 'Q-' + reorderQuantity,
+          name: 'Q',
+          reorderQuantity,
+        }),
+        400,
+        'VALIDATION_ERROR'
+      );
+    const smallest = await part({
+      sku: 'MIN-1',
+      reorderPoint: 1e9,
+      reorderQuantity: 0.001,
+    });
+    // Whole multiples would pass 1e9 by one multiple; the line limit caps them.
+    expect(smallest).toMatchObject({
+      reorderNeeded: true,
+      suggestedOrderQuantity: 1e9,
+    });
+    await refused(
+      send(
+        '/parts/' + smallest.id,
+        { reorderQuantity: 1e-300, version: smallest.version },
+        'PATCH'
+      ),
+      400,
+      'VALIDATION_ERROR'
+    );
+    const gap = await part({ sku: 'GAP-1', reorderPoint: 1e9 });
+    expect(gap.suggestedOrderQuantity).toBe(1e9);
+    // A reorder quantity stored before the minimum existed still gives a finite line.
+    const legacy = await part({ sku: 'OLD-1', reorderPoint: 1e9, unitCost: 2 });
+    fixture.db
+      .prepare('UPDATE parts SET reorder_quantity = 1e-300 WHERE id = ?')
+      .run(legacy.id);
+    expect((await readPart(legacy.id)).suggestedOrderQuantity).toBe(1e9);
+    const order = await data(
+      send('/purchase-orders/from-reorder', {
+        supplier: 'Acme',
+        partIds: [legacy.id],
+      })
+    );
+    expect(order).toMatchObject({
+      totalCost: 2e9,
+      lines: [{ quantity: 1e9, outstandingQuantity: 1e9 }],
+    });
+    const placed = await place(order);
+    const received = await data(
+      receive(placed, [{ lineId: placed.lines[0].id, quantity: 1 }])
+    );
+    expect(received).toMatchObject({
+      status: 'partially_received',
+      receivedCost: 2,
+      lines: [{ receivedQuantity: 1, outstandingQuantity: 1e9 - 1 }],
+    });
+    expect(await readPart(legacy.id)).toMatchObject({
+      onHand: 1,
+      onOrder: 1e9 - 1,
+      reorderNeeded: true,
+    });
   });
 
   it('answers 409 when nothing needs ordering or too many parts do', async () => {
@@ -776,6 +940,73 @@ describe('on-order quantities', () => {
 });
 
 describe('listing purchase orders', () => {
+  it('reads a page in time that follows the page, not the order history', async () => {
+    const stamp = new Date(fixture.now()).toISOString();
+    const parts: string[] = [];
+    const orders: string[] = [];
+    transaction(fixture.db, () => {
+      const insertPart = fixture.db.prepare(
+        "INSERT INTO parts (id, user_id, sku, name, unit, unit_cost, on_hand, reorder_point, reorder_quantity, location, active, version, created_at, updated_at) VALUES (?, ?, ?, 'Filler', 'each', 1, 0, 10, 5, '', 1, 1, ?, ?)"
+      );
+      const insertOrder = fixture.db.prepare(
+        "INSERT INTO purchase_orders (id, user_id, number, supplier, supplier_reference, status, note, ordered_at, closed_at, created_at, updated_at) VALUES (?, ?, ?, 'Filler', '', 'received', '', ?, ?, ?, ?)"
+      );
+      const insertLine = fixture.db.prepare(
+        'INSERT INTO purchase_order_lines (id, user_id, purchase_order_id, part_id, position, quantity, unit_cost, received_quantity) VALUES (?, ?, ?, ?, ?, 1, 1, 1)'
+      );
+      for (let index = 0; index < 300; index += 1) {
+        parts.push(randomUUID());
+        insertPart.run(
+          parts[index],
+          fixture.alice.id,
+          'SKU-' + index,
+          stamp,
+          stamp
+        );
+      }
+      for (let index = 0; index < 1000; index += 1) {
+        orders.push(randomUUID());
+        insertOrder.run(
+          orders[index],
+          fixture.alice.id,
+          index + 1,
+          stamp,
+          stamp,
+          stamp,
+          stamp
+        );
+        for (let line = 0; line < 20; line += 1)
+          insertLine.run(
+            randomUUID(),
+            fixture.alice.id,
+            orders[index],
+            parts[(index * 20 + line) % parts.length],
+            line + 1
+          );
+      }
+    });
+    const timed = async (path: string) => {
+      const started = performance.now();
+      const body = await data(fixture.request(path));
+      return { body, elapsed: performance.now() - started };
+    };
+    const page = await timed('/purchase-orders?limit=100');
+    expect(page.body.total).toBe(1000);
+    expect(page.body.items[0]).toMatchObject({
+      number: 'PO-001000',
+      lineCount: 20,
+      totalCost: 20,
+      receivedCost: 20,
+    });
+    const workspace = await timed('/account/workspace');
+    expect(workspace.body.purchaseOrders.items).toHaveLength(100);
+    const one = await timed('/purchase-orders/' + orders[0]);
+    expect(one.body.lines).toHaveLength(20);
+    // 1,000 orders of 20 lines took 6.7 s per page when every line was aggregated.
+    for (const { elapsed } of [page, workspace, one])
+      expect(elapsed).toBeLessThan(1000);
+  });
+
   it('filters by status, supplier, number and part, newest first', async () => {
     const pin = await part({ sku: 'PIN-1', name: 'Pin' });
     const bolt = await part({ sku: 'BOLT-1', name: 'Bolt' });
@@ -846,6 +1077,7 @@ describe('access to purchase orders', () => {
       (
         await bob(`/purchase-orders/${order.id}/receipts`, 'POST', {
           lines: [{ lineId: order.lines[0].id, quantity: 1 }],
+          version: order.version,
         })
       ).status
     ).toBe(404);
@@ -901,7 +1133,7 @@ describe('access to purchase orders', () => {
       [
         `/purchase-orders/${order.id}/receipts`,
         'POST',
-        { lines: [{ lineId: order.lines[0].id, quantity: 1 }] },
+        { lines: [{ lineId: order.lines[0].id, quantity: 1 }], version: 1 },
       ],
     ] as const)
       expect((await as(reader)(path, method, body)).status, path).toBe(403);

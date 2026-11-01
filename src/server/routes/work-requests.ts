@@ -7,12 +7,19 @@ import {
   type AuthenticatedContext,
   type Route,
 } from '../routing';
+import { roleAllows } from '../teams';
 
-/** The member acting in a shared workspace, or null for its owner, and the token used. */
+/**
+ * The member acting in a shared workspace, or null for its owner, the token used, and
+ * whether the token's scopes or the member's role allow reading requests.
+ */
 function actorOf(context: AuthenticatedContext): requests.RequestActor {
   return {
     memberId: context.actor.id === context.user.id ? null : context.actor.id,
     tokenId: context.access?.credential.id ?? null,
+    readsRequests: context.access
+      ? context.access.credential.scopes.includes('work-orders:read')
+      : roleAllows(context.role, 'work-orders:read'),
   };
 }
 

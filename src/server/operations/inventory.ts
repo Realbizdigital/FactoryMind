@@ -13,6 +13,8 @@ import { audit } from '../audit';
 
 export const PART_LIMIT = 5000;
 export const PART_TRANSACTION_LIMIT = 200000;
+/** The most one purchase order line takes; a suggestion never asks for more. */
+export const ORDER_QUANTITY_LIMIT = 1e9;
 /** Quantities and balances within this distance of zero are treated as zero. */
 const EPSILON = 1e-9;
 
@@ -56,8 +58,13 @@ export type PartTransaction = {
 const money = (value: number) => Math.round(value * 100) / 100;
 const clean = (value: number) => (Math.abs(value) < EPSILON ? 0 : value);
 
-/** Every part read carries its open quantity on placed purchase orders. */
-const SELECT_PART = `SELECT parts.*, (SELECT coalesce(sum(l.quantity - l.received_quantity), 0) FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.user_id = l.user_id WHERE l.user_id = parts.user_id AND l.part_id = parts.id AND o.status IN ('ordered','partially_received')) AS on_order FROM parts`;
+const PLACED = "o.status IN ('ordered','partially_received')";
+/**
+ * Every part read carries its open quantity on placed purchase orders. CROSS JOIN starts
+ * from those orders (at most the open-order limit) and probes each for the part, so the
+ * cost does not grow with the part's order history.
+ */
+const SELECT_PART = `SELECT parts.*, (SELECT coalesce(sum(l.quantity - l.received_quantity), 0) FROM purchase_orders o CROSS JOIN purchase_order_lines l ON l.user_id = o.user_id AND l.purchase_order_id = o.id WHERE o.user_id = parts.user_id AND ${PLACED} AND l.part_id = parts.id) AS on_order FROM parts`;
 
 function part(row: Record<string, unknown>): Part {
   const onHand = Number(row.on_hand);
@@ -75,11 +82,16 @@ function part(row: Record<string, unknown>): Part {
   const gap = reorderPoint - position;
   // EPSILON keeps a gap of whole decimal multiples (1.2 / 0.4 = 2.9999999999999996) from
   // rounding down to one multiple too few, which would land on the reorder point again.
+  // The cap keeps the suggestion orderable, and finite for reorder quantities stored
+  // before the 0.001 minimum.
   const suggested = !reorderNeeded
     ? 0
-    : reorderQuantity > 0
-      ? reorderQuantity * (Math.floor(gap / reorderQuantity + EPSILON) + 1)
-      : gap + 1;
+    : Math.min(
+        ORDER_QUANTITY_LIMIT,
+        reorderQuantity > 0
+          ? reorderQuantity * (Math.floor(gap / reorderQuantity + EPSILON) + 1)
+          : gap + 1
+      );
   return {
     id: String(row.id),
     sku: String(row.sku),
@@ -451,15 +463,24 @@ export function listPartTransactions(
 /**
  * Active parts that need ordering, by name; at most the account's part limit. What is on
  * order only adds to stock, so they are all at or below the reorder point on the shelf.
+ * The open quantities are totalled once from the placed orders' lines (at most the
+ * open-order limit times 200) rather than per part.
  */
 export function partsToReorder(db: DatabaseSync, userId: string) {
+  const onOrder = new Map(
+    db
+      .prepare(
+        `SELECT l.part_id, sum(l.quantity - l.received_quantity) AS quantity FROM purchase_orders o CROSS JOIN purchase_order_lines l ON l.user_id = o.user_id AND l.purchase_order_id = o.id WHERE o.user_id = ? AND ${PLACED} GROUP BY l.part_id`
+      )
+      .all(userId)
+      .map((row) => [String(row.part_id), Number(row.quantity)])
+  );
   return db
     .prepare(
-      SELECT_PART +
-        ' WHERE user_id = ? AND active = 1 AND reorder_point > 0 AND on_hand <= reorder_point ORDER BY name COLLATE NOCASE, sku, id'
+      'SELECT * FROM parts WHERE user_id = ? AND active = 1 AND reorder_point > 0 AND on_hand <= reorder_point ORDER BY name COLLATE NOCASE, sku, id'
     )
     .all(userId)
-    .map(part)
+    .map((row) => part({ ...row, on_order: onOrder.get(String(row.id)) ?? 0 }))
     .filter((item) => item.reorderNeeded);
 }
 
