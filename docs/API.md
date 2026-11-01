@@ -8,7 +8,7 @@ Base path: `/api/v1`. Private resources accept the `factorymind_session` cookie 
 
 Every cookie-authenticated mutation requires `Origin` equal to APP_ORIGIN. Bearer requests may omit Origin; any supplied Origin must match APP_ORIGIN. Missing/wrong Origin returns 403 before mutation. JSON writes require application/json. Duplicate query keys are rejected. There is no open CORS policy.
 
-All API responses carry nosniff and X-Request-ID. Successful GET responses carry a strong ETag with `Cache-Control: private, no-cache` and `Vary: Authorization, Cookie`, and answer a matching If-None-Match with an empty 304; every other response carries no-store. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?,existingId?,currentVersion?},requestId}`; a 409 VERSION_CONFLICT carries the record's stored `currentVersion`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
+All API responses carry nosniff and X-Request-ID. Successful GET responses carry a strong ETag with `Cache-Control: private, no-cache` and `Vary: Authorization, Cookie`, and answer a matching If-None-Match with an empty 304; every other response carries no-store. Versioned records also accept `If-Match: W/"v<version>"` on PATCH and DELETE; see [Caching and conditional requests](#caching-and-conditional-requests). JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?,existingId?,currentVersion?},requestId}`; a 409 VERSION_CONFLICT or 412 PRECONDITION_FAILED carries the record's stored `currentVersion`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
 
 ## Endpoint matrix
 
@@ -253,12 +253,15 @@ POST /planning/calculate requires hours, machines, cycleSeconds, availability, p
 
 | Status | Typical codes                                                                            | Client action                                                        |
 | ------ | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 304    | (no body)                                                                                | Use the copy whose ETag you sent in If-None-Match                    |
 | 400    | VALIDATION_ERROR, INVALID_JSON, INVALID_QUERY, INVALID_TIMESTAMP                         | Correct input; do not retry unchanged                                |
+| 400    | INVALID_PRECONDITION, PRECONDITION_MISMATCH                                              | Send one `W/"v<version>"` tag, only where conditional requests apply |
 | 401    | AUTH_REQUIRED, INVALID_CREDENTIALS                                                       | Sign in or correct credentials                                       |
 | 403    | ORIGIN_REJECTED, REGISTRATION_DISABLED                                                   | Match configured origin or obtain valid invitation                   |
 | 404    | NOT_FOUND                                                                                | Treat as missing/unavailable; foreign IDs intentionally look missing |
 | 405    | METHOD_NOT_ALLOWED                                                                       | Follow Allow and documented method                                   |
 | 409    | VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, STORAGE_LIMIT, ASSET_RETIRED | Reload/reconcile or resolve resource/retention policy                |
+| 412    | PRECONDITION_FAILED                                                                      | Reload; reconcile with `currentVersion` before retrying              |
 | 413    | BODY_TOO_LARGE                                                                           | Reduce the actual streamed request size                              |
 | 415    | UNSUPPORTED_MEDIA_TYPE                                                                   | Use application/json                                                 |
 | 429    | RATE_LIMITED                                                                             | Back off using Retry-After; avoid retry storms                       |
@@ -268,6 +271,51 @@ POST /planning/calculate requires hours, machines, cycleSeconds, availability, p
 Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
 
 Private API traffic also uses a 120/minute account cap. Login, registration and password changes have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
+
+## Caching and conditional requests
+
+Every successful GET carries a strong `ETag`: the quoted SHA-256 of the serialized `data` member, or of the whole body for the CSV and account exports. Two reads of unchanged content carry the same tag, although their `requestId` differs. Reads are `Cache-Control: private, no-cache` with `Vary: Authorization, Cookie`: your own client may keep them but must revalidate before each use, and proxies and other shared caches must not store them. Send the tag back in `If-None-Match`; while the content is unchanged the answer is `304 Not Modified` with no body, carrying `ETag`, `Cache-Control`, `Vary`, nosniff and `X-Request-ID`. Comparison is weak, so a `W/` prefix, a list of tags or `*` work too.
+
+The operation runs before the comparison: a record you may not read answers 403 or 404 whatever the tag, and a 304 still counts towards the 120/minute limit. Writes, errors and every other status stay no-store, and the responses that show a secret once (a new API token, a webhook secret on creation or rotation, an invitation code, two-factor setup and recovery codes) never carry ETag or Last-Modified. If-None-Match on anything but GET answers 400 INVALID_PRECONDITION. Signing out sends `Clear-Site-Data: "cache"`, so the browser drops what it kept.
+
+The tag is a digest of the content, not the record version: alert occurrences and peaks, meter readings and webhook delivery status change without a new version, and a version tag would let a client keep a stale copy.
+
+```sh
+curl -si "$APP_ORIGIN/api/v1/work-orders?status=open" \
+  -H "Authorization: Bearer $FACTORYMIND_API_TOKEN" | grep -i '^etag'
+# etag: "9b1f...c07e"
+curl -si "$APP_ORIGIN/api/v1/work-orders?status=open" \
+  -H "Authorization: Bearer $FACTORYMIND_API_TOKEN" \
+  -H 'If-None-Match: "9b1f...c07e"'
+# HTTP/1.1 304 Not Modified
+```
+
+### Conditional updates
+
+Records with an optimistic `version` (assets, work orders, meter plans, alert rules, alerts, maintenance schedules, production runs, parts, purchase orders, reports and webhooks) accept `If-Match: W/"v<version>"` on PATCH and DELETE in place of the body `version`; build it from the `version` of the record you read. The tag is weak because it names the record's editable state, not the bytes of a response. Under If-Match the body may leave `version` out and a DELETE needs no body or Content-Type; when both are sent they must agree (400 PRECONDITION_MISMATCH). A stale version answers `412 PRECONDITION_FAILED` with the stored `error.currentVersion` and changes nothing: reload, reconcile and retry with the new tag. Without If-Match the body version works as before, and a stale one answers 409 VERSION_CONFLICT, also with `currentVersion`.
+
+Only the weak version tag is accepted. A list, `*`, the strong ETag of a read, or If-Match on a read, a create or an unversioned record answers 400 INVALID_PRECONDITION rather than being ignored, so a client never believes a write was protected when it was not. Actions that carry a version in their body (work-request accept and decline, purchase-order receipts, webhook secret rotation) keep it there.
+
+```sh
+curl -s "$APP_ORIGIN/api/v1/assets/$ASSET_ID" \
+  -H "Authorization: Bearer $FACTORYMIND_API_TOKEN" | jq .data.version
+# 3
+curl -si -X PATCH "$APP_ORIGIN/api/v1/assets/$ASSET_ID" \
+  -H "Authorization: Bearer $FACTORYMIND_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'If-Match: W/"v3"' \
+  -d '{"status":"maintenance"}'
+# HTTP/1.1 200 OK, with "version":4 in the body
+# Sent again, the same request finds version 4:
+# HTTP/1.1 412 Precondition Failed
+# {"error":{"code":"PRECONDITION_FAILED","message":"This asset changed. Reload before editing.","currentVersion":4},"requestId":"..."}
+curl -si -X DELETE "$APP_ORIGIN/api/v1/reports/$REPORT_ID" \
+  -H "Authorization: Bearer $FACTORYMIND_API_TOKEN" \
+  -H 'If-Match: W/"v2"'
+# HTTP/1.1 204 No Content
+```
+
+The browser workspace keeps reading with `cache: 'no-store'` and sends the body version. It re-reads after its own writes, when the content has changed anyway, and a shared shop-floor terminal is better off not keeping account data in its cache.
 
 ## Integration cautions
 

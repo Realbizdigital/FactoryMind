@@ -175,6 +175,63 @@ describe('API route table', () => {
     ]);
   });
 
+  it('documents conditional requests exactly where the routing layer applies them', () => {
+    const document = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
+    const component = (reference: string) =>
+      reference
+        .replace('#/components/', '')
+        .split('/')
+        .reduce((node, key) => node[key], document.components);
+    for (const value of apiRoutes)
+      for (const method of allowedMethods(value)) {
+        const label = `${method} ${value.pattern}`;
+        const operation =
+          document.paths[
+            '/api/v1/' + value.pattern.replace(/:([A-Za-z]+)/g, '{$1}')
+          ][method.toLowerCase()];
+        const parameters = (operation.parameters ?? []).map(
+          (parameter: { $ref?: string }) => parameter.$ref
+        );
+        const read = method === 'GET';
+        expect(
+          parameters.includes('#/components/parameters/IfNoneMatch'),
+          label
+        ).toBe(read);
+        expect(operation.responses['304']?.$ref, label).toBe(
+          read ? '#/components/responses/NotModified' : undefined
+        );
+        expect(Object.keys(operation.responses['200']?.headers ?? {})).toEqual(
+          read ? ['ETag', 'Cache-Control', 'Vary'] : []
+        );
+        const conditional =
+          Boolean(value.versioned) &&
+          (method === 'PATCH' || method === 'DELETE');
+        expect(
+          parameters.includes('#/components/parameters/IfMatch'),
+          label
+        ).toBe(conditional);
+        expect(operation.responses['412']?.$ref, label).toBe(
+          conditional ? '#/components/responses/PreconditionFailed' : undefined
+        );
+        const schema = operation.requestBody
+          ? component(
+              operation.requestBody.content['application/json'].schema.$ref ??
+                ''
+            )
+          : undefined;
+        if (conditional) {
+          // If-Match may stand in for the body version, and for a DELETE's whole body.
+          expect(schema.properties.version, label).toBeDefined();
+          expect(schema.required, label).not.toContain('version');
+          expect(operation.requestBody.required, label).toBe(
+            method === 'PATCH'
+          );
+        } else if (method === 'PATCH' || method === 'DELETE')
+          // A version here would be an optimistic check the route table does not mark.
+          expect(schema?.properties?.version, label).toBeUndefined();
+      }
+  });
+
   it('lists every route in an API reference table', () => {
     const rows = readFileSync('docs/API.md', 'utf8')
       .split('\n')
