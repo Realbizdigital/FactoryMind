@@ -7,6 +7,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { createHmac, randomUUID, randomBytes } from 'node:crypto';
+import { collect, initialState } from './audit-collector.mjs';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -648,6 +649,46 @@ try {
   const chain = await request('/audit/verify');
   assert.equal(chain.data.verified, true);
   assert.ok(chain.data.checked > 10);
+  // A SIEM collector with an audit:read token follows the stream and reaches the head
+  // the server verifies.
+  const siem = await request('/auth/tokens', {
+    method: 'POST',
+    body: {
+      name: 'Smoke SIEM',
+      password,
+      expiresInDays: 1,
+      scopes: ['audit:read'],
+    },
+  });
+  assert.equal(siem.response.status, 201);
+  const collected = [];
+  const collection = await collect({
+    origin: url,
+    token: siem.data.secret,
+    state: initialState(),
+    fetch,
+    sleep: (milliseconds) =>
+      new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    write: (records) => collected.push(...records),
+    save: () => {},
+  });
+  assert.equal(collection.problem, null);
+  assert.equal(collected.length, collection.head);
+  assert.equal(collected.at(-1).event, 'api_token.created');
+  const verifiedHead = (await request('/audit/verify')).data.head;
+  assert.deepEqual(
+    { seq: collection.state.next, hash: collection.state.hash },
+    verifiedHead
+  );
+  const cef = await fetch(url + '/api/v1/audit/stream?format=cef&limit=1', {
+    headers: { Authorization: 'Bearer ' + siem.data.secret },
+  });
+  assert.equal(cef.status, 200);
+  assert.equal(cef.headers.get('x-audit-next'), '1');
+  assert.match(
+    await cef.text(),
+    /^CEF:0\|FactoryMind\|FactoryMind\|\d+\.\d+\.\d+\|account\.created\|account\.created\|5\|rt=\d+ .* cs4Label=hash cs4=[0-9a-f]{64}\n$/
+  );
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -824,6 +865,15 @@ try {
   const linked = await request(`/work-orders/${accepted.data.workOrder.id}`);
   assert.equal(linked.data.workRequestId, reported.data.id);
   assert.equal(linked.data.priority, 'high');
+  // The planner's stream withholds the owner's sign-ins and tokens and has no hashes.
+  const memberStream = await request('/audit/stream?limit=1000');
+  assert.equal(memberStream.response.status, 200);
+  assert.ok(memberStream.data.items.some((item) => item.gap === 'withheld'));
+  assert.ok(
+    memberStream.data.items.every(
+      (item) => item.hash === null && !/^(session|api_token)\./.test(item.event)
+    )
+  );
   cookie = ownerCookie;
   // Two-factor sign-in on a second account, without disturbing the first session.
   const firstCookie = cookie;
@@ -882,7 +932,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, energy performance, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, energy performance, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, audit stream and collector, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
