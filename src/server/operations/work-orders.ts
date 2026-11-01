@@ -13,6 +13,13 @@ import { audit } from '../audit';
 import { getAsset, SUBTREE_IDS } from './assets';
 import { assertFailureCodes } from './failures';
 import {
+  assertPermitAllows,
+  cancelOrderPermit,
+  ORDER_ISOLATION_COLUMNS,
+  orderIsolation,
+  type OrderIsolation,
+} from './isolation';
+import {
   activeTechnician,
   assertHoldsCraft,
   craftId,
@@ -57,6 +64,8 @@ export type WorkOrder = {
   scheduledWeek: string | null;
   /** Response and resolution clocks under the workspace's service-level targets. */
   sla: WorkOrderSla;
+  /** Whether the work needs a permit to start, and the order's newest permit. */
+  isolation: OrderIsolation;
   checklist: { total: number; done: number; requiredOpen: number };
   /** Failure report for corrective work: catalogue codes and production time lost. */
   failure: {
@@ -69,9 +78,10 @@ export type WorkOrder = {
   createdAt: string;
   updatedAt: string;
 };
-/** Work-order columns, checklist progress and assignment names, for queries over `work_orders w`. */
+/** Work-order columns, checklist progress, assignment names and isolation, for queries over `work_orders w`. */
 const ORDER_COLUMNS =
-  'w.*, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id) AS checklist_total, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.done_at IS NOT NULL) AS checklist_done, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.required = 1 AND c.done_at IS NULL) AS checklist_required_open, (SELECT coalesce(t.name, u.name) FROM technicians t LEFT JOIN users u ON u.id = t.member_id WHERE t.id = w.assignee_id AND t.user_id = w.user_id) AS assignee_name, (SELECT c.name FROM crafts c WHERE c.id = w.craft_id AND c.user_id = w.user_id) AS craft_name';
+  ORDER_ISOLATION_COLUMNS +
+  ', w.*, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id) AS checklist_total, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.done_at IS NOT NULL) AS checklist_done, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.required = 1 AND c.done_at IS NULL) AS checklist_required_open, (SELECT coalesce(t.name, u.name) FROM technicians t LEFT JOIN users u ON u.id = t.member_id WHERE t.id = w.assignee_id AND t.user_id = w.user_id) AS assignee_name, (SELECT c.name FROM crafts c WHERE c.id = w.craft_id AND c.user_id = w.user_id) AS craft_name';
 function order(row: Record<string, unknown>, now: number): WorkOrder {
   return {
     id: String(row.id),
@@ -100,6 +110,7 @@ function order(row: Record<string, unknown>, now: number): WorkOrder {
     scheduledWeek:
       row.scheduled_week == null ? null : String(row.scheduled_week),
     sla: slaFromRow(row, now),
+    isolation: orderIsolation(row),
     checklist: {
       total: Number(row.checklist_total ?? 0),
       done: Number(row.checklist_done ?? 0),
@@ -506,6 +517,14 @@ export function patchOrder(
         'This work order status transition is not allowed.'
       );
     const status = input.status ?? old.status;
+    const assetId = input.assetId === undefined ? old.assetId : input.assetId;
+    assertPermitAllows(
+      db,
+      userId,
+      id,
+      { status: old.status, assetId: old.assetId },
+      { status, assetId }
+    );
     // A clock that ran out before this change is recorded first, so starting or completing
     // the work late still counts as a breach.
     recordSlaBreaches(db, now, { userId, orderId: id });
@@ -579,10 +598,12 @@ export function patchOrder(
       },
       now
     );
+    if (status === 'cancelled' && old.status !== 'cancelled')
+      cancelOrderPermit(db, userId, id, now);
     db.prepare(
       'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, assignee_id = ?, craft_id = ?, estimated_hours = ?, scheduled_week = ?, sla_response_due_at = ?, sla_resolution_due_at = ?, sla_responded_at = ?, sla_resolved_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
-      input.assetId === undefined ? old.assetId : input.assetId,
+      assetId,
       input.title ?? old.title,
       input.description ?? old.description,
       priority,

@@ -4175,7 +4175,7 @@
           }
         ],
         "x-required-scope": "work-orders:write",
-        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH). Changing scheduledWeek is audited as work_order.scheduled (with week and previousWeek), or work_order.unscheduled for null. A clock that ran out before the change is recorded as breached first, so starting or completing late counts; a priority change that leaves a running clock past its due time records the breach at once. Changing maintenanceType is audited as work_order.reclassified with both types and the clocks it stopped; making reactive work preventive or inspection after either clock breached returns 409 SLA_BREACHED.",
+        "description": "Changing assigneeId is audited as work_order.assigned (or work_order.unassigned for null) and needs the order to stay open or in progress (409 ORDER_CLOSED). A new assignee must be active (409 TECHNICIAN_INACTIVE), and whoever is assigned must hold the craft when either changes (409 CRAFT_MISMATCH). Changing scheduledWeek is audited as work_order.scheduled (with week and previousWeek), or work_order.unscheduled for null. A clock that ran out before the change is recorded as breached first, so starting or completing late counts; a priority change that leaves a running clock past its due time records the breach at once. Changing maintenanceType is audited as work_order.reclassified with both types and the clocks it stopped; making reactive work preventive or inspection after either clock breached returns 409 SLA_BREACHED. On an asset with an isolation procedure, starting the work (or moving in-progress work onto such an asset) needs the order's permit in force with every point applied and verified: 409 PERMIT_REQUIRED without one, ISOLATION_INCOMPLETE until then. While a permit is in force the order cannot be completed or moved to another asset (409 PERMIT_OPEN); cancelling it closes the permit as cancelled.",
         "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
@@ -24652,6 +24652,9 @@
           },
           "sla": {
             "$ref": "#/components/schemas/WorkOrderSla"
+          },
+          "isolation": {
+            "$ref": "#/components/schemas/WorkOrderIsolation"
           }
         },
         "required": [
@@ -24679,7 +24682,8 @@
           "craft",
           "estimatedHours",
           "scheduledWeek",
-          "sla"
+          "sla",
+          "isolation"
         ],
         "additionalProperties": false
       },
@@ -31913,6 +31917,56 @@
           "byAsset",
           "byMonth"
         ],
+        "additionalProperties": false
+      },
+      "PermitSummary": {
+        "type": "object",
+        "description": "A work order's newest permit, in force or not.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^PTW-\\d{6,}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["issued", "closed", "cancelled"]
+          },
+          "isolated": {
+            "type": "boolean",
+            "description": "In force with every point applied and verified and none removed: the work may start."
+          },
+          "restored": {
+            "type": "boolean",
+            "description": "No point is applied without having been removed: the permit may close."
+          }
+        },
+        "required": ["id", "number", "status", "isolated", "restored"],
+        "additionalProperties": false
+      },
+      "WorkOrderIsolation": {
+        "type": "object",
+        "description": "Whether starting the work needs a permit, and the newest permit of the order.",
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "description": "The order's asset has an isolation procedure, so the order starts only under a permit with every point applied and verified."
+          },
+          "permit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PermitSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["required", "permit"],
         "additionalProperties": false
       }
     }
