@@ -270,6 +270,8 @@ export function patchOrder(
       { version: old.version + 1, status: input.status ?? old.status },
       now
     );
+    if (input.status === 'completed' && old.status !== 'completed')
+      audit(db, userId, 'work_order.completed', id, {}, now);
     return getOrder(db, userId, id);
   });
 }

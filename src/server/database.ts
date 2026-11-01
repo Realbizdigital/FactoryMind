@@ -105,6 +105,16 @@ ALTER TABLE assets ADD COLUMN parent_id TEXT REFERENCES assets(id) CHECK(parent_
 CREATE INDEX assets_parent ON assets(user_id, parent_id);
 `,
   },
+  {
+    version: 11,
+    sql: `
+CREATE TABLE webhooks (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, events_json TEXT NOT NULL CHECK(json_valid(events_json) AND json_array_length(events_json) > 0), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), failure_streak INTEGER NOT NULL DEFAULT 0 CHECK(failure_streak >= 0), last_delivery_at TEXT, last_status TEXT CHECK(last_status IN ('delivered','failed')), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX webhooks_owner ON webhooks(user_id, enabled);
+CREATE TABLE webhook_deliveries (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), webhook_id TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE, event TEXT NOT NULL, payload_json TEXT NOT NULL CHECK(json_valid(payload_json)), status TEXT NOT NULL CHECK(status IN ('pending','delivered','failed')), attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0), next_attempt_ms INTEGER, response_status INTEGER, error TEXT, created_at TEXT NOT NULL, completed_at TEXT, CHECK((status = 'pending') = (next_attempt_ms IS NOT NULL))) STRICT;
+CREATE INDEX webhook_deliveries_due ON webhook_deliveries(status, next_attempt_ms);
+CREATE INDEX webhook_deliveries_hook ON webhook_deliveries(webhook_id, created_at);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -209,6 +219,13 @@ export function pruneDatabase(
       db
         .prepare(
           "DELETE FROM alerts WHERE status = 'resolved' AND resolved_at < ?"
+        )
+        .run(new Date(now - retentionDays * 86400000).toISOString()).changes
+    ),
+    webhookDeliveries: Number(
+      db
+        .prepare(
+          "DELETE FROM webhook_deliveries WHERE status != 'pending' AND created_at < ?"
         )
         .run(new Date(now - retentionDays * 86400000).toISOString()).changes
     ),

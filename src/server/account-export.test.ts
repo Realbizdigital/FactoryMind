@@ -69,6 +69,12 @@ it('downloads every owned record and nothing from other accounts', async () => {
     scopes: ['telemetry:write'],
     expiresInDays: 1,
   });
+  const hook = await post('/account/webhooks', {
+    name: 'Pager',
+    url: 'https://hooks.example.com/pager',
+    events: ['alert.opened'],
+    password: 'Test-only-password-2026',
+  });
   const response = await fixture.request('/account/export');
   expect(response.status).toBe(200);
   expect(response.headers.get('Content-Disposition')).toContain(
@@ -115,6 +121,10 @@ it('downloads every owned record and nothing from other accounts', async () => {
       },
     ],
   });
+  expect(document.webhooks).toMatchObject([
+    { name: 'Pager', secretPrefix: hook.secret.slice(0, 12) },
+  ]);
+  expect(text).not.toContain(hook.secret);
   expect(text).not.toContain(minted.secret);
   expect(text).not.toContain('password_hash');
   expect(text).not.toContain('token_hash');

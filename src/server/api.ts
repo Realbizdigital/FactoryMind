@@ -25,6 +25,7 @@ import {
   type RouteMethod,
 } from './routing';
 import { apiRoutes } from './routes';
+import { scheduleWebhookDispatch } from './operations/webhooks';
 import { recordRequest, registry, type MetricsRegistry } from './metrics';
 
 export function createApi(
@@ -34,6 +35,8 @@ export function createApi(
   log: ServiceLog = logger,
   metrics: MetricsRegistry = registry
 ) {
+  // Resume deliveries queued before a restart; retries then wake themselves.
+  scheduleWebhookDispatch(db);
   return async (request: Request) => {
     const requestId = randomUUID();
     const started = Date.now();
