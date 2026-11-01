@@ -149,6 +149,34 @@ export const activeWorkspaceSchema = z
   .object({ workspaceId: z.string().uuid() })
   .strict();
 
+/** Pending invitations someone created lapse when they lose the authority to invite. */
+function revokeInvitationsBy(
+  db: DatabaseSync,
+  ownerId: string,
+  creatorId: string,
+  now: number
+) {
+  return Number(
+    db
+      .prepare(
+        'UPDATE workspace_invitations SET revoked_at = ? WHERE workspace_id = ? AND created_by = ? AND accepted_at IS NULL AND revoked_at IS NULL'
+      )
+      .run(new Date(now).toISOString(), ownerId, creatorId).changes
+  );
+}
+
+/**
+ * Audit events about the owner's own credentials and integrations. Members with access to
+ * the audit log see the workspace's operational history, not these.
+ */
+export const PERSONAL_AUDIT_EVENTS = [
+  'account.%',
+  'api_token.%',
+  'mfa.%',
+  'session.%',
+  'webhook.%',
+];
+
 /** Admins manage members below admin; only the owner grants, changes or removes admins. */
 function assertCanManage(
   actingRole: ActingRole,
@@ -300,11 +328,22 @@ export function acceptInvitation(
   return transaction(db, () => {
     const row = db
       .prepare(
-        'SELECT id, workspace_id, role, expires_ms, accepted_at, revoked_at FROM workspace_invitations WHERE code_hash = ?'
+        'SELECT id, workspace_id, role, created_by, expires_ms, accepted_at, revoked_at FROM workspace_invitations WHERE code_hash = ?'
       )
       .get(digest(code));
+    // A code is only as good as its creator's authority today: an admin who was removed
+    // or demoted cannot use (or hand out) codes they made earlier.
+    const creatorStillAuthorized =
+      row !== undefined &&
+      (row.created_by === row.workspace_id ||
+        db
+          .prepare(
+            "SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role = 'admin'"
+          )
+          .get(String(row.workspace_id), String(row.created_by)) !== undefined);
     if (
       !row ||
+      !creatorStillAuthorized ||
       row.accepted_at !== null ||
       row.revoked_at !== null ||
       Number(row.expires_ms) <= now
@@ -396,6 +435,8 @@ export function changeMemberRole(
     db.prepare(
       'UPDATE workspace_members SET role = ?, updated_at = ? WHERE workspace_id = ? AND user_id = ?'
     ).run(role, new Date(now).toISOString(), ownerId, memberId);
+    if (row.role === 'admin' && role !== 'admin')
+      revokeInvitationsBy(db, ownerId, memberId, now);
     audit(
       db,
       ownerId,
@@ -430,6 +471,7 @@ export function removeMember(
     db.prepare(
       'DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?'
     ).run(ownerId, memberId);
+    revokeInvitationsBy(db, ownerId, memberId, now);
     // A member who leaves returns to their own workspace at once. A removed member's
     // sessions keep the selection so their next request is refused and explained,
     // instead of silently writing to their own workspace.
