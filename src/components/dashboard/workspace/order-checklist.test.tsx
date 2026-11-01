@@ -62,7 +62,6 @@ function open(target = order) {
   );
   const details = view.container.querySelector('details')!;
   details.open = true;
-  fireEvent(details, new Event('toggle'));
   return details;
 }
 

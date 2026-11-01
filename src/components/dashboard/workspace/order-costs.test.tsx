@@ -77,7 +77,6 @@ function open(target = order) {
   );
   const details = view.container.querySelector('details')!;
   details.open = true;
-  fireEvent(details, new Event('toggle'));
   return details;
 }
 const fill = (label: string, value: string) =>
@@ -92,10 +91,11 @@ it('loads costs once when opened and lists parts and labor', async () => {
   expect(screen.getByText('BRG Bearing: 2 each, 20')).toBeInTheDocument();
   expect(screen.getByText(/Ana, 1.5 h on/)).toHaveTextContent('60 (Diagnosis)');
   expect(screen.queryByRole('option', { name: /OLD/ })).not.toBeInTheDocument();
+  // Closing and reopening fires toggle again; the loaded costs are reused.
   details.open = false;
-  fireEvent(details, new Event('toggle'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
   details.open = true;
-  fireEvent(details, new Event('toggle'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
   expect(apiRequest).toHaveBeenCalledTimes(1);
 });
 
