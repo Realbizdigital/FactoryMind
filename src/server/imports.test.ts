@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFixture } from '@/test/backend-fixtures';
-import { IMPORT_CSV_LIMIT } from './contracts';
+import { IMPORT_CSV_LIMIT } from '@/lib/csv';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
 beforeEach(async () => {

@@ -1,4 +1,4 @@
-import { csvText } from '@/lib/csv';
+import { csvText, IMPORT_CSV_LIMIT } from '@/lib/csv';
 import * as contract from '../contracts';
 import { json } from '../http';
 import {
@@ -10,7 +10,7 @@ import {
 import { body, type Route } from '../routing';
 
 // JSON escaping and UTF-8 can take three bytes for a character of CSV text.
-const BODY_LIMIT = 3 * contract.IMPORT_CSV_LIMIT + 100000;
+const BODY_LIMIT = 3 * IMPORT_CSV_LIMIT + 100000;
 
 /** A header row to fill in, with a byte-order mark so spreadsheets read UTF-8. */
 function template(columns: readonly string[], filename: string) {

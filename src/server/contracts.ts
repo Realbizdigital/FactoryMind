@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { analysisDraftSchema, recordSchema } from '@/lib/analysis-history';
+import { IMPORT_CSV_LIMIT } from '@/lib/csv';
 export const idSchema = z.string().uuid();
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 export const passwordSchema = z.string().min(12).max(128);
@@ -799,8 +800,6 @@ export const checklistPatchSchema = z
     (data) => data.done !== undefined || data.note !== undefined,
     'Provide done or note.'
   );
-/** Characters of CSV text one import takes. */
-export const IMPORT_CSV_LIMIT = 500000;
 /** CSV text to import as assets or parts; a dry run unless dryRun is false. */
 export const csvImportSchema = z
   .object({

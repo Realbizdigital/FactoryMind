@@ -5,6 +5,7 @@ import { ServerReportsSection } from './workspace/reports';
 import { TelemetrySection } from './workspace/telemetry';
 import { OrdersSection } from './workspace/work-orders';
 import { AssetsSection } from './workspace/assets';
+import { CsvImportSection } from './workspace/csv-import';
 import { AlertsSection } from './workspace/alerts';
 import { ReliabilitySection } from './workspace/reliability';
 import { SchedulesSection } from './workspace/schedules';
@@ -261,6 +262,18 @@ export function ServerWorkspace() {
             </p>
           )}
           <AssetsSection assets={assets} busy={busy} perform={perform} />
+          {workspace && workspace.role !== 'viewer' && (
+            <CsvImportSection
+              // Technicians write spare parts but not the asset registry.
+              kinds={
+                workspace.role === 'technician'
+                  ? ['parts']
+                  : ['assets', 'parts']
+              }
+              busy={busy}
+              perform={perform}
+            />
+          )}
           <WorkRequestsSection
             assets={assets}
             requests={workRequests}

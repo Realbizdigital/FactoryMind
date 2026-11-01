@@ -204,6 +204,34 @@ it('shows the triage queue from the snapshot and keeps triage from viewers', asy
     screen.queryByRole('button', { name: 'Accept WR-000004' })
   ).not.toBeInTheDocument();
 });
+it('offers spreadsheet imports of what each role may write', async () => {
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) =>
+      path === '/account/workspace'
+        ? ({
+            ...snapshot,
+            workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+          } as never)
+        : (empty as never)
+    );
+  const options = async () =>
+    Array.from(
+      ((await screen.findByLabelText('Records to import')) as HTMLSelectElement)
+        .options
+    ).map((option) => option.text);
+  as('owner');
+  render(<ServerWorkspace />);
+  expect(await options()).toEqual(['Assets', 'Spare parts']);
+  cleanup();
+  as('technician');
+  render(<ServerWorkspace />);
+  expect(await options()).toEqual(['Spare parts']);
+  cleanup();
+  as('viewer');
+  render(<ServerWorkspace />);
+  expect(await screen.findByText(/as viewer/)).toBeInTheDocument();
+  expect(screen.queryByLabelText('Records to import')).not.toBeInTheDocument();
+});
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {
   vi.mocked(apiRequest).mockRejectedValue(
     new BackendRequestError('Sign in again.', 401)

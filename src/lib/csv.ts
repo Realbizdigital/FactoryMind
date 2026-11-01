@@ -4,6 +4,9 @@
  * doubled quotes. Writing quotes every cell and neutralizes formula prefixes.
  */
 
+/** Characters of CSV text one import takes, checked by the API and the import panel. */
+export const IMPORT_CSV_LIMIT = 500000;
+
 export type CsvRecord = {
   /** The record's row in a spreadsheet: 1 for the first, counting blank rows. */
   row: number;
