@@ -5,8 +5,10 @@ import { transaction } from './database';
 import {
   configureWebhookDispatch,
   dispatchWebhooks,
+  nextSlaDue,
   patchSlaTarget,
   recordSlaBreaches,
+  sweepSlaBreaches,
 } from './operations';
 import type { WebhookRequest } from './webhook-transport';
 
@@ -322,5 +324,79 @@ describe('breach webhooks', () => {
     );
     await data(alice()('/work-orders/' + order.id));
     expect(await dispatchWebhooks(fixture.db, fixture.now())).toBe(0);
+  });
+});
+
+describe('background sweep', () => {
+  it("records every account's overdue clocks, earliest first, and finds the next one", async () => {
+    targets(fixture.alice.id, 'critical', 1, 4);
+    targets(fixture.bob.id, 'high', 2, 8);
+    const opened = fixture.now();
+    const late = await open({ priority: 'critical', title: 'Late' });
+    const started = await open({ priority: 'critical', title: 'Started' });
+    const dropped = await open({ priority: 'critical', title: 'Dropped' });
+    const theirs = await open({ priority: 'high' }, bob());
+    await patch(started, { status: 'in_progress' });
+    await patch(dropped, { status: 'cancelled' });
+    expect(nextSlaDue(fixture.db)).toBe(opened + HOUR);
+    expect(sweepSlaBreaches(fixture.db, opened + HOUR)).toBe(0);
+    expect(sweepSlaBreaches(fixture.db, opened + 3 * HOUR)).toBe(2);
+    expect(breaches().map((item) => [item.resourceId, item.metadata])).toEqual([
+      [late.id, { target: 'response', dueAt: late.sla.response.dueAt }],
+    ]);
+    expect(
+      breaches(fixture.bob.id).map((item) => [item.resourceId, item.actorId])
+    ).toEqual([[theirs.id, null]]);
+    // The started and the late order's resolution clocks are the next to fall due.
+    expect(nextSlaDue(fixture.db)).toBe(opened + 4 * HOUR);
+    expect(sweepSlaBreaches(fixture.db, opened + 3 * HOUR)).toBe(0);
+    expect(sweepSlaBreaches(fixture.db, opened + 9 * HOUR)).toBe(3);
+    expect(nextSlaDue(fixture.db)).toBeNull();
+    expect(
+      breaches()
+        .map((item) => item.resourceId)
+        .sort()
+    ).toEqual([late.id, late.id, started.id].sort());
+  });
+
+  it('wakes when a clock falls due and announces the breach without any read', async () => {
+    targets(fixture.alice.id, 'critical', 0.25, 4);
+    await data(
+      alice()('/account/webhooks', {
+        name: 'Escalations',
+        url: 'https://hooks.example.com/sla',
+        events: ['work_order.sla_breached'],
+        password: PASSWORD,
+      })
+    );
+    const due = fixture.now() + 0.25 * HOUR;
+    // The dispatcher runs on the system clock: hold it just before the due time.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(due - 20);
+      restore();
+      restore = configureWebhookDispatch({
+        automatic: true,
+        transport: async (request) => {
+          sent.push(request);
+          return { status: 204 };
+        },
+      });
+      const order = await open({ priority: 'critical', title: 'Gas alarm' });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(breaches()).toEqual([]);
+      vi.setSystemTime(due + 1);
+      await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000 });
+      expect(JSON.parse(sent[0].body)).toMatchObject({
+        event: 'work_order.sla_breached',
+        data: {
+          workOrder: { id: order.id },
+          breach: { target: 'response', dueAt: new Date(due).toISOString() },
+        },
+      });
+      expect(breaches()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

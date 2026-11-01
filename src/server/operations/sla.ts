@@ -411,3 +411,23 @@ export function detectSlaBreaches(
   if (!Number(found)) return 0;
   return transaction(db, () => recordSlaBreaches(db, now, { userId }));
 }
+
+/** When the next running clock of any account falls due, if one does. */
+export function nextSlaDue(db: DatabaseSync) {
+  const due = db
+    .prepare(
+      `SELECT min(due) AS due FROM (SELECT min(w.sla_response_due_at) AS due FROM work_orders w WHERE ${RUNNING.response} UNION ALL SELECT min(w.sla_resolution_due_at) FROM work_orders w WHERE ${RUNNING.resolution})`
+    )
+    .get()?.due;
+  return due == null ? null : Date.parse(String(due));
+}
+
+/**
+ * Record one batch of overdue clocks across every account, for the background dispatcher.
+ * Returns how many were recorded; nothing is locked when no clock is overdue.
+ */
+export function sweepSlaBreaches(db: DatabaseSync, now = Date.now()) {
+  const due = nextSlaDue(db);
+  if (due === null || due >= now) return 0;
+  return transaction(db, () => recordSlaBreaches(db, now));
+}

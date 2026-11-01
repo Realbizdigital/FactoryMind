@@ -22,6 +22,7 @@ import { getOrder } from './work-orders';
 import { getPart } from './inventory';
 import { getPurchaseOrder } from './purchase-orders';
 import { getWorkRequest } from './work-requests';
+import { nextSlaDue, sweepSlaBreaches } from './sla';
 
 export const WEBHOOK_LIMIT = 10;
 /** Pending deliveries kept per webhook; later events are recorded as failed. */
@@ -661,6 +662,26 @@ export function publishAuditEvent(
 }
 onAudit(publishAuditEvent);
 
+/** An order opened or changed with a running clock may fall due before the next wake-up. */
+function wakeForSlaClock(
+  db: DatabaseSync,
+  userId: string,
+  event: string,
+  resourceId: string | null
+) {
+  if (
+    resourceId &&
+    (event === 'work_order.created' || event === 'work_order.updated') &&
+    db
+      .prepare(
+        'SELECT 1 FROM work_orders WHERE id = ? AND user_id = ? AND (sla_response_due_at IS NOT NULL OR sla_resolution_due_at IS NOT NULL)'
+      )
+      .get(resourceId, userId)
+  )
+    scheduleWebhookDispatch(db);
+}
+onAudit(wakeForSlaClock);
+
 type DispatchState = {
   running: boolean;
   again: boolean;
@@ -850,8 +871,10 @@ function nextDue(db: DatabaseSync) {
 }
 
 /**
- * Deliver due events in the background for this process, then sleep until the next retry.
- * Safe to call often: concurrent calls coalesce into one loop per database.
+ * Deliver due events in the background for this process, then sleep until the next retry
+ * or service-level clock falls due. Each round first records the clocks that ran out,
+ * since their breaches queue deliveries of their own. Safe to call often: concurrent calls
+ * coalesce into one loop per database.
  */
 export function scheduleWebhookDispatch(db: DatabaseSync) {
   if (!runtime.config.automatic) return;
@@ -871,13 +894,20 @@ export function scheduleWebhookDispatch(db: DatabaseSync) {
       try {
         do {
           active.again = false;
+          // One batch per turn of the event loop, so a long backlog of breaches does not
+          // hold up requests.
+          while (sweepSlaBreaches(db) > 0)
+            await new Promise((resolve) => setImmediate(resolve));
           // Each attempted delivery finishes or moves at least a lease into the future.
           while ((await dispatchWebhooks(db)) > 0);
         } while (active.again);
-        const due = nextDue(db);
+        const wake = [nextDue(db), nextSlaDue(db)].filter(
+          (time) => time !== null
+        );
         if (active.timer) clearTimeout(active.timer);
         active.timer = undefined;
-        if (due !== null) {
+        if (wake.length) {
+          const due = Math.min(...wake);
           active.timer = setTimeout(
             () => {
               active.timer = undefined;
