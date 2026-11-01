@@ -85,6 +85,7 @@ All paths below have the `/api/v1` prefix.
 | GET/PATCH        | /technicians/{id}                                        | Owner                   | UUID / version, name, crafts, weeklyHours, active           |
 | GET              | /my-work                                                 | Owner                   | limit, offset; the caller's open assigned work              |
 | GET              | /planning/capacity                                       | Owner                   | weeks (1-12); load by week, craft and technician            |
+| POST             | /planning/schedule/level                                 | Owner                   | weeks, apply, planId; proposes or writes scheduled weeks    |
 | GET/POST         | /maintenance-schedules                                   | Session                 | limit, offset, assetId, active / schedule fields            |
 | POST             | /maintenance-schedules/run                               | Session                 | No body; opens due work orders                              |
 | GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner                   | UUID / version and changed fields / version                 |
@@ -292,6 +293,15 @@ GET `/planning/capacity` (work-orders:read, every role) sets the hours the crew 
 - `backlog` is the open work with no week, or a week that has already ended (`pastWeek`): `orders`, `estimatedHours`, `unestimated` and `crewWeeks`, the weeks the whole crew needs to clear it (null without capacity), also per craft in `backlog.crafts`, where each craft's backlog is measured in weeks of that craft's capacity. `later` counts work scheduled after the horizon.
 - `warnings` lists, each with a `code` and a plain `message`: `craft_unstaffed` (work needs a craft no active technician has hours for), `assignee_inactive`, `unestimated` and `past_week` counts, then each week's `crew_overloaded`, `craft_overloaded` (with `craft`) and `technician_overloaded` (with `technicianId`).
 
+POST `/planning/schedule/level` (work-orders:write: technicians and above, since they can already move each order by PATCH) proposes a schedule for `weeks` weeks (1-12, default 4) from the current one that keeps every week within capacity. The body `{}` is a dry run of four weeks; nothing changes until it is applied.
+
+- It levels open work that has an estimate and is unassigned or assigned to an active technician, with no week, a week that has ended or a week in the horizon: the 500 most urgent such orders, by priority (critical first), then due date with undated work last, then age. Work in progress, work without an estimate, work assigned to an inactive technician, work scheduled after the horizon and orders beyond the 500 stay where they are, and their hours in the horizon are taken first. `skipped` counts the `unestimated`, `inactiveAssignee` and `overLimit` orders left alone.
+- Each order must fit, in its week, the hours its craft, its assignee and the whole crew have left (as GET `/planning/capacity` counts them). An order keeps its week when it still fits there and that is not after the week it is due. Otherwise it goes to the earliest week with room on or before its due week, then back to its own week if that still fits, then to the earliest week with room at all, which makes it `late`.
+- Work that fits nowhere is listed in `unplaced` with a `reason`: `too_large` (more hours than its craft, assignee or the crew has in a week) or `no_room` (more urgent work took every week it could use). An order scheduled inside the horizon loses its week, so no week stays overloaded; one with no week, or a week that has ended, keeps it.
+- The response has `changes` (every order whose week changes, with `fromWeek`, `toWeek`, `late` and the `version` it was planned against), `unplaced`, `late` (levelled orders after their due week), `skipped`, `capacity` (the load once the changes are made, shaped like GET `/planning/capacity`) and `planId`, a SHA-256 of the weeks and of every change with its order version.
+
+To apply, send the same `weeks` with `apply: true` and the proposal's `planId`. The schedule is computed again inside one transaction and written only if it is still exactly the proposal: when any of those orders, or the hours they were planned against, changed since, the answer is 409 VERSION_CONFLICT and nothing is written. Each moved order gets a new version and an audit event, `work_order.scheduled` or `work_order.unscheduled` with `levelled: true`, and the run is audited as `work_schedule.levelled` (with `weeks`, `changed` and `unplaced`). Applying is limited to 30 runs an hour per workspace (429 RATE_LIMITED); proposals are not.
+
 ## Capacity planning
 
 POST /planning/calculate requires hours, machines, cycleSeconds, availability, performance, quality, activePower, idlePower and tariff. Ranges and formulas are documented in README and OpenAPI. It returns totalUnits, goodUnits, energy, dailyCost, nullable costPerGoodUnit and OEE. It does not automatically save a report. The browser planner uses the same pure calculation locally without authentication.
@@ -346,8 +356,8 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | telemetry:write    | Ingest telemetry                                                         |
 | reports:read       | List/get/export reports                                                  |
 | reports:write      | Create/import/edit/delete reports                                        |
-| work-orders:read   | Work orders, requests, schedules, reliability, costs, crew, capacity     |
-| work-orders:write  | Work orders, schedules, run; labor entries; accept/decline work requests |
+| work-orders:read   | Work orders, requests, schedules, reliability, costs, crews and capacity |
+| work-orders:write  | Work orders, schedules, runs, levelling; labor; accept/decline requests  |
 | planning:calculate | POST /planning/calculate and /planning/line                              |
 | summary:read       | GET /summary                                                             |
 | audit:read         | GET /audit                                                               |

@@ -22950,6 +22950,178 @@
         "x-required-scope": "work-orders:read",
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
+    },
+    "/api/v1/planning/schedule/level": {
+      "post": {
+        "operationId": "post_planning_schedule_level",
+        "summary": "Propose or apply a schedule that keeps each week within capacity",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ScheduleLevelResult"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Places open work with an estimate into the weeks of the horizon, most urgent first (priority, then due date with undated work last, then age), so that no week takes a craft, an assignee or the crew over its hours. An order keeps its week when it still fits and is not after its due week; otherwise it goes to the earliest week with room on or before its due week, then its own week, then the earliest week with room (late). In-progress, unestimated and later work, and work assigned to inactive technicians, stays put. A dry run by default; with apply and the proposal's planId it writes the same changes in one transaction, audited as work_order.scheduled or work_order.unscheduled (levelled: true) per order and work_schedule.levelled. 409 VERSION_CONFLICT when the proposal no longer matches the work; 429 RATE_LIMITED after 30 applies an hour per workspace.",
+        "x-required-scope": "work-orders:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleLevel"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
     }
   },
   "components": {
@@ -30618,6 +30790,246 @@
           "backlog",
           "later",
           "warnings"
+        ],
+        "additionalProperties": false
+      },
+      "ScheduleLevel": {
+        "type": "object",
+        "properties": {
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12,
+            "default": 4,
+            "description": "Weeks to fill, from the current ISO week."
+          },
+          "apply": {
+            "type": "boolean",
+            "default": false,
+            "description": "Write the schedule. Without it, the response is a proposal and nothing changes."
+          },
+          "planId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Required with apply: the planId of the proposal being applied."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "ScheduleLevelChange": {
+        "type": "object",
+        "properties": {
+          "workOrderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"]
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "assigneeId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "estimatedHours": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "dueAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "fromWeek": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoWeek"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The week the order has now."
+          },
+          "toWeek": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoWeek"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The week the order gets; null when it no longer fits the horizon."
+          },
+          "late": {
+            "type": "boolean",
+            "description": "toWeek is after the week the order is due."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The order version the change was planned against; applying increments it."
+          }
+        },
+        "required": [
+          "workOrderId",
+          "title",
+          "priority",
+          "craft",
+          "assigneeId",
+          "estimatedHours",
+          "dueAt",
+          "fromWeek",
+          "toWeek",
+          "late",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "ScheduleLevelUnplaced": {
+        "type": "object",
+        "properties": {
+          "workOrderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"]
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "estimatedHours": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "dueAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoWeek"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The week the order has now. One in the horizon is cleared; an earlier one stays."
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["too_large", "no_room"],
+            "description": "too_large: more hours than its craft, assignee or the crew has in a week; no_room: more urgent work filled every week it could take."
+          }
+        },
+        "required": [
+          "workOrderId",
+          "title",
+          "priority",
+          "craft",
+          "estimatedHours",
+          "dueAt",
+          "week",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "ScheduleLevelResult": {
+        "type": "object",
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "planId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Identifies these changes to these order versions; pass it back with apply."
+          },
+          "weeks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "$ref": "#/components/schemas/IsoWeek"
+            }
+          },
+          "changes": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/ScheduleLevelChange"
+            },
+            "description": "Every order whose week changes, in the order they were placed (most urgent first)."
+          },
+          "unplaced": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/ScheduleLevelUnplaced"
+            },
+            "description": "Levelled orders no week of the horizon has room for."
+          },
+          "late": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Levelled orders placed after the week they are due."
+          },
+          "skipped": {
+            "type": "object",
+            "properties": {
+              "unestimated": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Open orders without an estimate, left where they are."
+              },
+              "inactiveAssignee": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Open orders assigned to inactive technicians, left where they are."
+              },
+              "overLimit": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Orders beyond the 500 most urgent, left where they are for the next run."
+              }
+            },
+            "required": ["unestimated", "inactiveAssignee", "overLimit"],
+            "additionalProperties": false
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/CapacityReport",
+            "description": "The load once the changes are made, as GET /planning/capacity reports it."
+          }
+        },
+        "required": [
+          "applied",
+          "planId",
+          "weeks",
+          "changes",
+          "unplaced",
+          "late",
+          "skipped",
+          "capacity"
         ],
         "additionalProperties": false
       }

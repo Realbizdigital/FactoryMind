@@ -18,3 +18,4 @@ export * from './operations/purchase-orders';
 export * from './operations/work-requests';
 export * from './operations/technicians';
 export * from './operations/capacity';
+export * from './operations/levelling';

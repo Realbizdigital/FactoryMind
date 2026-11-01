@@ -424,6 +424,22 @@ export const technicianFiltersSchema = paginationSchema
 export const capacityFiltersSchema = z
   .object({ weeks: z.coerce.number().int().min(1).max(12).default(4) })
   .strict();
+/** Propose, and with `apply` write, a schedule that keeps each week within capacity. */
+export const scheduleLevelSchema = z
+  .object({
+    weeks: z.number().int().min(1).max(12).default(4),
+    apply: z.boolean().default(false),
+    /** The planId of the proposal being applied, so exactly what was previewed is written. */
+    planId: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+  })
+  .strict()
+  .refine((data) => !data.apply || data.planId !== undefined, {
+    message: 'Give the planId of the proposal to apply it.',
+    path: ['planId'],
+  });
 export type WorkRequestInput = z.infer<typeof workRequestSchema>;
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
 export type AssetInput = z.infer<typeof assetSchema>;

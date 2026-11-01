@@ -16,7 +16,8 @@ import type { capacityFiltersSchema } from '../contracts';
  * - Work without an estimate counts as 0 hours and is reported as unestimated.
  * - The backlog is open work with no week, or a week that has already ended.
  */
-const EPSILON = 1e-6;
+/** Hours compare within this margin, so sums of fractional shares do not tip a week over. */
+export const HOURS_EPSILON = 1e-6;
 const round = (value: number, digits = 2) =>
   Math.round(value * 10 ** digits) / 10 ** digits;
 const byName = (a: { name: string }, b: { name: string }) =>
@@ -254,7 +255,7 @@ function tally(planning: Planning, orders: PlannedOrder[]) {
     if (order.estimatedHours === null) result.unestimated += 1;
     if (order.assigneeId && !technicians.get(order.assigneeId)!.active)
       result.inactive += 1;
-    if (order.craftId && crafts.get(order.craftId)!.hours <= EPSILON)
+    if (order.craftId && crafts.get(order.craftId)!.hours <= HOURS_EPSILON)
       result.unstaffed.set(
         order.craftId,
         (result.unstaffed.get(order.craftId) ?? 0) + 1
@@ -290,13 +291,13 @@ export function buildCapacity(
       availableHours: available === null ? null : round(available),
       plannedHours: round(value.hours),
       orders: value.orders,
-      overloaded: available !== null && value.hours > available + EPSILON,
+      overloaded: available !== null && value.hours > available + HOURS_EPSILON,
     }));
   const craftRows: CapacityReport['crafts'] = [...crafts.values()]
     .filter(
       (craft) =>
         craft.active ||
-        craft.hours > EPSILON ||
+        craft.hours > HOURS_EPSILON ||
         load.crafts.has(craft.id) ||
         load.backlogByCraft.has(craft.id)
     )
@@ -333,7 +334,7 @@ export function buildCapacity(
       ),
     }));
   const crewWeeks = (hours: number, capacity: number) =>
-    capacity > EPSILON ? round(hours / capacity, 1) : null;
+    capacity > HOURS_EPSILON ? round(hours / capacity, 1) : null;
   const backlogCrafts = [...load.backlogByCraft.entries()].map(
     ([id, value]) => {
       const craft = id === null ? null : crafts.get(id)!;
