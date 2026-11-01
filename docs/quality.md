@@ -15,7 +15,7 @@ CI checks installation, lint, formatting, TypeScript, tests and the production b
 - Historical report kinds and metrics remain readable for data compatibility. Capacity planning is the supported report-producing workflow.
 - Telemetry is numeric HTTP storage, not an automatic sensor connector or calibration system.
 - Work orders and asset statuses are records, not machinery commands. Dashboard visuals are simulations.
-- Audit rows share the database and are subject to retention pruning; they are not a tamper-proof compliance ledger.
+- Audit rows are hash-chained per account and verifiable, and pruning keeps the chain intact; they share the database, so keep head hashes elsewhere for stronger guarantees.
 - Validate Docker volume permissions, backups, health checks, TLS and monitoring in the deployment environment.
 
 See the README and API reference for setup, supported workflows, recovery procedures and current resource limits.

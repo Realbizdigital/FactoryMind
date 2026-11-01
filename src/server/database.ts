@@ -162,6 +162,16 @@ ALTER TABLE work_orders ADD COLUMN meter_due REAL;
 CREATE UNIQUE INDEX work_orders_meter_due ON work_orders(meter_plan_id, meter_due) WHERE meter_plan_id IS NOT NULL;
 `,
   },
+  {
+    version: 16,
+    sql: `
+ALTER TABLE audit_events ADD COLUMN seq INTEGER;
+ALTER TABLE audit_events ADD COLUMN prev_hash TEXT;
+ALTER TABLE audit_events ADD COLUMN hash TEXT;
+CREATE UNIQUE INDEX audit_events_chain ON audit_events(user_id, seq) WHERE seq IS NOT NULL;
+CREATE TABLE audit_anchors (user_id TEXT PRIMARY KEY REFERENCES users(id), seq INTEGER NOT NULL CHECK(seq > 0), hash TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -234,6 +244,42 @@ export function getDatabase() {
   }
   return db;
 }
+/**
+ * Remove old audit events without breaking each account's hash chain: only a prefix of
+ * the chain is deleted, and the last deleted link is kept as the account's anchor so
+ * verification can tell pruning from tampering.
+ */
+function pruneAuditChain(db: DatabaseSync, cutoff: string, now: number) {
+  let removed = Number(
+    db
+      .prepare('DELETE FROM audit_events WHERE seq IS NULL AND created_at < ?')
+      .run(cutoff).changes
+  );
+  const boundaries = db
+    .prepare(
+      'SELECT user_id, max(seq) AS seq FROM audit_events WHERE seq IS NOT NULL AND created_at < ? GROUP BY user_id'
+    )
+    .all(cutoff);
+  for (const boundary of boundaries) {
+    const last = db
+      .prepare('SELECT hash FROM audit_events WHERE user_id = ? AND seq = ?')
+      .get(String(boundary.user_id), Number(boundary.seq))!;
+    db.prepare(
+      'INSERT INTO audit_anchors (user_id, seq, hash, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET seq = excluded.seq, hash = excluded.hash, updated_at = excluded.updated_at WHERE excluded.seq > audit_anchors.seq'
+    ).run(
+      String(boundary.user_id),
+      Number(boundary.seq),
+      String(last.hash),
+      new Date(now).toISOString()
+    );
+    removed += Number(
+      db
+        .prepare('DELETE FROM audit_events WHERE user_id = ? AND seq <= ?')
+        .run(String(boundary.user_id), Number(boundary.seq)).changes
+    );
+  }
+  return removed;
+}
 export function pruneDatabase(
   db: DatabaseSync,
   now = Date.now(),
@@ -257,10 +303,10 @@ export function pruneDatabase(
         .prepare('DELETE FROM telemetry WHERE received_at < ?')
         .run(new Date(now - retentionDays * 86400000).toISOString()).changes
     ),
-    audit: Number(
-      db
-        .prepare('DELETE FROM audit_events WHERE created_at < ?')
-        .run(new Date(now - retentionDays * 86400000).toISOString()).changes
+    audit: pruneAuditChain(
+      db,
+      new Date(now - retentionDays * 86400000).toISOString(),
+      now
     ),
     resolvedAlerts: Number(
       db

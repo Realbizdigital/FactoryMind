@@ -8,6 +8,7 @@ import { analyzeTelemetry } from '../telemetry-anomalies';
 import { body, search, type Route, type RouteContext } from '../routing';
 import { ApiError } from '../errors';
 import { PERSONAL_AUDIT_EVENTS } from '../teams';
+import { verifyAuditChain } from '../audit';
 
 /** Asset-bound tokens see only their own asset, so they cannot read its place in a tree. */
 function refuseBoundTree(context: RouteContext) {
@@ -297,6 +298,16 @@ export const operationRoutes: Route[] = [
             context.requestId
           );
         },
+      },
+    },
+  },
+  {
+    pattern: 'audit/verify',
+    operations: {
+      GET: {
+        access: 'audit:read',
+        handle: ({ db, user, requestId }) =>
+          json(verifyAuditChain(db, user.id), requestId),
       },
     },
   },

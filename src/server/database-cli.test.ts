@@ -6,6 +6,7 @@ import { mkdtempSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { migrations, openDatabase } from './database';
+import { audit } from './audit';
 const exec = promisify(execFile);
 let directory: string;
 beforeEach(() => {
@@ -94,4 +95,31 @@ it('lets an operator reset two-factor authentication for a locked-out account', 
   await expect(command('reset-mfa')).rejects.toThrow(
     /Provide the account email/
   );
+}, 30000);
+it('verifies every account audit chain and fails on tampering', async () => {
+  const db = openDatabase(path.join(directory, 'test.sqlite'));
+  db.prepare(
+    "INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'chain@example.test', 'Chain', 'hash', '2026-01-01')"
+  ).run();
+  for (let index = 0; index < 3; index += 1)
+    audit(db, 'u1', 'asset.created', null, { index }, Date.parse('2026-01-02'));
+  db.close();
+  const clean = (await command('verify-audit')).stdout.trim().split('\n');
+  expect(JSON.parse(clean[0])).toMatchObject({
+    account: 'chain@example.test',
+    verified: true,
+    checked: 3,
+  });
+  expect(JSON.parse(clean.at(-1)!)).toEqual({ accounts: 1, broken: 0 });
+  const tamper = openDatabase(path.join(directory, 'test.sqlite'));
+  tamper
+    .prepare("UPDATE audit_events SET event = 'asset.deleted' WHERE seq = 2")
+    .run();
+  tamper.close();
+  const failed = await command('verify-audit').catch((error) => error);
+  expect(failed.code).toBe(1);
+  expect(JSON.parse(failed.stdout.trim().split('\n')[0])).toMatchObject({
+    verified: false,
+    problem: { seq: 2, reason: 'altered' },
+  });
 }, 30000);

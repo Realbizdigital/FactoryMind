@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Make the audit log tamper-evident: every account's events form a SHA-256 hash chain, GET /audit/verify and `npm run db:verify-audit` recompute it and name the first missing, altered or relinked event, and pruning keeps an anchor so retention is not mistaken for deletion. Exports carry each event's sequence and hash. Migration 16 adds the chain columns and audit_anchors.
 - Add usage-based maintenance: plans open a work order when a telemetry counter such as run hours or cycles reaches the next service point (less a lead), evaluated during ingestion. Late readings never move a counter back, a reset counter keeps the remaining distance, and missed service points are skipped and audited instead of flooding the backlog. Migration 15 adds meter_plans and links generated work orders.
 - Add failure reporting and Pareto analysis: work orders record problem, cause and remedy codes from a catalogue of standard ISO 14224-style codes plus the workspace's own, and the production downtime lost. GET /reliability/pareto ranks failure modes, causes, remedies or bad-actor assets with downtime, cost, cumulative share, the vital few that cause 80% of failures, and how much of the data is coded. Migration 14 adds failure_codes and the work-order failure columns.
 

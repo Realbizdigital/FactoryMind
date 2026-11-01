@@ -288,6 +288,15 @@ Backup uses SQLite VACUUM INTO to produce a consistent copy including committed 
 
 These are backup/integrity tools, not automatic disaster recovery or encrypted backup hosting.
 
+### Audit log verification
+
+```sh
+# Recompute every account's audit hash chain (read-only)
+npm run db:verify-audit
+```
+
+Prints one line per account with `verified`, the number of events checked, the first broken link if any, and the head hash, then a summary; it exits unsuccessfully when any chain is broken. Keep the head hashes from scheduled runs outside the database to detect a rebuilt chain or removed newest events.
+
 ### Two-factor lockout recovery
 
 ```sh
@@ -515,7 +524,7 @@ This is a functioning account backend, not a complete enterprise identity servic
 - Use one durable SQLite host. High write volume, multiple hosts, shared organizations or advanced recovery need a separate database/deployment design.
 - No SSO, verification email, password recovery, administrator console, service-account tokens, organization hierarchy beyond one workspace per owner, email or chat notifications (webhooks are signed HTTP only), distributed queue, socket streaming or industrial connector is implemented.
 - Metric names/units are caller-defined. Numeric validation does not establish calibration, provenance or trusted sensor identity.
-- Audit rows share the same database and are prunable; a database administrator can modify them. They are not a compliance-grade immutable ledger.
+- Audit rows are hash-chained per account, so edits, insertions and deletions of past events show up in `npm run db:verify-audit`, but they share the database: someone with write access can rebuild a whole chain or drop the newest events unless the head hash is kept elsewhere. They are not a compliance-grade immutable ledger.
 - Dependency advisories change over time. Run the blocking audit and review the latest CI result before deployment.
 - Host filesystem access can reveal the database/environment; secure the deployment boundary and backup copies.
 
