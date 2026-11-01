@@ -67,6 +67,8 @@ export function IsolationProcedurePanel({
       );
     }
   }, [path]);
+  // A refused save (another planner saved first, or a permit is in force) reloads the
+  // procedure, so the next save starts from what is stored.
   const save = (
     current: IsolationProcedure,
     points: IsolationPoint[],
@@ -74,22 +76,27 @@ export function IsolationProcedurePanel({
     after?: () => void
   ) =>
     perform(async () => {
-      setProcedure(
-        await apiRequest<IsolationProcedure>(path, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            points: points.map(
-              ({ energyType, location, method, verification }) => ({
-                energyType,
-                location,
-                method,
-                verification,
-              })
-            ),
-            version: current.version,
-          }),
-        })
-      );
+      try {
+        setProcedure(
+          await apiRequest<IsolationProcedure>(path, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              points: points.map(
+                ({ energyType, location, method, verification }) => ({
+                  energyType,
+                  location,
+                  method,
+                  verification,
+                })
+              ),
+              version: current.version,
+            }),
+          })
+        );
+      } catch (cause) {
+        await load();
+        throw cause;
+      }
       after?.();
     }, success);
   const prefix = 'isolation-' + asset.id;
@@ -385,6 +392,19 @@ export function PermitPanel({
       permit,
       ...(list ?? []).filter((other) => other.id !== permit.id),
     ]);
+  // People record on the same permit at once, at different points. A refused action
+  // reloads the permits, so the next one carries the version now stored.
+  const act = (run: () => Promise<Permit>, success: Parameters<Perform>[1]) =>
+    perform(async () => {
+      try {
+        const permit = await run();
+        keep(permit);
+        return permit;
+      } catch (cause) {
+        await load();
+        throw cause;
+      }
+    }, success);
   const current = permits?.find((permit) => permit.status === 'issued');
   const earlier = permits?.filter((permit) => permit !== current) ?? [];
   const workable = order.status === 'open' || order.status === 'in_progress';
@@ -450,21 +470,19 @@ export function PermitPanel({
                           variant="outline"
                           disabled={busy || !by.trim()}
                           onClick={() =>
-                            perform(
-                              async () =>
-                                keep(
-                                  await apiRequest<Permit>(
-                                    `/permits/${current.id}/steps`,
-                                    {
-                                      method: 'POST',
-                                      body: JSON.stringify({
-                                        position: point.position,
-                                        step,
-                                        by: by.trim(),
-                                        version: current.version,
-                                      }),
-                                    }
-                                  )
+                            act(
+                              () =>
+                                apiRequest<Permit>(
+                                  `/permits/${current.id}/steps`,
+                                  {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                      position: point.position,
+                                      step,
+                                      by: by.trim(),
+                                      version: current.version,
+                                    }),
+                                  }
                                 ),
                               `Point ${point.position} ${step} on ${current.number}.`
                             )
@@ -488,17 +506,12 @@ export function PermitPanel({
                 size="sm"
                 disabled={busy}
                 onClick={() =>
-                  perform(
-                    async () =>
-                      keep(
-                        await apiRequest<Permit>(
-                          `/permits/${current.id}/close`,
-                          {
-                            method: 'POST',
-                            body: JSON.stringify({ version: current.version }),
-                          }
-                        )
-                      ),
+                  act(
+                    () =>
+                      apiRequest<Permit>(`/permits/${current.id}/close`, {
+                        method: 'POST',
+                        body: JSON.stringify({ version: current.version }),
+                      }),
                     `${current.number} closed.`
                   )
                 }
@@ -517,13 +530,12 @@ export function PermitPanel({
                   event.preventDefault();
                   const form = event.currentTarget;
                   const note = String(new FormData(form).get('note') ?? '');
-                  void perform(
+                  void act(
                     async () => {
                       const issued = await apiRequest<Permit>('/permits', {
                         method: 'POST',
                         body: JSON.stringify({ workOrderId: order.id, note }),
                       });
-                      keep(issued);
                       form.reset();
                       return issued;
                     },

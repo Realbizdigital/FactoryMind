@@ -329,6 +329,47 @@ it('lets viewers read their work, flags an inactive record and a longer queue', 
   expect(screen.queryByRole('button')).toBeNull();
 });
 
+it('says in my queue whether isolated work can start yet', () => {
+  render(
+    <MyWorkSection
+      work={work({
+        items: [
+          {
+            ...order,
+            isolation: { required: true, permit: null },
+          } as WorkOrder,
+          {
+            ...order,
+            id: 'o3',
+            title: 'Change die',
+            status: 'in_progress',
+            isolation: {
+              required: true,
+              permit: {
+                id: 'ptw-1',
+                number: 'PTW-000001',
+                status: 'issued',
+                isolated: true,
+                restored: false,
+              },
+            },
+          } as WorkOrder,
+        ],
+      })}
+      assets={assets}
+      canWork
+      busy={false}
+      perform={perform}
+    />
+  );
+  expect(
+    screen.getByText('Permit to work: needed before work starts, none issued')
+  ).toBeVisible();
+  expect(
+    screen.getByText('Permit to work: PTW-000001 in force, isolated')
+  ).toBeVisible();
+});
+
 it('explains when there is nothing to do or the member is not a technician', () => {
   const view = render(
     <MyWorkSection

@@ -521,3 +521,109 @@ it('lists the permits in force with how far each isolates its asset', () => {
   render(<PermitsInForceSection permits={[]} />);
   expect(screen.getByText('No permits in force.')).toBeInTheDocument();
 });
+
+describe('refused actions', () => {
+  const errors: string[] = [];
+  const reporting: Perform = async (run, success) => {
+    try {
+      const result = await run();
+      messages.push(typeof success === 'function' ? success(result) : success);
+    } catch (cause) {
+      errors.push((cause as Error).message);
+    }
+  };
+  const conflict = () =>
+    new BackendRequestError('This changed. Reload before editing.', 409);
+  const body = (call: number) =>
+    JSON.parse(String(vi.mocked(apiRequest).mock.calls[call][1]!.body));
+
+  it('reload the permit, so a step recorded after someone else carries the stored version', async () => {
+    errors.length = 0;
+    messages.length = 0;
+    // Someone else applied point 2 while this panel was open.
+    const stored: Permit = {
+      ...permit,
+      isolations: [
+        permit.isolations[0],
+        {
+          ...permit.isolations[1],
+          applied: step('Ben Ode', '2026-11-01T08:10:00.000Z'),
+        },
+      ],
+      version: 4,
+    };
+    let reads = 0;
+    vi.mocked(apiRequest).mockImplementation(async (path, init) => {
+      if (String(path).startsWith('/permits?'))
+        return { items: [reads++ ? stored : permit], total: 1 } as never;
+      if (JSON.parse(String(init!.body)).version !== stored.version)
+        throw conflict();
+      return { ...stored, version: 5 } as never;
+    });
+    open(
+      render(
+        <PermitPanel
+          order={order}
+          canIssue
+          canRecord
+          busy={false}
+          perform={reporting}
+        />
+      )
+    );
+    fireEvent.change(
+      await screen.findByLabelText('Name on the lock for Replace die'),
+      { target: { value: 'Ana Ruiz' } }
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirm point 2 applied' })
+    );
+    await waitFor(() =>
+      expect(errors).toEqual(['This changed. Reload before editing.'])
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Confirm point 2 verified' })
+    );
+    await waitFor(() =>
+      expect(messages).toEqual(['Point 2 verified on PTW-000002.'])
+    );
+    expect(body(3)).toMatchObject({ position: 2, version: 4 });
+  });
+
+  it('reload the procedure, so the next save starts from what is stored', async () => {
+    errors.length = 0;
+    messages.length = 0;
+    const stored = {
+      ...procedure,
+      points: [{ ...POINTS[1], position: 1 }],
+      version: 3,
+    };
+    let reads = 0;
+    vi.mocked(apiRequest).mockImplementation(async (_path, init) => {
+      if (!init) return (reads++ ? stored : procedure) as never;
+      if (JSON.parse(String(init.body)).version !== stored.version)
+        throw conflict();
+      return { ...stored, points: [], version: 4 } as never;
+    });
+    open(
+      render(
+        <IsolationProcedurePanel
+          asset={asset}
+          canManage
+          busy={false}
+          perform={reporting}
+        />
+      )
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Remove point 2' })
+    );
+    await waitFor(() => expect(errors).toHaveLength(1));
+    expect(
+      await screen.findByText('Isolation procedure for Press 4 (1 point)')
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove point 1' }));
+    await waitFor(() => expect(messages).toEqual(['Point 1 removed.']));
+    expect(body(3)).toEqual({ points: [], version: 3 });
+  });
+});

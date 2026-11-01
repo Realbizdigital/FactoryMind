@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
 import { planSummary } from './assignment';
 import { SlaBadges } from './sla';
+import { permitSummary } from './isolation';
 const hours = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
@@ -112,6 +113,9 @@ function AssignedOrder({
           .join(' - ')}
       </p>
       <SlaBadges sla={order.sla} />
+      {(order.isolation?.required || order.isolation?.permit) && (
+        <p>Permit to work: {permitSummary(order)}</p>
+      )}
       <p>
         {order.dueAt ? (
           <>
