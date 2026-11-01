@@ -113,7 +113,10 @@ export function errorResponse(error: unknown, requestId = randomUUID()) {
     if (error.retryAfter) headers.set('Retry-After', String(error.retryAfter));
     if (error.allow) headers.set('Allow', error.allow);
     return Response.json(
-      { error: { code: error.code, message: error.message }, requestId },
+      {
+        error: { code: error.code, message: error.message, ...error.details },
+        requestId,
+      },
       { status: error.status, headers }
     );
   }

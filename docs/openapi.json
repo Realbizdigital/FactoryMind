@@ -8844,6 +8844,13 @@
                       },
                       "required": ["truncated", "items"],
                       "additionalProperties": false
+                    },
+                    "workRequests": {
+                      "type": "array",
+                      "maxItems": 10000,
+                      "items": {
+                        "$ref": "#/components/schemas/WorkRequest"
+                      }
                     }
                   }
                 }
@@ -20445,6 +20452,912 @@
         },
         "x-workspace-roles": ["admin", "planner", "technician"]
       }
+    },
+    "/api/v1/work-requests": {
+      "get": {
+        "operationId": "get_work_requests",
+        "summary": "List work requests",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": ["open", "accepted", "declined", "decided"]
+            },
+            "required": false,
+            "description": "decided = accepted or declined"
+          },
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "urgency",
+            "schema": {
+              "type": "string",
+              "enum": ["low", "normal", "urgent"]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+              "enum": ["newest", "triage"],
+              "default": "newest"
+            },
+            "required": false,
+            "description": "triage = most urgent first, then oldest first"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequestPage"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      },
+      "post": {
+        "operationId": "post_work_requests",
+        "summary": "Report a problem for triage",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequest"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Every workspace role may report. The reporter comes from the session or token. 409 DUPLICATE_REQUEST with error.existingId when an open request for the same asset (or for no asset) with the same title, ignoring case, punctuation and spacing, was reported in the last 24 hours; OPEN_REQUEST_LIMIT at 1,000 open and STORAGE_LIMIT at 10,000 requests per account. 30 reports per hour per person or token (429).",
+        "x-required-scope": "requests:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRequestCreate"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/work-requests/{id}": {
+      "get": {
+        "operationId": "get_work_requests__id_",
+        "summary": "Read a work request",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequest"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/work-requests/{id}/accept": {
+      "post": {
+        "operationId": "post_work_requests__id__accept",
+        "summary": "Accept a request into a new work order",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequestAccepted"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Opens the work order in the same transaction, with the checks and limits of POST /work-orders, and links both records. 409 VERSION_CONFLICT for a stale version, REQUEST_DECIDED when already accepted or declined, STORAGE_LIMIT at the work order limit.",
+        "x-required-scope": "work-orders:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRequestAccept"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/work-requests/{id}/decline": {
+      "post": {
+        "operationId": "post_work_requests__id__decline",
+        "summary": "Decline a request with a reason",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkRequest"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "409 VERSION_CONFLICT for a stale version and REQUEST_DECIDED when already accepted or declined.",
+        "x-required-scope": "work-orders:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRequestDecline"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
     }
   },
   "components": {
@@ -21347,6 +22260,11 @@
           "meterDue": {
             "type": ["number", "null"],
             "description": "Counter value the usage-based plan was due at."
+          },
+          "workRequestId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The work request this order was accepted from."
           }
         },
         "required": [
@@ -21367,7 +22285,8 @@
           "checklist",
           "failure",
           "meterPlanId",
-          "meterDue"
+          "meterDue",
+          "workRequestId"
         ],
         "additionalProperties": false
       },
@@ -21504,6 +22423,11 @@
                     "type": "string"
                   }
                 }
+              },
+              "existingId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "With 409 DUPLICATE_REQUEST: the open request that already reports the problem."
               }
             },
             "required": ["code", "message"],
@@ -21901,7 +22825,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 17,
+            "maxItems": 18,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -21922,7 +22846,8 @@
                 "production:read",
                 "production:write",
                 "inventory:read",
-                "inventory:write"
+                "inventory:write",
+                "requests:write"
               ]
             }
           },
@@ -21974,7 +22899,8 @@
                 "production:read",
                 "production:write",
                 "inventory:read",
-                "inventory:write"
+                "inventory:write",
+                "requests:write"
               ]
             }
           },
@@ -24522,6 +25448,10 @@
           },
           "purchaseOrders": {
             "$ref": "#/components/schemas/PurchaseOrderPage"
+          },
+          "workRequests": {
+            "$ref": "#/components/schemas/WorkRequestPage",
+            "description": "Open requests, most urgent and then oldest first."
           }
         },
         "required": [
@@ -24537,7 +25467,8 @@
           "workspace",
           "failureCodes",
           "meterPlans",
-          "purchaseOrders"
+          "purchaseOrders",
+          "workRequests"
         ],
         "additionalProperties": false
       },
@@ -24812,7 +25743,8 @@
                 "work_order.created",
                 "work_order.completed",
                 "part.reorder_needed",
-                "purchase_order.received"
+                "purchase_order.received",
+                "work_request.created"
               ]
             }
           },
@@ -24860,7 +25792,8 @@
                 "work_order.created",
                 "work_order.completed",
                 "part.reorder_needed",
-                "purchase_order.received"
+                "purchase_order.received",
+                "work_request.created"
               ]
             }
           },
@@ -24949,7 +25882,8 @@
                 "work_order.created",
                 "work_order.completed",
                 "part.reorder_needed",
-                "purchase_order.received"
+                "purchase_order.received",
+                "work_request.created"
               ]
             }
           },
@@ -26838,6 +27772,257 @@
           }
         },
         "required": ["items", "total", "limit", "offset"],
+        "additionalProperties": false
+      },
+      "WorkRequestCreate": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "default": null,
+            "description": "An asset of the workspace."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": ""
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 150,
+            "description": "Where the problem is, in the reporter's words.",
+            "default": ""
+          },
+          "urgency": {
+            "type": "string",
+            "enum": ["low", "normal", "urgent"],
+            "default": "normal"
+          }
+        },
+        "required": ["title"],
+        "additionalProperties": false
+      },
+      "WorkRequestAccept": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Default: the request's title."
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "description": "Default from urgency: low to low, normal to medium, urgent to high."
+          },
+          "maintenanceType": {
+            "type": ["string", "null"],
+            "enum": ["corrective", "preventive", "inspection", null],
+            "description": "Default corrective; null is unclassified."
+          },
+          "dueAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Default: the request's asset."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "default": "",
+            "description": "Kept as the decision note."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["version"],
+        "additionalProperties": false
+      },
+      "WorkRequestDecline": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Shown to the reporter; blank reasons are refused."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["reason", "version"],
+        "additionalProperties": false
+      },
+      "WorkRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^WR-\\d{6,}$",
+            "description": "Allocated per account in creation order."
+          },
+          "assetId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "urgency": {
+            "type": "string",
+            "enum": ["low", "normal", "urgent"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["open", "accepted", "declined"]
+          },
+          "requestedBy": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The member who reported it; null when the workspace owner (or one of their API tokens) did."
+          },
+          "requestedByName": {
+            "type": "string",
+            "description": "The reporter's display name. Email addresses are never included."
+          },
+          "requestedVia": {
+            "type": "string",
+            "enum": ["session", "api_token"]
+          },
+          "apiTokenId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The owner's API token that submitted it."
+          },
+          "workOrderId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Set when accepted."
+          },
+          "decisionNote": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The reason for a decline, or the note given on acceptance."
+          },
+          "decidedBy": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The member who decided; null while open or when the owner decided."
+          },
+          "decidedByName": {
+            "type": ["string", "null"]
+          },
+          "decidedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "assetId",
+          "title",
+          "description",
+          "location",
+          "urgency",
+          "status",
+          "requestedBy",
+          "requestedByName",
+          "requestedVia",
+          "apiTokenId",
+          "workOrderId",
+          "decisionNote",
+          "decidedBy",
+          "decidedByName",
+          "decidedAt",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "WorkRequestPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkRequest"
+            }
+          },
+          "total": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000.0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": ["items", "total", "limit", "offset"],
+        "additionalProperties": false
+      },
+      "WorkRequestAccepted": {
+        "type": "object",
+        "properties": {
+          "workRequest": {
+            "$ref": "#/components/schemas/WorkRequest"
+          },
+          "workOrder": {
+            "$ref": "#/components/schemas/WorkOrder"
+          }
+        },
+        "required": ["workRequest", "workOrder"],
         "additionalProperties": false
       }
     }

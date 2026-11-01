@@ -38,6 +38,7 @@ const labels: Record<IntegrationScope, string> = {
   'production:write': 'Record, edit or delete production runs',
   'inventory:read': 'Read spare parts and stock movements',
   'inventory:write': 'Manage spare parts and stock',
+  'requests:write': 'Report problems as work requests',
 };
 export function IntegrationTokens() {
   const [tokens, setTokens] = useState<TokenMetadata[]>([]);

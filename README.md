@@ -44,13 +44,14 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Assets                  | Create, list, read, edit and retire equipment records                                                                                                 | Does not connect to machinery                                |
 | Telemetry               | Authenticated HTTP ingestion, summaries, outlier screening and drift trends                                                                           | No MQTT, OPC UA, socket stream or automatic collector        |
 | Work orders             | Typed maintenance records with lifecycle times and MTTR/MTBF reliability indicators                                                                   | No physical execution, notifications or spare-parts system   |
+| Work requests           | Problem reports from every role, viewers and API tokens included; duplicate guard; triage into a linked work order or a decline with a reason         | No e-mail to reporters; no photos or attachments             |
 | Schedules               | Recurring preventive/inspection plans that open due work orders idempotently                                                                          | Runs on request or from your scheduler; no background job    |
 | Usage-based maintenance | Work orders opened from telemetry counters (run hours, cycles) at each service interval, with lead, skips and counter-reset handling                  | Counters must be reported as telemetry readings              |
 | Asset hierarchy         | Site-to-component trees up to six levels; subtree status totals and backlog filters                                                                   | No drawings, BOMs or location maps                           |
 | Checklists              | Ordered steps per work order; required steps gate completion; schedule templates                                                                      | Single-account sign-off; no electronic signatures            |
 | Failure analysis        | ISO 14224-style problem, cause and remedy codes with downtime on work orders; Pareto of failure modes, causes and bad-actor assets with cost          | No fault trees or root-cause workflows                       |
 | Life data analysis      | Weibull fits of failure lives by asset, equipment type or failure mode; wear-out, random or infant-mortality verdict; cheapest replacement age        | Lives are time in service between orders, not runtime        |
-| Webhooks                | Signed HTTPS events for alerts, work orders, reorder needs and purchase-order receipts; retries, delivery log, SSRF protection                        | Single-instance delivery; no Slack/Teams formatting          |
+| Webhooks                | Signed HTTPS events for alerts, work orders, work requests, reorder needs and purchase-order receipts; retries, delivery log, SSRF protection         | Single-instance delivery; no Slack/Teams formatting          |
 | Alerts                  | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders                                                                      | Evaluated on ingestion; no notifications or safety system    |
 | Production/OEE          | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto                                                                       | Entered or integrated counts; not read from machines         |
 | Inventory               | Spare parts, stock ledger, moving average cost, reorder points and suggestions net of open orders                                                     | No supplier catalogue, price lists or invoices               |
@@ -184,6 +185,10 @@ Only summaries and metrics are retained. Clearing site storage, changing browser
 7. Use the attention cards to identify overdue/critical work, upcoming deadlines, unscheduled maintenance and assets without telemetry recorded in the past 24 hours. Cards cover the entire account, even when the list only shows its newest 100 records. See [maintenance filters and indicator definitions](docs/API.md#maintenance-attention-and-telemetry-freshness).
 
 UI lists show the newest 100 resources; recent telemetry shows 10 samples. The API provides further pages. Server CSV export includes all matching account reports up to the 5000-report account cap.
+
+### Work requests
+
+Everyone in a workspace, viewers included, can report a problem in the **Work requests** panel: a few words, the equipment if known, where it is, how urgent and what they noticed, then **Report problem**. The request gets a number (WR-000001) and waits for triage, most urgent first, with the reporter's name. If an open request for the same equipment with the same title (ignoring case and punctuation) was reported in the last day, the report is refused with that request's number, so ten operators reporting one fault open one request. Technicians, planners, admins and the owner choose a work order priority (urgent requests suggest high, normal medium, low low) and **Accept**, which opens a corrective work order linked to the request, or give a reason and **Decline**. Viewers see the queue and the decisions but cannot make them. **Accepted and declined requests** lists the 50 newest decided requests with who decided and why. Integrations can report with an API token that holds `requests:write`. An account keeps 1,000 open and 10,000 requests in all, and each person or token can report 30 times an hour. See the [rules and errors](docs/API.md#work-requests).
 
 ### Weibull life analysis
 
@@ -360,6 +365,7 @@ Limits are persisted in the database and shared by application processes using t
 | 60 login attempts/minute      | Whole backend database                                   |
 | 10 registration attempts/hour | Whole backend database                                   |
 | 5 password changes/15 minutes | Per account, including invalid current-password attempts |
+| 30 work requests/hour         | Per person or API token, across workspaces               |
 
 Windows are fixed intervals. A 429 response includes Retry-After. Counters survive restarts; operators can prune expired windows with the retention command.
 

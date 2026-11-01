@@ -51,6 +51,17 @@ it('returns every workspace list with the same content as the individual endpoin
     supplier: 'Acme',
     lines: [{ partId: pin.id, quantity: 10 }],
   });
+  await post('/work-requests', { title: 'Squeaky door', urgency: 'low' });
+  const urgent = await post('/work-requests', {
+    assetId: asset.id,
+    title: 'Press ram drifting',
+    urgency: 'urgent',
+  });
+  const decided = await post('/work-requests', { title: 'Wobbly chair' });
+  await post(`/work-requests/${decided.id}/decline`, {
+    version: 1,
+    reason: 'Not maintenance',
+  });
   await post(
     '/assets',
     { name: 'Foreign', equipmentType: 'X' },
@@ -76,6 +87,11 @@ it('returns every workspace list with the same content as the individual endpoin
     await single('/purchase-orders?limit=100')
   );
   expect(snapshot.purchaseOrders.total).toBe(1);
+  expect(snapshot.workRequests).toEqual(
+    await single('/work-requests?status=open&sort=triage&limit=100')
+  );
+  expect(snapshot.workRequests.total).toBe(2);
+  expect(snapshot.workRequests.items[0].id).toBe(urgent.id);
   expect(snapshot.summary).toEqual(await single('/summary'));
   expect(snapshot.audit.limit).toBe(20);
   expect(

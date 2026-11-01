@@ -640,6 +640,43 @@ try {
     'ROLE_FORBIDDEN'
   );
   cookie = ownerCookie;
+  // A viewer reports a problem; once a planner, the same member accepts it into work.
+  const memberId = (await request('/account/team')).data.members[0].userId;
+  const setRole = (role) =>
+    request(`/account/team/members/${memberId}`, {
+      method: 'PATCH',
+      body: { role },
+    });
+  assert.equal((await setRole('viewer')).response.status, 200);
+  cookie = memberCookie;
+  const reported = await request('/work-requests', {
+    method: 'POST',
+    body: { assetId: id, title: 'Smoke motor overheating', urgency: 'urgent' },
+  });
+  assert.equal(reported.response.status, 201);
+  assert.equal(reported.data.requestedByName, 'Team member fixture');
+  const repeated = await request('/work-requests', {
+    method: 'POST',
+    body: { assetId: id, title: 'smoke motor overheating!' },
+  });
+  assert.equal(repeated.error.code, 'DUPLICATE_REQUEST');
+  assert.equal(repeated.error.existingId, reported.data.id);
+  const accept = () =>
+    request(`/work-requests/${reported.data.id}/accept`, {
+      method: 'POST',
+      body: { version: reported.data.version },
+    });
+  assert.equal((await accept()).error.code, 'ROLE_FORBIDDEN');
+  cookie = ownerCookie;
+  assert.equal((await setRole('planner')).response.status, 200);
+  cookie = memberCookie;
+  const accepted = await accept();
+  assert.equal(accepted.response.status, 201);
+  assert.equal(accepted.data.workRequest.status, 'accepted');
+  const linked = await request(`/work-orders/${accepted.data.workOrder.id}`);
+  assert.equal(linked.data.workRequestId, reported.data.id);
+  assert.equal(linked.data.priority, 'high');
+  cookie = ownerCookie;
   // Two-factor sign-in on a second account, without disturbing the first session.
   const firstCookie = cookie;
   const guarded = `smoke-mfa-${randomUUID()}@example.test`;
@@ -697,7 +734,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

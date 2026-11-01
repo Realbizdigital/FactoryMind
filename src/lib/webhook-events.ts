@@ -8,6 +8,7 @@ export const webhookEvents = [
   'work_order.completed',
   'part.reorder_needed',
   'purchase_order.received',
+  'work_request.created',
 ] as const;
 export type WebhookEvent = (typeof webhookEvents)[number];
 export const webhookEventLabels: Record<WebhookEvent, string> = {
@@ -19,4 +20,5 @@ export const webhookEventLabels: Record<WebhookEvent, string> = {
   'work_order.completed': 'Work order completed',
   'part.reorder_needed': 'Part needs reordering',
   'purchase_order.received': 'Purchase order received',
+  'work_request.created': 'Work request reported',
 };

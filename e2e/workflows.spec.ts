@@ -404,6 +404,37 @@ test('usage-based plans open work from telemetry and coded failures reach the Pa
   await expect(
     page.getByText(/^1 failure with a measurable life found/)
   ).toBeVisible();
+  // Reported problems wait for triage; accepting one opens a linked work order.
+  await page
+    .getByLabel('Problem in a few words')
+    .fill('Compressor short cycling');
+  await page
+    .getByLabel('Equipment with the problem')
+    .selectOption({ label: 'Browser compressor' });
+  await page.getByLabel('How urgent').selectOption('urgent');
+  await page.getByRole('button', { name: 'Report problem' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Reported as WR-000001.'
+  );
+  await page.getByLabel('Problem in a few words').fill('Drain valve dripping');
+  await page.getByRole('button', { name: 'Report problem' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Reported as WR-000002.'
+  );
+  await expect(
+    page.getByLabel('Work order priority for WR-000001')
+  ).toHaveValue('high');
+  await page.getByRole('button', { name: 'Accept WR-000001' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'WR-000001 accepted as a high priority work order.'
+  );
+  await expect(
+    page.getByText('Compressor short cycling', { exact: true })
+  ).toBeVisible();
+  await page.getByText('Accepted and declined requests').click();
+  await expect(
+    page.getByText(/Accepted into a work order by Reliability fixture/)
+  ).toBeVisible();
   const audit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

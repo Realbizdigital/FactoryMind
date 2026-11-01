@@ -12,6 +12,7 @@ import { ProductionSection } from './workspace/production';
 import { OeeReportSection } from './workspace/oee-report';
 import { InventorySection } from './workspace/inventory';
 import { PurchaseOrdersSection } from './workspace/purchase-orders';
+import { WorkRequestsSection } from './workspace/work-requests';
 import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import { FailureParetoSection } from './workspace/failure-pareto';
 import { MeterPlansSection } from './workspace/meter-plans';
@@ -30,6 +31,7 @@ import type {
   Part,
   PurchaseOrder,
   WorkOrder,
+  WorkRequest,
 } from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
 import type { WorkspaceSnapshot } from '@/server/workspace-snapshot';
@@ -64,6 +66,7 @@ export function ServerWorkspace() {
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
   const [parts, setParts] = useState<Part[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [workRequests, setWorkRequests] = useState<WorkRequest[]>([]);
   const [failureCodes, setFailureCodes] = useState<FailureCode[]>([]);
   const [meterPlans, setMeterPlans] = useState<MeterPlan[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -92,6 +95,7 @@ export function ServerWorkspace() {
     setFailureCodes(snapshot.failureCodes?.items ?? []);
     setMeterPlans(snapshot.meterPlans?.items ?? []);
     setPurchaseOrders(snapshot.purchaseOrders?.items ?? []);
+    setWorkRequests(snapshot.workRequests?.items ?? []);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -257,6 +261,14 @@ export function ServerWorkspace() {
             </p>
           )}
           <AssetsSection assets={assets} busy={busy} perform={perform} />
+          <WorkRequestsSection
+            assets={assets}
+            requests={workRequests}
+            // Viewers may report problems but not turn them into work orders.
+            canTriage={workspace?.role !== 'viewer'}
+            busy={busy}
+            perform={perform}
+          />
           <OrdersSection
             assets={assets}
             orders={orders}

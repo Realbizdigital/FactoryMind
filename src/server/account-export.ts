@@ -6,6 +6,7 @@ import { migrations, transaction } from './database';
 import { listTokens } from './integration-tokens';
 import {
   allPurchaseOrders,
+  allWorkRequests,
   checklistRow,
   getAlert,
   getAlertRule,
@@ -108,6 +109,7 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
         })
       ),
       purchaseOrders: allPurchaseOrders(db, user.id),
+      workRequests: allWorkRequests(db, user.id),
       purchaseOrderLines: bounded(
         'SELECT l.* FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.user_id = l.user_id WHERE l.user_id = ? ORDER BY o.number DESC, l.position LIMIT ?',
         (row) => ({

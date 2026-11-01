@@ -21,6 +21,7 @@ import { getAlert } from './alerts';
 import { getOrder } from './work-orders';
 import { getPart } from './inventory';
 import { getPurchaseOrder } from './purchase-orders';
+import { getWorkRequest } from './work-requests';
 
 export const WEBHOOK_LIMIT = 10;
 /** Pending deliveries kept per webhook; later events are recorded as failed. */
@@ -591,6 +592,12 @@ const publishers: Record<
     event: 'purchase_order.received',
     data: (db, userId, id) => ({
       purchaseOrder: getPurchaseOrder(db, userId, id),
+    }),
+  },
+  'work_request.created': {
+    event: 'work_request.created',
+    data: (db, userId, id) => ({
+      workRequest: getWorkRequest(db, userId, id),
     }),
   },
 };

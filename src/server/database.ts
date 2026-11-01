@@ -183,6 +183,17 @@ CREATE TABLE purchase_order_lines (id TEXT PRIMARY KEY, user_id TEXT NOT NULL RE
 CREATE INDEX purchase_order_lines_part ON purchase_order_lines(user_id, part_id);
 `,
   },
+  {
+    version: 18,
+    sql: `
+CREATE TABLE work_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), number INTEGER NOT NULL CHECK(number > 0), asset_id TEXT REFERENCES assets(id), title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 160), title_key TEXT NOT NULL, description TEXT NOT NULL CHECK(length(description) <= 2000), location TEXT NOT NULL CHECK(length(location) <= 150), urgency TEXT NOT NULL CHECK(urgency IN ('low','normal','urgent')), status TEXT NOT NULL CHECK(status IN ('open','accepted','declined')), requested_by TEXT REFERENCES users(id), requested_via TEXT NOT NULL CHECK(requested_via = 'session' OR length(requested_via) = 36), work_order_id TEXT REFERENCES work_orders(id), decision_note TEXT NOT NULL CHECK(length(decision_note) <= 1000), decided_by TEXT REFERENCES users(id), decided_at TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, number), CHECK((status = 'accepted') = (work_order_id IS NOT NULL)), CHECK((status = 'open') = (decided_at IS NULL)), CHECK(status <> 'open' OR decided_by IS NULL), CHECK(status <> 'declined' OR length(decision_note) > 0)) STRICT;
+CREATE INDEX work_requests_status ON work_requests(user_id, status, number);
+CREATE INDEX work_requests_open_title ON work_requests(user_id, title_key, created_at) WHERE status = 'open';
+CREATE UNIQUE INDEX work_requests_order ON work_requests(work_order_id) WHERE work_order_id IS NOT NULL;
+ALTER TABLE work_orders ADD COLUMN work_request_id TEXT REFERENCES work_requests(id);
+CREATE UNIQUE INDEX work_orders_request ON work_orders(work_request_id) WHERE work_request_id IS NOT NULL;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
