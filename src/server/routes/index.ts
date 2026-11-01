@@ -4,6 +4,7 @@ import { alertRoutes } from './alerts';
 import { authRoutes } from './auth';
 import { checklistRoutes } from './checklists';
 import { costRoutes } from './costs';
+import { energyRoutes } from './energy';
 import { importRoutes } from './imports';
 import { inventoryRoutes } from './inventory';
 import { operationRoutes } from './operations';
@@ -24,6 +25,7 @@ export const apiRoutes = compileRoutes([
   ...alertRoutes,
   ...scheduleRoutes,
   ...productionRoutes,
+  ...energyRoutes,
   ...inventoryRoutes,
   ...importRoutes,
   ...costRoutes,

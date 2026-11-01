@@ -86,6 +86,7 @@ All paths below have the `/api/v1` prefix.
 | GET/POST         | /production-runs                                         | Session                 | limit, offset, assetId, since, until / run fields           |
 | GET/PATCH/DELETE | /production-runs/{id}                                    | Owner                   | UUID / version and changed fields / version                 |
 | GET              | /oee                                                     | Session                 | since, until, assetId                                       |
+| GET              | /energy/performance                                      | Session                 | assetIds, metric, measure, periods, confidence              |
 | GET/POST         | /parts                                                   | Session                 | limit, offset, search, lowStock, active / part fields       |
 | GET/PATCH        | /parts/{id}                                              | Owner                   | UUID / version and changed fields                           |
 | GET/POST         | /parts/{id}/transactions                                 | Owner                   | limit, offset / receive or adjust movement                  |
@@ -297,7 +298,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | ------------------ | ------------------------------------------------------------------------ |
 | assets:read        | List/get owned assets                                                    |
 | assets:write       | Create/edit owned assets; import them from CSV                           |
-| telemetry:read     | List telemetry, summaries and anomaly scans                              |
+| telemetry:read     | List telemetry, summaries, anomaly scans; energy performance             |
 | telemetry:write    | Ingest telemetry                                                         |
 | reports:read       | List/get/export reports                                                  |
 | reports:write      | Create/import/edit/delete reports                                        |
@@ -308,7 +309,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | audit:read         | GET /audit                                                               |
 | alerts:read        | List/get alert rules and alerts                                          |
 | alerts:write       | Create/edit/delete rules; change alert status                            |
-| production:read    | List/get production runs; OEE report                                     |
+| production:read    | List/get production runs; OEE report; energy performance                 |
 | production:write   | Record/edit/delete production runs                                       |
 | inventory:read     | List/get parts and their stock ledger; stock optimisation                |
 | inventory:write    | Parts, stock movements, issue/return to orders; CSV import; apply stock  |
@@ -440,6 +441,20 @@ Every run carries `oee` figures, and GET `/oee` (production:read) combines runs 
 - `downtime` is a Pareto of downtime minutes by reason, largest first with share and cumulative share. Downtime not explained by reasons appears as `Unclassified`.
 
 Figures are only as accurate as the recorded times and counts; FactoryMind does not read them from machines.
+
+## Energy performance indicators
+
+GET `/energy/performance` (telemetry:read, and production:read as well) reports energy performance indicators in the sense of ISO 50001 and ISO 50006: energy per good unit by day and by week, and energy compared with a baseline model of what the production needed. It needs `assetIds`, 1-20 owned assets whose meters are summed (the energy boundary), and `metric`, the telemetry reading key. Optional parameters are `outputAssetIds` (1-20 owned assets whose production runs count as output, default `assetIds`; for a line metered machine by machine but counted at its last station, name only that station so its output is not counted several times), `measure` (`counter`, the default, for a cumulative energy counter such as kWh, or `power` for power samples such as kW), the periods `baselineStart`, `baselineEnd`, `reportingStart` and `reportingEnd` (inclusive UTC days, `YYYY-MM-DD`) and `confidence` (`0.9`, `0.95` or `0.99`, default `0.95`). Lists are comma-separated, each asset once. By default the reporting period is the 28 days to yesterday, the last whole day, and the baseline the 56 days before it; each missing end is worked out from the next one. The baseline lasts 10-366 days and ends before the reporting period, which lasts 1-366 days, ends no later than today and lies at most 732 days after the baseline start; anything else is 400 INVALID_DATE_RANGE. Nothing is stored: the parameters are echoed in `parameters`.
+
+Energy is in the counter's own unit, or in the power unit times hours (kWh from kW). A counter's energy between two readings is its rise. A reading below the one before is a reset (a replaced meter, a controller restart or a rollover), handled as [usage-based maintenance](#usage-based-maintenance) handles one: the stretch across it is neither counted negative nor guessed but left unmeasured, and counting resumes from the new reading. Power is integrated by the trapezoidal rule. Readings at the same instant are merged (a counter keeps the largest, power their mean). Readings more than 26 hours apart for a counter (one read daily still covers every day) or 2 hours apart for power leave a gap: the energy of a long silence cannot be placed in days. `data.assets` counts each asset's `readings`, `resets` and `gaps`.
+
+Energy and the good units of the output assets' runs are spread over UTC days in proportion to time, so a night shift counts on both days it touches. A day is measured only when every asset's readings cover all 24 hours of it, since a sum with one meter silent would understate it; `daily[].coverage` gives the share covered, and unmeasured days have a null `energy`. Days without production count as output 0: they show the base load. Scrap is not credited, as in energy per good unit: units made and rejected use energy without adding output.
+
+The measured baseline days fit daily energy = b₀ + b₁·good units by ordinary least squares. `model` gives the `intercept` (b₀, the base load of a day without production) and `slope` (b₁, the energy of one more good unit), each with its `standardError`, `tStatistic` and two-sided `pValue` from Student's t with n - 2 degrees of freedom, `rSquared`, the `residualStandardError` of a day and the baseline's `production` range. It needs 10 measured baseline days with production that varies; otherwise `status` is `insufficient-data`, `reason` is `too-few-days` or `no-production-variation`, `model` and the comparisons are null, and `interpretation` says what is missing (silent meters, resets, gaps or flat output). A rule of thumb for trusting the model, which `interpretation` applies, is R² of at least 0.75 and a slope significant at 5%; below that, other drivers such as shifts, weather or product mix matter too.
+
+Each measured day gets its `expected` energy for its output with the prediction interval `lower`-`upper` at `confidence`, ŷ ± t·s·√(1 + 1/n + (x - x̄)²/Sxx), and a `flag` of `above` or `below` when it lies outside; baseline days are flagged the same way, which points out unusual days in the baseline itself. `cusum` is the running sum of actual less expected energy over measured days from the baseline start: it ends the baseline at 0 by construction, and a steady fall afterwards is a steady saving. `extrapolated` marks output outside the baseline's range, where the model is least reliable. `weekly` adds up the measured days of each ISO week (starting on Monday) within each period, with `days` saying how many were measured. `baseline` and `reporting` total the measured days; the reporting totals add the `expected` energy and energy per unit, the `savings` (expected less actual, positive when energy was saved), `savingsPercent` and the interval `savingsLower`-`savingsUpper`, from the variance of the expected total plus one residual variance per day, which treats days as independent. When the interval excludes 0, performance has changed.
+
+At most the account's 100,000 stored telemetry samples and 20,000 production runs are read. Asset-bound tokens cannot call it, and a token without production:read is refused with 403 INSUFFICIENT_SCOPE. Missing or foreign assets are 404; unknown or malformed parameters, an empty, duplicated or longer list are 400 VALIDATION_ERROR.
 
 ## Spare parts inventory
 
