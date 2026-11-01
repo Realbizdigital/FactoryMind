@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
 import { assetPatchSchema, type AssetInput } from '../contracts';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 /** Levels allowed in one tree, e.g. site > area > line > cell > machine > component. */
@@ -206,9 +206,8 @@ export function patchAsset(
   return transaction(db, () => {
     const old = getAsset(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This asset changed. Reload before editing.'
       );
     if (input.parentId) checkParent(db, userId, input.parentId, id);

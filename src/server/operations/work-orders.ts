@@ -6,7 +6,7 @@ import {
   orderFiltersSchema,
   type OrderInput,
 } from '../contracts';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset, SUBTREE_IDS } from './assets';
@@ -246,9 +246,8 @@ export function patchOrder(
   return transaction(db, () => {
     const old = getOrder(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This work order changed. Reload before editing.'
       );
     if (input.assetId) getAsset(db, userId, input.assetId);

@@ -8,7 +8,7 @@ Base path: `/api/v1`. Private resources accept the `factorymind_session` cookie 
 
 Every cookie-authenticated mutation requires `Origin` equal to APP_ORIGIN. Bearer requests may omit Origin; any supplied Origin must match APP_ORIGIN. Missing/wrong Origin returns 403 before mutation. JSON writes require application/json. Duplicate query keys are rejected. There is no open CORS policy.
 
-All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?,existingId?},requestId}`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
+All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?,existingId?,currentVersion?},requestId}`; a 409 VERSION_CONFLICT carries the record's stored `currentVersion`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
 
 ## Endpoint matrix
 

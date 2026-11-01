@@ -249,7 +249,9 @@ describe('purchase order lifecycle', () => {
     expect(edited.lines).toMatchObject([
       { partId: belt.id, position: 1, quantity: 3 },
     ]);
-    await refused(patch(order, { note: 'Stale' }), 409, 'VERSION_CONFLICT');
+    expect(
+      await refused(patch(order, { note: 'Stale' }), 409, 'VERSION_CONFLICT')
+    ).toMatchObject({ currentVersion: 2 });
     await refused(patch(edited, {}), 400);
     await refused(patch(edited, { status: 'received' }), 400);
     const placed = await data(

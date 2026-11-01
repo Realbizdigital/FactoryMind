@@ -7,7 +7,7 @@ import {
   type PartInput,
   type StockMovement,
 } from '../contracts';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 
@@ -369,9 +369,8 @@ export function patchPart(
   return transaction(db, () => {
     const old = getPart(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This part changed. Reload before editing.'
       );
     if (input.sku !== undefined) assertUniqueSku(db, userId, input.sku, id);

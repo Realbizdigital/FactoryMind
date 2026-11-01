@@ -10,7 +10,7 @@ import type {
 } from '../contracts';
 import { audit } from '../audit';
 import { transaction } from '../database';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { consumeLimits } from '../rate-limit';
 import { getAsset } from './assets';
 import { getOrder, openOrder } from './work-orders';
@@ -306,9 +306,8 @@ function undecided(
 ) {
   const request = getWorkRequest(db, userId, id);
   if (request.version !== version)
-    throw new ApiError(
-      409,
-      'VERSION_CONFLICT',
+    throw versionConflict(
+      request.version,
       'This work request changed. Reload before deciding.'
     );
   if (request.status !== 'open')

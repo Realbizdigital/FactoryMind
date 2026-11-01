@@ -22428,6 +22428,11 @@
                 "type": "string",
                 "format": "uuid",
                 "description": "With 409 DUPLICATE_REQUEST, for callers who may read requests (work-orders:read): the open request that already reports the problem."
+              },
+              "currentVersion": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "With 409 VERSION_CONFLICT: the record's stored version, to reconcile against before retrying."
               }
             },
             "required": ["code", "message"],

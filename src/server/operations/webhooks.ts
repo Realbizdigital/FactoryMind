@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { webhookEvents, type WebhookEvent } from '@/lib/webhook-events';
 import { audit, onAudit, withoutActor } from '../audit';
 import { transaction } from '../database';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { logger, type ServiceLog } from '../logger';
 import { consumeLimits } from '../rate-limit';
 import { verifyPassword } from '../security';
@@ -290,9 +290,8 @@ function current(
 ) {
   const old = getWebhook(db, userId, id);
   if (old.version !== expected)
-    throw new ApiError(
-      409,
-      'VERSION_CONFLICT',
+    throw versionConflict(
+      old.version,
       'This webhook changed. Reload before editing.'
     );
   return old;

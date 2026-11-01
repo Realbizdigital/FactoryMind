@@ -15,7 +15,7 @@ import {
   productionRunPatchSchema,
   type ProductionRunInput,
 } from '../contracts';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset } from './assets';
@@ -206,9 +206,8 @@ export function patchProductionRun(
   return transaction(db, () => {
     const old = getProductionRun(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This production run changed. Reload before editing.'
       );
     const value = {
@@ -263,9 +262,8 @@ export function deleteProductionRun(
   transaction(db, () => {
     const old = getProductionRun(db, userId, id);
     if (old.version !== version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This production run changed. Reload before deleting.'
       );
     db.prepare('DELETE FROM production_runs WHERE id = ? AND user_id = ?').run(
