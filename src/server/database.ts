@@ -174,6 +174,15 @@ CREATE UNIQUE INDEX audit_events_chain ON audit_events(user_id, seq) WHERE seq I
 CREATE TABLE audit_anchors (user_id TEXT PRIMARY KEY REFERENCES users(id), seq INTEGER NOT NULL CHECK(seq > 0), hash TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
 `,
   },
+  {
+    version: 17,
+    sql: `
+CREATE TABLE purchase_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), number INTEGER NOT NULL CHECK(number > 0), supplier TEXT NOT NULL CHECK(length(supplier) BETWEEN 1 AND 120), supplier_reference TEXT NOT NULL CHECK(length(supplier_reference) <= 64), supplier_email TEXT CHECK(supplier_email IS NULL OR length(supplier_email) <= 254), status TEXT NOT NULL CHECK(status IN ('draft','ordered','partially_received','received','cancelled')), expected_at TEXT, note TEXT NOT NULL CHECK(length(note) <= 1000), ordered_at TEXT, closed_at TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, number), CHECK((status IN ('received','cancelled')) = (closed_at IS NOT NULL)), CHECK(status IN ('draft','cancelled') OR ordered_at IS NOT NULL)) STRICT;
+CREATE INDEX purchase_orders_status ON purchase_orders(user_id, status, number);
+CREATE TABLE purchase_order_lines (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), purchase_order_id TEXT NOT NULL REFERENCES purchase_orders(id), part_id TEXT NOT NULL REFERENCES parts(id), position INTEGER NOT NULL CHECK(position > 0), quantity REAL NOT NULL CHECK(quantity > 0), unit_cost REAL NOT NULL CHECK(unit_cost >= 0), received_quantity REAL NOT NULL DEFAULT 0 CHECK(received_quantity >= 0 AND received_quantity <= quantity), UNIQUE(purchase_order_id, position), UNIQUE(purchase_order_id, part_id)) STRICT;
+CREATE INDEX purchase_order_lines_part ON purchase_order_lines(user_id, part_id);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

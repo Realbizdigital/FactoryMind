@@ -184,6 +184,7 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await page.getByLabel('Unit cost', { exact: true }).fill('10');
   await page.getByLabel('Opening quantity').fill('6');
   await page.getByLabel('Reorder point', { exact: true }).fill('4');
+  await page.getByLabel('Reorder quantity', { exact: true }).fill('10');
   await page.getByRole('button', { name: 'Add part' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Part added.' })
@@ -211,6 +212,41 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await expect(page.getByRole('note')).toContainText(
     '1 at or below the reorder point: BRG-6204.'
   );
+  await page
+    .getByLabel('Supplier for the reorder draft')
+    .fill('Browser bearings');
+  await page
+    .getByRole('button', { name: 'Draft order from reorder suggestions' })
+    .click();
+  await expect(
+    page.getByRole('status').filter({
+      hasText: 'Drafted PO-000001 with 1 line from the reorder suggestions.',
+    })
+  ).toBeVisible();
+  await page.getByText('PO-000001 from Browser bearings: Draft').click();
+  await expect(
+    page.getByLabel('Quantity of BRG-6204 on PO-000001')
+  ).toHaveValue('10');
+  await page.getByRole('button', { name: 'Place order PO-000001' }).click();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'PO-000001 placed with Browser bearings.' })
+  ).toBeVisible();
+  await expect(page.getByRole('note')).toContainText(
+    'Nothing needs reordering. 1 covered by open purchase orders: BRG-6204.'
+  );
+  await page
+    .getByRole('button', { name: 'Post receipt for PO-000001' })
+    .click();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'PO-000001 received in full; stock updated.' })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('row').filter({ hasText: 'BRG-6204' })
+  ).toContainText('13 each');
   await page.getByText('Checklist for Inspect browser motor').click();
   const checklist = page.locator('details').filter({
     hasText: 'Checklist for Inspect browser motor',

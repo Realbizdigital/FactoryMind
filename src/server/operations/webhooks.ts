@@ -20,6 +20,7 @@ import type { User } from '../auth';
 import { getAlert } from './alerts';
 import { getOrder } from './work-orders';
 import { getPart } from './inventory';
+import { getPurchaseOrder } from './purchase-orders';
 
 export const WEBHOOK_LIMIT = 10;
 /** Pending deliveries kept per webhook; later events are recorded as failed. */
@@ -585,6 +586,12 @@ const publishers: Record<
   'part.reorder_needed': {
     event: 'part.reorder_needed',
     data: (db, userId, id) => ({ part: getPart(db, userId, id) }),
+  },
+  'purchase_order.received': {
+    event: 'purchase_order.received',
+    data: (db, userId, id) => ({
+      purchaseOrder: getPurchaseOrder(db, userId, id),
+    }),
   },
 };
 function alertData(db: DatabaseSync, userId: string, id: string) {

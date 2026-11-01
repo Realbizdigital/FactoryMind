@@ -1,6 +1,7 @@
 import * as contract from '../contracts';
 import { json } from '../http';
 import * as inventory from '../operations/inventory';
+import * as purchasing from '../operations/purchase-orders';
 import { body, search, type Route } from '../routing';
 
 export const inventoryRoutes: Route[] = [
@@ -93,6 +94,111 @@ export const inventoryRoutes: Route[] = [
               context.user.id,
               id,
               await body(context, contract.stockMovementSchema, 2000),
+              context.now
+            ),
+            context.requestId,
+            201
+          );
+        },
+      },
+    },
+  },
+  {
+    pattern: 'purchase-orders',
+    operations: {
+      GET: {
+        access: 'inventory:read',
+        handle: (context) =>
+          json(
+            purchasing.listPurchaseOrders(
+              context.db,
+              context.user.id,
+              search(context, contract.purchaseOrderFiltersSchema)
+            ),
+            context.requestId
+          ),
+      },
+      POST: {
+        access: 'inventory:write',
+        handle: async (context) =>
+          json(
+            purchasing.createPurchaseOrder(
+              context.db,
+              context.user.id,
+              await body(context, contract.purchaseOrderSchema, 32000),
+              context.now
+            ),
+            context.requestId,
+            201
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'purchase-orders/from-reorder',
+    operations: {
+      POST: {
+        access: 'inventory:write',
+        handle: async (context) =>
+          json(
+            purchasing.draftReorderPurchase(
+              context.db,
+              context.user.id,
+              await body(context, contract.reorderDraftSchema, 16000),
+              context.now
+            ),
+            context.requestId,
+            201
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'purchase-orders/:id',
+    operations: {
+      GET: {
+        access: 'inventory:read',
+        handle: ({ db, user, params, requestId }) =>
+          json(
+            purchasing.getPurchaseOrder(
+              db,
+              user.id,
+              contract.idSchema.parse(params.id)
+            ),
+            requestId
+          ),
+      },
+      PATCH: {
+        access: 'inventory:write',
+        handle: async (context) => {
+          const id = contract.idSchema.parse(context.params.id);
+          return json(
+            purchasing.patchPurchaseOrder(
+              context.db,
+              context.user.id,
+              id,
+              await body(context, contract.purchaseOrderPatchSchema, 32000),
+              context.now
+            ),
+            context.requestId
+          );
+        },
+      },
+    },
+  },
+  {
+    pattern: 'purchase-orders/:id/receipts',
+    operations: {
+      POST: {
+        access: 'inventory:write',
+        handle: async (context) => {
+          const id = contract.idSchema.parse(context.params.id);
+          return json(
+            purchasing.receivePurchaseOrder(
+              context.db,
+              context.user.id,
+              id,
+              await body(context, contract.purchaseReceiptSchema, 24000),
               context.now
             ),
             context.requestId,

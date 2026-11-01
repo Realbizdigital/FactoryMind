@@ -39,11 +39,16 @@ it('downloads every owned record and nothing from other accounts', async () => {
     intervalDays: 30,
     firstDueAt: new Date(fixture.now() + 86400000).toISOString(),
   });
-  await post('/parts', {
+  const brick = await post('/parts', {
     sku: 'REF-1',
     name: 'Refractory brick',
     initialQuantity: 50,
     unitCost: 2,
+  });
+  const purchase = await post('/purchase-orders', {
+    supplier: 'Kiln Supplies',
+    supplierEmail: 'orders@kiln.example',
+    lines: [{ partId: brick.id, quantity: 100, unitCost: 2.5 }],
   });
   const order = (await (await fixture.request('/work-orders')).json()).data
     .items[0];
@@ -104,6 +109,30 @@ it('downloads every owned record and nothing from other accounts', async () => {
   expect(document.partTransactions).toMatchObject({
     truncated: false,
     items: [{ kind: 'receive', quantity: 50, balanceAfter: 50 }],
+  });
+  expect(document.purchaseOrders).toMatchObject([
+    {
+      id: purchase.id,
+      number: 'PO-000001',
+      supplier: 'Kiln Supplies',
+      supplierEmail: 'orders@kiln.example',
+      status: 'draft',
+      totalCost: 250,
+    },
+  ]);
+  expect(document.purchaseOrderLines).toEqual({
+    truncated: false,
+    items: [
+      {
+        id: purchase.lines[0].id,
+        purchaseOrderId: purchase.id,
+        partId: brick.id,
+        position: 1,
+        quantity: 100,
+        unitCost: 2.5,
+        receivedQuantity: 0,
+      },
+    ],
   });
   expect(document.laborEntries).toMatchObject({
     truncated: false,

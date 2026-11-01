@@ -14,3 +14,4 @@ export * from './operations/webhooks';
 export * from './operations/failures';
 export * from './operations/meter-plans';
 export * from './operations/weibull';
+export * from './operations/purchase-orders';

@@ -44,7 +44,9 @@ describe('parts catalog', () => {
       reorderPoint: 0,
       location: '',
       active: true,
+      onOrder: 0,
       belowReorderPoint: false,
+      reorderNeeded: false,
       suggestedOrderQuantity: 0,
       stockValue: 0,
       version: 1,
@@ -148,6 +150,7 @@ describe('parts catalog', () => {
     await create({ sku: 'X_1%', name: 'Odd 100%' });
     expect(low).toMatchObject({
       belowReorderPoint: true,
+      reorderNeeded: true,
       suggestedOrderQuantity: 3,
     });
     const names = async (query: string) =>
@@ -167,7 +170,11 @@ describe('parts catalog', () => {
     expect(await names('lowStock=true')).toEqual([]);
     expect(await names('active=false')).toEqual(['FLT-10']);
     const summary = await data(fixture.request('/summary'));
-    expect(summary.inventory).toEqual({ belowReorderPoint: 0, stockValue: 0 });
+    expect(summary.inventory).toEqual({
+      belowReorderPoint: 0,
+      toReorder: 0,
+      stockValue: 0,
+    });
   });
 
   it('suggests restoring the reorder point when the reorder quantity is smaller', async () => {

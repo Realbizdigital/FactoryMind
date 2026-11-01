@@ -342,6 +342,47 @@ try {
   });
   assert.equal(logged.data.totals.totalCost, 84);
   assert.equal((await request('/maintenance-costs')).data.totals.totalCost, 84);
+  // Purchasing: draft from the reorder suggestion, place it, receive it into stock.
+  const gasket = await request('/parts', {
+    method: 'POST',
+    body: {
+      sku: 'SMOKE-2',
+      name: 'Smoke gasket',
+      unitCost: 8,
+      initialQuantity: 1,
+      reorderPoint: 3,
+      reorderQuantity: 5,
+    },
+  });
+  const suggested = await request('/purchase-orders/from-reorder', {
+    method: 'POST',
+    body: { supplier: 'Smoke supplies' },
+  });
+  assert.equal(suggested.response.status, 201);
+  assert.deepEqual(
+    suggested.data.lines.map((line) => [line.sku, line.quantity]),
+    [['SMOKE-2', 5]]
+  );
+  const placed = await request(`/purchase-orders/${suggested.data.id}`, {
+    method: 'PATCH',
+    body: { status: 'ordered', version: suggested.data.version },
+  });
+  assert.equal(placed.data.status, 'ordered');
+  const covered = await request(`/parts/${gasket.data.id}`);
+  assert.equal(covered.data.onOrder, 5);
+  assert.equal(covered.data.reorderNeeded, false);
+  const delivered = await request(
+    `/purchase-orders/${suggested.data.id}/receipts`,
+    {
+      method: 'POST',
+      body: { lines: [{ lineId: suggested.data.lines[0].id, quantity: 5 }] },
+    }
+  );
+  assert.equal(delivered.response.status, 201);
+  assert.equal(delivered.data.status, 'received');
+  const restocked = await request(`/parts/${gasket.data.id}`);
+  assert.equal(restocked.data.onHand, 6);
+  assert.equal(restocked.data.onOrder, 0);
   const privateHook = await request('/account/webhooks', {
     method: 'POST',
     body: {
@@ -656,7 +697,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

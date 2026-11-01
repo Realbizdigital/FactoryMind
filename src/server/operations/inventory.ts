@@ -28,7 +28,13 @@ export type Part = {
   reorderQuantity: number;
   location: string;
   active: boolean;
+  /** Open quantity on placed purchase orders, not yet received or cancelled. */
+  onOrder: number;
+  /** On hand at or below the reorder point, whatever is on order. */
   belowReorderPoint: boolean;
+  /** Below the reorder point and not covered by open purchase orders. */
+  reorderNeeded: boolean;
+  /** What still needs ordering after subtracting the quantity on order. */
   suggestedOrderQuantity: number;
   stockValue: number;
   version: number;
@@ -50,12 +56,20 @@ export type PartTransaction = {
 const money = (value: number) => Math.round(value * 100) / 100;
 const clean = (value: number) => (Math.abs(value) < EPSILON ? 0 : value);
 
+/** Every part read carries its open quantity on placed purchase orders. */
+const SELECT_PART = `SELECT parts.*, (SELECT coalesce(sum(l.quantity - l.received_quantity), 0) FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.user_id = l.user_id WHERE l.user_id = parts.user_id AND l.part_id = parts.id AND o.status IN ('ordered','partially_received')) AS on_order FROM parts`;
+
 function part(row: Record<string, unknown>): Part {
   const onHand = Number(row.on_hand);
+  const onOrder = clean(Number(row.on_order));
   const reorderPoint = Number(row.reorder_point);
   const reorderQuantity = Number(row.reorder_quantity);
   const active = Number(row.active) === 1;
   const below = active && reorderPoint > 0 && onHand <= reorderPoint;
+  const shortfall = below
+    ? Math.max(reorderQuantity, reorderPoint - onHand)
+    : 0;
+  const remaining = clean(shortfall - onOrder);
   return {
     id: String(row.id),
     sku: String(row.sku),
@@ -67,10 +81,12 @@ function part(row: Record<string, unknown>): Part {
     reorderQuantity,
     location: String(row.location),
     active,
+    onOrder,
     belowReorderPoint: below,
-    suggestedOrderQuantity: below
-      ? Math.max(reorderQuantity, reorderPoint - onHand)
-      : 0,
+    // Open orders holding what the part needs keep it off the reorder list. With nothing
+    // on order a part at its reorder point stays listed even when the shortfall is zero.
+    reorderNeeded: below && (onOrder === 0 || remaining > 0),
+    suggestedOrderQuantity: Math.max(0, remaining),
     stockValue: money(onHand * Number(row.unit_cost)),
     version: Number(row.version),
     createdAt: String(row.created_at),
@@ -93,7 +109,7 @@ function movement(row: Record<string, unknown>): PartTransaction {
 
 export function getPart(db: DatabaseSync, userId: string, id: string) {
   const row = db
-    .prepare('SELECT * FROM parts WHERE id = ? AND user_id = ?')
+    .prepare(SELECT_PART + ' WHERE id = ? AND user_id = ?')
     .get(id, userId);
   if (!row) throw notFound();
   return part(row);
@@ -125,7 +141,8 @@ export function listParts(
   return {
     items: db
       .prepare(
-        'SELECT * FROM parts WHERE ' +
+        SELECT_PART +
+          ' WHERE ' +
           clause +
           ' ORDER BY name COLLATE NOCASE, sku, id LIMIT ? OFFSET ?'
       )
@@ -156,6 +173,34 @@ function assertUniqueSku(
       'DUPLICATE_SKU',
       'Another part already uses this SKU.'
     );
+}
+
+/**
+ * Announce `part.reorder_needed` when a change made a part need ordering that did not
+ * before: stock fell to its reorder point, an issue outgrew what is on order, or an order
+ * covering it was cancelled. Staying in need does not repeat it. `before` is the part as
+ * read before the change, inside the same transaction.
+ */
+export function announceReorder(
+  db: DatabaseSync,
+  userId: string,
+  before: Part,
+  now: number
+) {
+  const after = getPart(db, userId, before.id);
+  if (before.reorderNeeded || !after.reorderNeeded) return;
+  audit(
+    db,
+    userId,
+    'part.reorder_needed',
+    after.id,
+    {
+      balance: after.onHand,
+      onOrder: after.onOrder,
+      reorderPoint: after.reorderPoint,
+    },
+    now
+  );
 }
 
 /**
@@ -231,21 +276,9 @@ export function postMovement(
     { quantity: change.quantity, balance },
     now
   );
-  // Announce the crossing once; staying below the point does not repeat it.
-  if (
-    current.active &&
-    current.reorderPoint > 0 &&
-    current.onHand > current.reorderPoint &&
-    balance <= current.reorderPoint
-  )
-    audit(
-      db,
-      userId,
-      'part.reorder_needed',
-      current.id,
-      { balance, reorderPoint: current.reorderPoint },
-      now
-    );
+  // Only falling stock creates a need. A receipt that completes an order exactly at the
+  // reorder point leaves the part listed again, but it was just ordered for: not news.
+  if (change.quantity < 0) announceReorder(db, userId, current, now);
   return movement(
     db.prepare('SELECT * FROM part_transactions WHERE id = ?').get(id)!
   );
@@ -407,6 +440,18 @@ export function listPartTransactions(
   };
 }
 
+/** Active parts that need ordering, by name; at most the account's part limit. */
+export function partsToReorder(db: DatabaseSync, userId: string) {
+  return db
+    .prepare(
+      SELECT_PART +
+        ' WHERE user_id = ? AND active = 1 AND reorder_point > 0 AND on_hand <= reorder_point ORDER BY name COLLATE NOCASE, sku, id'
+    )
+    .all(userId)
+    .map(part)
+    .filter((item) => item.reorderNeeded);
+}
+
 export function inventorySummary(db: DatabaseSync, userId: string) {
   const row = db
     .prepare(
@@ -415,6 +460,7 @@ export function inventorySummary(db: DatabaseSync, userId: string) {
     .get(userId)!;
   return {
     belowReorderPoint: Number(row.below),
+    toReorder: partsToReorder(db, userId).length,
     stockValue: money(Number(row.value)),
   };
 }

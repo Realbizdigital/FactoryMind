@@ -69,6 +69,11 @@ export function workspaceSnapshot(
       userId,
       contract.partFiltersSchema.parse(page)
     ),
+    purchaseOrders: operations.listPurchaseOrders(
+      db,
+      userId,
+      contract.purchaseOrderFiltersSchema.parse(page)
+    ),
   };
 }
 export type WorkspaceSnapshot = ReturnType<typeof workspaceSnapshot>;

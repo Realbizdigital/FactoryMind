@@ -5,6 +5,7 @@ import { getTeam } from './teams';
 import { migrations, transaction } from './database';
 import { listTokens } from './integration-tokens';
 import {
+  allPurchaseOrders,
   checklistRow,
   getAlert,
   getAlertRule,
@@ -104,6 +105,19 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
           balanceAfter: Number(row.balance_after),
           note: String(row.note),
           createdAt: String(row.created_at),
+        })
+      ),
+      purchaseOrders: allPurchaseOrders(db, user.id),
+      purchaseOrderLines: bounded(
+        'SELECT l.* FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.purchase_order_id AND o.user_id = l.user_id WHERE l.user_id = ? ORDER BY o.number DESC, l.position LIMIT ?',
+        (row) => ({
+          id: String(row.id),
+          purchaseOrderId: String(row.purchase_order_id),
+          partId: String(row.part_id),
+          position: Number(row.position),
+          quantity: Number(row.quantity),
+          unitCost: Number(row.unit_cost),
+          receivedQuantity: Number(row.received_quantity),
         })
       ),
       laborEntries: bounded(

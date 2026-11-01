@@ -37,7 +37,7 @@ const snapshot = {
     assetStatus: { active: 0, maintenance: 0, offline: 0, retired: 0 },
     telemetryHealth: { windowHours: 24, assetsWithoutRecentSamples: 0 },
     alerts: { open: 4, acknowledged: 1, critical: 2 },
-    inventory: { belowReorderPoint: 3, stockValue: 1200 },
+    inventory: { belowReorderPoint: 4, toReorder: 3, stockValue: 1200 },
     assets: 0,
     openWorkOrders: 0,
     reports: 1,
