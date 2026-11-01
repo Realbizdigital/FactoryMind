@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { cefLine, type CefField } from '@/lib/cef';
 import { transaction } from '../database';
 import type { AuditView } from '../teams';
 import { auditEventMatches } from './summary';
@@ -142,4 +143,100 @@ export function readAuditStream(
       head: Math.max(Number(newest ?? 0), anchorSeq),
     };
   });
+}
+
+/** One JSON record per line, as SIEM shippers read files and HTTP inputs. */
+export function auditStreamNdjson(page: AuditStreamPage) {
+  return page.items.map((item) => JSON.stringify(item) + '\n').join('');
+}
+
+/**
+ * Changes to credentials, access and the audit log itself rank Medium (5) in a SIEM and
+ * operational records Low (3); a SIEM's own rules can raise particular events further.
+ */
+const SECURITY_EVENT_PREFIXES = [
+  'account.',
+  'api_token.',
+  'mfa.',
+  'session.',
+  'webhook.',
+  'team.',
+  'audit.',
+];
+function severity(event: string) {
+  return SECURITY_EVENT_PREFIXES.some((prefix) => event.startsWith(prefix))
+    ? 5
+    : 3;
+}
+/** A custom CEF field with its label, or nothing when there is no value. */
+function labelled(
+  key: string,
+  label: string,
+  value: string | number | null
+): CefField[] {
+  return value === null
+    ? []
+    : [
+        [key + 'Label', label],
+        [key, value],
+      ];
+}
+
+/**
+ * The page as CEF lines for SIEMs that expect them. The event name is the class ID and
+ * the name; the acting member is the source user and the account the destination user.
+ * Sequence numbers and hashes travel in labelled custom fields (cn1 seq, cn2 throughSeq,
+ * cs1 resourceId, cs2 metadata, cs3 prevHash, cs4 hash, cs5 gap), so the chain can still
+ * be checked from what the SIEM stored.
+ */
+export function auditStreamCef(
+  page: AuditStreamPage,
+  source: { accountId: string; version: string }
+) {
+  const product = {
+    vendor: 'FactoryMind',
+    product: 'FactoryMind',
+    version: source.version,
+  };
+  return page.items
+    .map((item) => {
+      if (isAuditStreamGap(item))
+        return cefLine(
+          {
+            ...product,
+            classId: 'audit_stream.' + item.gap,
+            name: `Audit events ${item.gap}`,
+            severity: 3,
+          },
+          [
+            ['duid', source.accountId],
+            ...labelled('cn1', 'seq', item.seq),
+            ...labelled('cn2', 'throughSeq', item.throughSeq),
+            ...labelled('cs4', 'hash', item.hash),
+            ...labelled('cs5', 'gap', item.gap),
+          ]
+        );
+      return cefLine(
+        {
+          ...product,
+          classId: item.event,
+          name: item.event,
+          severity: severity(item.event),
+        },
+        [
+          ['rt', Date.parse(item.createdAt)],
+          ['externalId', item.id],
+          ['duid', item.accountId],
+          ['suid', item.actorId],
+          ['suser', item.actorName],
+          ...labelled('cn1', 'seq', item.seq),
+          ...labelled('cs1', 'resourceId', item.resourceId),
+          ...labelled('cs2', 'metadata', item.metadataJson),
+          ...labelled('cs3', 'prevHash', item.prevHash),
+          ...labelled('cs4', 'hash', item.hash),
+        ]
+      );
+    })
+    .map((line) => line + '\n')
+    .join('');
 }

@@ -4,6 +4,8 @@ import { backendFixture } from '@/test/backend-fixtures';
 import { audit, linkHash, runAsActor, verifyAuditChain } from './audit';
 import { pruneDatabase } from './database';
 import {
+  auditStreamCef,
+  auditStreamNdjson,
   isAuditStreamGap,
   listAudit,
   readAuditStream,
@@ -267,5 +269,76 @@ describe('audit stream', () => {
       )
     ).toBe(true);
     expect(read(0, 1000, owner, fixture.bob.id).head).toBe(2);
+  });
+});
+
+describe('audit stream formats', () => {
+  const source = () => ({ accountId: fixture.alice.id, version: '0.9.0' });
+
+  it('writes one JSON record per line', () => {
+    record('asset.created', { note: 'line\nbreak' });
+    record('session.created');
+    const page = read(0, 1000, member);
+    const text = auditStreamNdjson(page);
+    expect(text.endsWith('\n')).toBe(true);
+    expect(
+      text
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+    ).toEqual(page.items);
+    expect(auditStreamNdjson(read(2))).toBe('');
+  });
+
+  it('writes CEF lines that keep the chain fields', () => {
+    record('asset.created');
+    runAsActor(fixture.bob.id, () =>
+      record('work_order.created', { priority: 'high', note: 'a=b|c\nd' })
+    );
+    const page = read();
+    const [first, second] = events(page.items);
+    const lines = auditStreamCef(page, source()).split('\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toBe('');
+    expect(lines[1]).toBe(
+      'CEF:0|FactoryMind|FactoryMind|0.9.0|work_order.created|work_order.created|3|' +
+        `rt=${Date.parse(second.createdAt)} externalId=${second.id} duid=${fixture.alice.id} suid=${fixture.bob.id} suser=bob ` +
+        'cn1Label=seq cn1=2 cs2Label=metadata cs2={"priority":"high","note":"a\\=b|c\\\\nd"} ' +
+        `cs3Label=prevHash cs3=${first.hash} cs4Label=hash cs4=${second.hash}`
+    );
+    // The owner acted: no source user, and no resource to name.
+    expect(lines[0]).toContain(`|3|rt=${Date.parse(first.createdAt)} `);
+    expect(lines[0]).not.toMatch(/suid=|suser=|cs1=/);
+  });
+
+  it('ranks security events above operational ones and marks gaps', () => {
+    record('asset.created', {}, fixture.alice.id);
+    fixture.db
+      .prepare(
+        "UPDATE audit_events SET resource_id = 'r-1' WHERE user_id = ? AND seq = 1"
+      )
+      .run(fixture.alice.id);
+    for (const name of [
+      'session.created',
+      'mfa.disabled',
+      'team.member_removed',
+    ])
+      record(name);
+    const owner = auditStreamCef(read(), source()).trimEnd().split('\n');
+    expect(owner.map((line) => line.split('|')[6])).toEqual([
+      '3',
+      '5',
+      '5',
+      '5',
+    ]);
+    expect(owner[0]).toContain(' cs1Label=resourceId cs1=r-1 ');
+    const shown = auditStreamCef(read(0, 1000, member), source())
+      .trimEnd()
+      .split('\n');
+    expect(shown).toHaveLength(3);
+    expect(shown[1]).toBe(
+      `CEF:0|FactoryMind|FactoryMind|0.9.0|audit_stream.withheld|Audit events withheld|3|duid=${fixture.alice.id} cn1Label=seq cn1=2 cn2Label=throughSeq cn2=3 cs5Label=gap cs5=withheld`
+    );
+    expect(shown.join('\n')).not.toMatch(/cs3=|cs4=/);
   });
 });
