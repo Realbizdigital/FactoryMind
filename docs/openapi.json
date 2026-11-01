@@ -27917,7 +27917,7 @@
             },
             "required": ["operatingHours", "at", "likelihoodRatio", "segments"],
             "additionalProperties": false,
-            "description": "The split into two power laws that fits markedly better than one, or null."
+            "description": "The split into two power laws that fits markedly better than one, with a later segment that is a power law itself, or null."
           },
           "current": {
             "type": ["object", "null"],

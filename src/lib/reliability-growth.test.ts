@@ -229,6 +229,18 @@ describe('Crow-AMSAA fit', () => {
     expect(() => cramerVonMisesCritical(10, 0.15)).toThrow(RangeError);
   });
 
+  it('measures the fit of a stretch that starts later through its own curve', () => {
+    // Over (1, 4] with β = 1, failures at 2 and 3 sit at 1/3 and 2/3 of the stretch.
+    expect(cramerVonMises([2, 3], 4, 1, 1)).toBeCloseTo(
+      1 / 24 + (1 / 3 - 1 / 4) ** 2 + (2 / 3 - 3 / 4) ** 2,
+      12
+    );
+    expect(cramerVonMises([2, 3], 4, 1)).toBeCloseTo(
+      1 / 24 + (1 / 2 - 1 / 4) ** 2 + (3 / 4 - 3 / 4) ** 2,
+      12
+    );
+  });
+
   it('needs three failures spread over the history', () => {
     expect(analyzeGrowth([], 100, 0.9)).toEqual({
       status: 'insufficient-data',
@@ -402,6 +414,39 @@ describe('change point', () => {
       if (findChangePoint(times, 1000, fit, 0.9)) split += 1;
     }
     expect(split / 400).toBeLessThan(0.03);
+  });
+
+  it('lets no burst of failures at one moment pass for the last segment', () => {
+    // Fifty failures 40 hours apart, then ten within one second at the very end. Split
+    // off, the burst would make a last segment of β near 20.
+    const steadyFailures = Array.from(
+      { length: 50 },
+      (_, index) => 40 * (index + 0.5)
+    );
+    const burst = Array.from(
+      { length: 10 },
+      (_, index) => 1999.999 + index * 1e-5
+    );
+    expect(
+      analyzeGrowth([...steadyFailures, ...burst], 2000, 0.9)
+    ).toMatchObject({ status: 'fitted', changePoint: null });
+    // A burst at commissioning ends the first segment, and the steady rate after it is
+    // the one that continues.
+    const commissioning = analyzeGrowth(
+      [
+        ...Array.from({ length: 8 }, (_, index) => 0.001 + index * 1e-6),
+        ...steadyFailures,
+      ],
+      2000,
+      0.9
+    );
+    if (commissioning.status !== 'fitted' || !commissioning.changePoint)
+      throw new Error('expected a change point');
+    expect(commissioning.changePoint).toMatchObject({ index: 9, time: 20 });
+    expect(failureIntensity(commissioning.changePoint.segments[1])).toBeCloseTo(
+      0.025,
+      2
+    );
   });
 
   it('needs five failures a side and never separates equal times', () => {

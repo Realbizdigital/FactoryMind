@@ -81,6 +81,9 @@ const NORMAL_QUANTILE: Record<ConfidenceLevel, number> = {
   0.95: 1.959963984540054,
   0.99: 2.5758293035489004,
 };
+/** The significance level of the goodness-of-fit tests at a confidence level. */
+const significanceOf = (confidence: ConfidenceLevel) =>
+  Number((1 - confidence).toFixed(2));
 const plausible = (beta: number) =>
   beta >= PLAUSIBLE_SHAPE.minimum && beta <= PLAUSIBLE_SHAPE.maximum;
 
@@ -311,7 +314,9 @@ export function fitPowerLaw(
  * the likelihood-ratio statistic 2(ℓ₁ + ℓ₂ - ℓ) exceeds both the BIC penalty 3·ln n for
  * the three extra parameters and 16, which single power laws of 10 to 1,000 failures
  * pass about 1% of the time in simulation: BIC alone would flag 5-9% of short histories.
- * Each segment needs 5 failures and a plausible shape, and equal times are never split.
+ * Each segment needs 5 failures and a plausible shape, equal times are never split, and
+ * the later segment of the best split must pass the Cramér-von Mises test at the
+ * significance of the whole fit (with its maximum-likelihood shape, approximately).
  * Segment intervals for β are approximate, normal in ln β from the observed information,
  * since the change point is itself estimated. Prefix sums of ln t keep the search linear.
  */
@@ -363,12 +368,21 @@ export function findChangePoint(
     !(best.ratio > Math.max(CHANGE_POINT_THRESHOLD, 3 * Math.log(n)))
   )
     return null;
+  const split = times[best.count - 1];
+  // The later stretch sets the current rate and the projection, so it must be a power
+  // law itself: a burst of failures at one moment would otherwise pass for a steep
+  // last segment and multiply the projection many times over.
+  const later = times.slice(best.count);
+  if (
+    cramerVonMises(later, end, best.second.beta, split) >
+    cramerVonMisesCritical(later.length, significanceOf(confidence))
+  )
+    return null;
   const z = NORMAL_QUANTILE[confidence];
   const interval = (stretch: Stretch): [number, number] => {
     const spread = z / (stretch.beta * Math.sqrt(stretch.information));
     return [stretch.beta * Math.exp(-spread), stretch.beta * Math.exp(spread)];
   };
-  const split = times[best.count - 1];
   return {
     index: best.count,
     time: split,
@@ -460,19 +474,24 @@ export function cramerVonMisesCritical(failures: number, significance: number) {
 }
 
 /**
- * Crow's Cramér-von Mises statistic for time-terminated data: with M = n and the
- * unbiased shape β̄, C²_M = 1/(12M) + Σ ((tᵢ/T)^β̄ - (2i - 1)/(2M))².
+ * Crow's Cramér-von Mises statistic: the failures of a stretch over (S, T], mapped
+ * through its fitted cumulative curve to zᵢ = ((tᵢ/T)^β - (S/T)^β) / (1 - (S/T)^β), are
+ * compared with evenly spaced values, C²_M = 1/(12M) + Σ (zᵢ - (2i - 1)/(2M))². For a
+ * whole time-terminated history S = 0, M = n and β is the unbiased β̄.
  */
 export function cramerVonMises(
   times: number[],
   end: number,
-  betaUnbiased: number
+  beta: number,
+  start = 0
 ) {
   const m = times.length;
+  const floor = start > 0 ? Math.exp(beta * Math.log(start / end)) : 0;
   let statistic = 1 / (12 * m);
   times.forEach((time, index) => {
-    const expected = Math.exp(betaUnbiased * Math.log(time / end));
-    statistic += (expected - (2 * index + 1) / (2 * m)) ** 2;
+    const fraction =
+      (Math.exp(beta * Math.log(time / end)) - floor) / (1 - floor);
+    statistic += (fraction - (2 * index + 1) / (2 * m)) ** 2;
   });
   return statistic;
 }
@@ -511,7 +530,7 @@ export function analyzeGrowth(
     };
   const betaUnbiased = ((failures - 1) / failures) * fit.beta;
   const statistic = cramerVonMises(times, end, betaUnbiased);
-  const significance = Number((1 - confidence).toFixed(2));
+  const significance = significanceOf(confidence);
   const criticalValue = cramerVonMisesCritical(failures, significance);
   return {
     status: 'fitted',

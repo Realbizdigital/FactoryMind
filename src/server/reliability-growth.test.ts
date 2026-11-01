@@ -308,6 +308,28 @@ describe('reliability growth', () => {
     expect(after.at(-1)).toEqual({ hours: 2700, failures: 40 });
   });
 
+  it('does not project a site-wide outage at the end of the history forward', () => {
+    // Twelve pumps fail every 200 hours, staggered, then all fail in the same minute.
+    const pumps = Array.from({ length: 12 }, (_, index) =>
+      asset(`Booster ${index}`, 'Booster')
+    );
+    pumps.forEach((id, index) => {
+      for (let hours = 15 * index + 10; hours < 1990; hours += 200)
+        order(id, 'corrective', hours);
+      order(id, 'corrective', 1999.9);
+    });
+    const report = growth({ equipmentType: 'Booster', ...window(2000) });
+    expect(report.data).toMatchObject({ failures: 132, operatingHours: 24000 });
+    // The twelve simultaneous failures would make a last segment of their own whose
+    // steep curve projected thousands of failures; they are no power law, so the
+    // whole history sets the rate: about one failure every 200 hours per pump.
+    expect(report.changePoint).toBeNull();
+    expect(report.current!.basis).toBe('whole-history');
+    expect(report.projection!.operatingHours).toBe(12 * 720);
+    expect(report.projection!.expectedFailures).toBeGreaterThan(40);
+    expect(report.projection!.expectedFailures).toBeLessThan(80);
+  });
+
   it('explains histories too thin or crowded for a trend', () => {
     const none = growth({ equipmentType: 'Turbine', ...window(100) });
     expect(none).toMatchObject({
