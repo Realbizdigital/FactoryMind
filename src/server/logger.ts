@@ -1,6 +1,7 @@
 import pino, { type DestinationStream, type Level } from 'pino';
 import { z } from 'zod';
 import { ApiError } from './errors';
+import { routeTemplate } from './routes';
 
 export type ServiceLog = Pick<pino.Logger, 'info' | 'warn' | 'error'>;
 export function createServiceLogger(
@@ -40,16 +41,9 @@ export const logger = createServiceLogger(
   levels.includes(configuredLevel) ? (configuredLevel as Level) : 'info'
 );
 
-/** Log only known route shapes; URL parameters and unrecognized paths may contain secrets. */
+/** Log only known route templates; URL parameters and unrecognized paths may contain secrets. */
 export function logPath(request: Request) {
-  const pathname = new URL(request.url).pathname.replace(/\/$/, '');
-  const normalized = pathname.replace(
-    /\/[0-9a-f]{8}-[0-9a-f-]{27}(?=\/|$)/gi,
-    '/:id'
-  );
-  const known =
-    /^\/api\/v1\/(?:auth\/(?:me|register|login|logout|logout-all|password|tokens(?:\/:id)?)|reports(?:\/(?:import|export|:id))?|assets(?:\/:id(?:\/telemetry(?:\/summary)?)?)?|work-orders(?:\/:id)?|planning\/calculate|summary|audit)$/;
-  return known.test(normalized) ? normalized : '/api/v1/:unmatched';
+  return routeTemplate(new URL(request.url).pathname) ?? '/api/v1/:unmatched';
 }
 export function logMethod(request: Request) {
   return ['GET', 'POST', 'PATCH', 'DELETE', 'PUT', 'HEAD', 'OPTIONS'].includes(

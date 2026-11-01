@@ -68,12 +68,33 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await page.getByRole('button', { name: 'Register asset' }).click();
   await expect(page.getByRole('status')).toContainText('Asset registered.');
   await page
+    .getByLabel('Monitored asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Rule name').fill('Hot motor');
+  await page.getByLabel('Reading key').fill('temperature_celsius');
+  await page.getByLabel('Threshold').fill('70');
+  await page.getByLabel('Severity').selectOption('critical');
+  await page.getByRole('button', { name: 'Create alert rule' }).click();
+  await expect(page.getByRole('status')).toContainText('Alert rule created.');
+  await page
     .getByLabel('Telemetry asset')
     .selectOption({ label: 'Browser motor' });
   await page.getByRole('button', { name: 'Store sample' }).click();
   await expect(page.getByRole('status')).toContainText(
     'Telemetry sample stored.'
   );
+  await expect(
+    page.getByText('Active critical alerts').locator('..')
+  ).toContainText('1');
+  await expect(
+    page.getByText(/Hot motor on Browser motor \(open\)/)
+  ).toBeVisible();
+  const workspaceAudit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(workspaceAudit.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Acknowledge' }).click();
+  await expect(page.getByRole('status')).toContainText('Alert updated.');
   await page.getByRole('button', { name: 'Load summary' }).click();
   await expect(page.getByRole('table')).toContainText('75');
   await page.getByLabel('Work order title').fill('Inspect browser motor');
@@ -92,6 +113,65 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await expect(
     page.getByRole('button', { name: 'Complete', exact: true })
   ).toBeVisible();
+  await page.getByLabel('Planned task').fill('Grease browser motor');
+  await page
+    .getByLabel('Scheduled asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Repeat every (days)').fill('7');
+  await page.getByLabel('Open this many days early').fill('2');
+  const firstDue = new Date(
+    Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000
+  )
+    .toISOString()
+    .slice(0, 16);
+  await page.getByLabel('First due (your timezone)').fill(firstDue);
+  await page.getByRole('button', { name: 'Create schedule' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Maintenance schedule created.'
+  );
+  await page.getByRole('button', { name: 'Generate due work orders' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    '1 work order generated.'
+  );
+  // The schedule entry plus the work order it generated.
+  await expect(
+    page.getByText('Grease browser motor', { exact: true })
+  ).toHaveCount(2);
+  await page.getByRole('button', { name: 'Calculate reliability' }).click();
+  // The started inspection order and the generated preventive order.
+  await expect(page.getByText('Active backlog').locator('..')).toHaveText(
+    'Active backlog2'
+  );
+  const local = (offset: number) =>
+    new Date(Date.now() + offset - new Date().getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  await page
+    .getByLabel('Producing asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Run start (your timezone)').fill(local(-9 * 3600000));
+  await page.getByLabel('Run end (your timezone)').fill(local(-3600000));
+  await page.getByLabel('Planned production minutes').fill('480');
+  await page.getByLabel('Downtime minutes').fill('60');
+  await page.getByLabel('Ideal cycle time (s/unit)').fill('30');
+  await page.getByLabel('Total units produced').fill('700');
+  await page.getByLabel('Good units').fill('665');
+  await page
+    .getByLabel('Downtime reasons (one "Reason: minutes" per line)')
+    .fill('Changeover: 45');
+  await page.getByRole('button', { name: 'Record production run' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Production run recorded.'
+  );
+  await expect(page.getByText(/OEE 69\.27%/)).toBeVisible();
+  await page.getByRole('button', { name: 'Calculate OEE' }).click();
+  await expect(
+    page.getByRole('table').filter({ hasText: 'Downtime by reason' })
+  ).toContainText('Unclassified');
+  const productionAudit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(productionAudit.violations).toEqual([]);
   await page.goto('/dashboard/account');
   await page.getByLabel('Integration name').fill('Browser collector');
   await page
@@ -117,6 +197,7 @@ test('account workspace registers assets, stores telemetry and manages work orde
   expect(results.violations).toEqual([]);
 });
 for (const route of [
+  '/dashboard/line',
   '/dashboard/planning',
   '/dashboard/account',
   '/dashboard/reporting',
@@ -127,7 +208,7 @@ for (const route of [
       await expect(
         page.getByRole('button', { name: 'Sign in', exact: true })
       ).toBeVisible();
-    if (route.endsWith('/planning'))
+    if (route.endsWith('/planning') || route.endsWith('/line'))
       await expect(page.getByRole('table')).toBeVisible();
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])

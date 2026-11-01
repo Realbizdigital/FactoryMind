@@ -22,6 +22,8 @@ const invitation = external
   ? process.env.FACTORYMIND_SMOKE_INVITATION
   : randomBytes(32).toString('hex');
 if (!invitation) throw new Error('An isolated server invitation is required.');
+// The container job runs without a metrics secret, so its endpoint must stay hidden.
+const metricsToken = external ? '' : randomBytes(32).toString('hex');
 const portServer = createServer();
 let url = external;
 if (!url) {
@@ -41,6 +43,8 @@ const env = {
   FACTORYMIND_REGISTRATION_TOKEN: invitation,
   FACTORYMIND_REGISTRATION_TOKEN_FILE: '',
   FACTORYMIND_DB_PATH: directory ? path.join(directory, 'source.sqlite') : '',
+  FACTORYMIND_METRICS_TOKEN: metricsToken,
+  FACTORYMIND_METRICS_TOKEN_FILE: '',
 };
 let child;
 let tail = '';
@@ -178,6 +182,17 @@ try {
     ).response.status,
     403
   );
+  const rule = await request('/alert-rules', {
+    method: 'POST',
+    body: {
+      assetId: id,
+      name: 'Smoke temperature',
+      metric: 'temperature',
+      operator: 'gt',
+      threshold: 40,
+    },
+  });
+  assert.equal(rule.response.status, 201);
   const batch = {
     batchId: randomUUID(),
     samples: [
@@ -211,6 +226,54 @@ try {
   );
   assert.equal(summary.data.totals.count, 2);
   assert.equal(summary.data.totals.average, 40);
+  const screening = await request(
+    `/assets/${id}/telemetry/anomalies?metric=temperature`,
+    { bearer }
+  );
+  assert.equal(screening.data.sampleCount, 2);
+  assert.equal(screening.data.baseline.method, 'insufficient');
+  const exported = await fetch(url + '/api/v1/account/export', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(exported.status, 200);
+  const portable = await exported.json();
+  assert.equal(portable.format, 'factorymind.account-export');
+  assert.equal(portable.assets.length, 1);
+  const scrape = await fetch(url + '/api/metrics', {
+    headers: metricsToken ? { Authorization: 'Bearer ' + metricsToken } : {},
+  });
+  if (metricsToken) {
+    assert.equal(scrape.status, 200);
+    assert.match(
+      await scrape.text(),
+      /factorymind_http_requests_total\{method="POST",route="\/api\/v1\/alert-rules",status="201"\} 1/
+    );
+    assert.equal((await fetch(url + '/api/metrics')).status, 401);
+  } else assert.equal(scrape.status, 404);
+  const shiftEnd = Date.now() - 60000;
+  const production = await request('/production-runs', {
+    method: 'POST',
+    body: {
+      assetId: id,
+      startedAt: new Date(shiftEnd - 8 * 3600000).toISOString(),
+      endedAt: new Date(shiftEnd).toISOString(),
+      plannedMinutes: 480,
+      downtimeMinutes: 60,
+      downtimeReasons: [{ reason: 'Changeover', minutes: 45 }],
+      idealCycleSeconds: 30,
+      totalCount: 700,
+      goodCount: 665,
+    },
+  });
+  assert.equal(production.response.status, 201);
+  assert.equal(production.data.oee.oeePercent, 69.27);
+  const oee = await request('/oee');
+  assert.equal(oee.data.runCount, 1);
+  assert.equal(oee.data.downtime[0].reason, 'Changeover');
+  const alerts = await request('/alerts?status=active');
+  assert.equal(alerts.data.total, 1);
+  assert.equal(alerts.data.items[0].lastValue, 50);
+  assert.equal(alerts.data.items[0].occurrences, 1);
   const report = await request('/reports', {
     method: 'POST',
     body: {
@@ -258,6 +321,7 @@ try {
     assert.match(integrity.stdout, /ok/);
     await start();
     assert.equal((await request('/reports')).data.total, 1);
+    assert.equal((await request('/alerts')).data.total, 1);
     assert.equal(
       (await request('/work-orders')).data.items[0].status,
       'in_progress'
@@ -283,7 +347,7 @@ try {
   );
   assert.equal((await request('/assets', { bearer })).response.status, 401);
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

@@ -16,6 +16,9 @@ import type { Asset, WorkOrder } from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
 vi.mock('@/lib/api-client', () => ({ apiRequest: vi.fn() }));
 vi.mock('./telemetry-analytics', () => ({ TelemetryAnalytics: () => null }));
+vi.mock('./telemetry-anomalies', () => ({
+  TelemetryAnomalyPanel: () => null,
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -74,6 +77,7 @@ it('creates a work order and exposes only valid transitions', async () => {
     version: 4,
     assetId: null,
     dueAt: null,
+    maintenanceType: 'inspection',
     createdAt: '2026-01-01',
     updatedAt: '2026-01-01',
   } as WorkOrder;
@@ -104,7 +108,12 @@ it('creates a work order and exposes only valid transitions', async () => {
   expect(JSON.parse(String(posted?.[1]?.body)).dueAt).toBe(
     new Date('2026-11-10T09:30').toISOString()
   );
+  // Classification is an explicit choice so reliability figures stay meaningful.
+  expect(JSON.parse(String(posted?.[1]?.body)).maintenanceType).toBeNull();
   expect(screen.getByText('No deadline scheduled')).toBeInTheDocument();
+  expect(
+    screen.getByText('high priority - open - inspection')
+  ).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Complete' })
   ).not.toBeInTheDocument();

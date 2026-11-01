@@ -13,6 +13,7 @@ import { transaction } from './database';
 import { ApiError, notFound } from './errors';
 import { getAsset } from './operations';
 import { audit } from './audit';
+import { isSessionRoute, type RouteMatch, type RouteMethod } from './routing';
 function metadata(row: Record<string, unknown>): TokenMetadata {
   return {
     id: String(row.id),
@@ -195,53 +196,33 @@ export function authenticateToken(
     credential: metadata(row),
   };
 }
-function requiredScope(
-  path: string,
-  method: string
-): IntegrationScope | undefined {
-  if (path === 'summary' && method === 'GET') return 'summary:read';
-  if (path === 'audit' && method === 'GET') return 'audit:read';
-  if (path === 'planning/calculate' && method === 'POST')
-    return 'planning:calculate';
-  if (/^assets\/[^/]+\/telemetry(?:\/summary)?$/.test(path))
-    return method === 'GET'
-      ? 'telemetry:read'
-      : method === 'POST' && !path.endsWith('/summary')
-        ? 'telemetry:write'
-        : undefined;
-  if (/^assets(?:\/[^/]+)?$/.test(path))
-    return method === 'GET'
-      ? 'assets:read'
-      : ['POST', 'PATCH'].includes(method)
-        ? 'assets:write'
-        : undefined;
-  if (/^reports(?:\/[^/]+)?$/.test(path))
-    return method === 'GET'
-      ? 'reports:read'
-      : ['POST', 'PATCH', 'DELETE'].includes(method)
-        ? 'reports:write'
-        : undefined;
-  if (/^work-orders(?:\/[^/]+)?$/.test(path))
-    return method === 'GET'
-      ? 'work-orders:read'
-      : ['POST', 'PATCH'].includes(method)
-        ? 'work-orders:write'
-        : undefined;
-  return undefined;
-}
+/**
+ * Authorize a Bearer token against the matched route. Session-only routes are refused,
+ * unknown paths are refused without revealing whether they exist, and asset-bound
+ * tokens may only reach their own asset. Unsupported methods on a known route pass
+ * the scope check and are answered by the router with 405, after the asset binding.
+ */
 export function authorizeToken(
   access: TokenAccess,
   path: string,
+  match: RouteMatch | null,
   method: string
 ) {
-  if (path.startsWith('auth/'))
+  if (path.startsWith('auth/') || (match && isSessionRoute(match.route)))
     throw new ApiError(
       403,
       'SESSION_REQUIRED',
       'Account and credential management require a browser session.'
     );
-  const scope = requiredScope(path, method);
-  if (!scope || !access.credential.scopes.includes(scope))
+  const operation = match?.route.operations[method as RouteMethod];
+  // A known route with an unsupported method is answered with 405 by the router, but
+  // only after the asset binding below, so bound tokens learn nothing about other assets.
+  const unsupportedMethod = Boolean(match && !operation);
+  const scope = operation?.access;
+  if (
+    !unsupportedMethod &&
+    (!scope || !access.credential.scopes.includes(scope as IntegrationScope))
+  )
     throw new ApiError(
       403,
       'INSUFFICIENT_SCOPE',

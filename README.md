@@ -37,14 +37,19 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Capability       | What works                                                                           | Boundary                                                   |
 | ---------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
 | Dashboard        | Factory animation, sample KPI cards and production chart                             | Illustrative, not live measurements                        |
-| Capacity planner | Baseline/scenario comparison of good output, OEE, energy and energy cost             | Assumptions, not a measured forecast or bottleneck model   |
+| Capacity planner | Baseline/scenario comparison of good output, OEE, energy and energy cost             | Assumptions, not a measured forecast                       |
+| Line planner     | Serial-line bottleneck, utilization, balance efficiency, takt time and demand gap    | Steady state; no buffers, changeovers or variability       |
 | Browser reports  | Named summaries, filters, review/reopen, confirmed deletion, CSV export              | Newest 200 records per browser profile/origin              |
 | Server reports   | Private persistence, pagination, versioned edits, imports, CSV                       | Account-owned; no organization/team sharing                |
 | Assets           | Create, list, read, edit and retire equipment records                                | Does not connect to machinery                              |
-| Telemetry        | Authenticated HTTP ingestion of timestamped numeric batches                          | No MQTT, OPC UA, socket stream or automatic collector      |
-| Work orders      | Asset-linked or general maintenance records with lifecycle controls                  | No physical execution, notifications or spare-parts system |
+| Telemetry        | Authenticated HTTP ingestion, summaries, outlier screening and drift trends          | No MQTT, OPC UA, socket stream or automatic collector      |
+| Work orders      | Typed maintenance records with lifecycle times and MTTR/MTBF reliability indicators  | No physical execution, notifications or spare-parts system |
+| Schedules        | Recurring preventive/inspection plans that open due work orders idempotently         | Runs on request or from your scheduler; no background job  |
+| Alerts           | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders     | Evaluated on ingestion; no notifications or safety system  |
+| Production/OEE   | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto      | Entered or integrated counts; not read from machines       |
 | Accounts         | Invited registration, hashed passwords, expiring/revocable sessions, password change | No verification email, recovery email, SSO or MFA          |
-| Operations       | Migrations, readiness, backup/integrity/prune CLI, audit records                     | Single-host persistent SQLite, not horizontal scaling      |
+| Operations       | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics  | Single-host persistent SQLite, not horizontal scaling      |
+| Data portability | Account JSON export of every owned record (bounded telemetry and audit history)      | Export only; no import of the export format                |
 
 ## Architecture
 
@@ -78,6 +83,8 @@ Release assets include the database CLI, its license and `SHA256SUMS`. Download 
 Node's `node:sqlite` is experimental in Node 22 and may print an `ExperimentalWarning`. Tests cover the API surface used here; this does not change its upstream stability. See [Node SQLite documentation](https://nodejs.org/download/release/latest-jod/docs/api/sqlite.html).
 
 ## Quick start
+
+A ready-made development container is described in [.devcontainer](.devcontainer/README.md); it installs Node.js 22 and dependencies and migrates a local database. Otherwise:
 
 ```sh
 git clone https://github.com/Realbizdigital/FactoryMind.git
@@ -284,7 +291,7 @@ npm run db:prune
 npm run db:prune -- 180
 ```
 
-Pruning permanently removes selected old telemetry/audit rows and old telemetry batch replay markers. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
+Pruning permanently removes selected old telemetry/audit rows, old telemetry batch replay markers and resolved alerts older than the window. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
 
 ## Request limits
 
@@ -386,12 +393,24 @@ Compose down retains named volumes by default. Do not add volume-removal flags u
 | GET /api/ready      | Open/migrate DB and execute a query | 200 status=ready and schema version; generic 503 on failure                         |
 | GET /api/v1/summary | Account-owned persisted counts      | Assets, reports, awaiting review, open work orders and samples received in 24 hours |
 | GET /api/v1/audit   | Account action metadata             | Paginated audit records                                                             |
+| GET /api/metrics    | Prometheus scrape (opt-in)          | 404 until FACTORYMIND_METRICS_TOKEN is set; then Bearer-protected text exposition   |
 
 Readiness initializes/migrates the configured database if needed; liveness does not.
 
-Pino structured API logs include generated request ID, method, recognized route template, status and elapsed milliseconds. Correlated failure events record safe error codes. Failure logs include error class rather than private exception text. Capture stdout/stderr and correlate X-Request-ID in your deployment. JSON logs can be forwarded to an operator-managed collector for error tracking. No external tracking account, metrics exporter, tamper-proof audit service or alert scheduler is configured automatically.
+Pino structured API logs include generated request ID, method, recognized route template, status and elapsed milliseconds. Correlated failure events record safe error codes. Failure logs include error class rather than private exception text. Capture stdout/stderr and correlate X-Request-ID in your deployment. JSON logs can be forwarded to an operator-managed collector for error tracking. No external tracking account, tamper-proof audit service or alert scheduler is configured automatically.
+
+To scrape metrics, set `FACTORYMIND_METRICS_TOKEN` (32-256 characters, or `FACTORYMIND_METRICS_TOKEN_FILE`) and configure Prometheus with that value as a bearer token for `GET /api/metrics`. The endpoint exposes `factorymind_http_requests_total` and `factorymind_http_request_duration_seconds` by method, route template and status, plus uptime, resident memory and heap use. Labels use route templates, never raw paths, identifiers or queries. Counters are per process and reset on restart.
 
 ## Testing and CI
+
+```sh
+npm ci
+npm run test:all
+```
+
+`npm run test:all` runs lint, formatting, typecheck, the unit/integration suite with coverage, the coverage-gate probe, a production build, the standalone artifact check and the production smoke run. It works from a fresh clone with no existing FactoryMind state, external database, account or network access beyond localhost: the smoke runner creates a disposable database and its own random invitation. Browser tests additionally need Chromium (`npx playwright install --with-deps chromium`, then `npm run test:e2e`).
+
+Individual steps remain available:
 
 ```sh
 npm test
@@ -417,6 +436,7 @@ GitHub Actions runs install, lint, formatting, typecheck, tests and build on pus
 | npm run build             | Production compilation, lint and type checks            |
 | npm start                 | Prepare/start standalone output                         |
 | npm test                  | Full suite with selected coverage thresholds            |
+| npm run test:all          | Every offline check, build and production smoke run     |
 | npm run test:backend      | Backend/readiness integration cases                     |
 | npm run typecheck         | Strict TypeScript check                                 |
 | npm run lint              | ESLint check                                            |
@@ -435,12 +455,17 @@ src/app/api/v1/             REST route adapter
 src/app/api/health/         Process liveness
 src/app/api/ready/          Database readiness
 src/app/api/openapi/        Public API specification
-src/components/dashboard/  Planner, reports, account and operational workspace UI
+src/app/api/metrics/        Opt-in, token-protected Prometheus metrics
+src/app/dashboard/line/     Offline production line bottleneck planner
+src/components/dashboard/  Planners, reports, account and operational workspace UI
 src/components/ui/         UI primitives and split sidebar
 src/hooks/                 UI hooks
-src/lib/                   Shared planner, browser-report schemas, HTTP client
-src/server/                SQL, migrations, auth, limits, services, API router
-src/test/                  Setup and isolated backend fixtures
+src/lib/                   Shared planners, robust statistics, browser-report schemas, HTTP client
+src/server/                SQL, migrations, auth, limits, services, metrics
+src/server/routes/         Declarative /api/v1 route table (methods, access, scopes)
+src/server/operations/     Assets, telemetry, work orders, alerts, schedules, reliability
+src/test/                  Setup, isolated backend fixtures and shared test helpers
+.devcontainer/             Node 22 development container
 scripts/                   DB operations and standalone start helper
 docs/                      API reference, OpenAPI and quality notes
 data/                      Ignored SQLite files created at runtime
@@ -483,7 +508,7 @@ See [quality and operational limits](docs/quality.md) for test coverage, depende
 
 Keep changes focused and include tests for behavior. Add forward migrations rather than rewriting applied history. Exercise ownership/concurrency failure paths for each resource. Keep API documentation and machine-readable contracts aligned with routes and validation.
 
-Future increments include an external identity provider, recovery workflow, explicit organizations/roles, PostgreSQL, durable background jobs, observability integrations and authenticated industrial connectors. Each needs its own design and tests; none is presented as already delivered.
+Future increments include an external identity provider, recovery workflow, explicit organizations/roles, PostgreSQL, durable background jobs (for example running maintenance schedules automatically), alert notifications, spare-parts and labor tracking, and authenticated industrial connectors such as MQTT or OPC UA. Each needs its own design and tests; none is presented as already delivered.
 
 Deployments must be updated separately after source changes unless an automated deployment pipeline is configured.
 
@@ -495,7 +520,7 @@ An account may have at most 20 active tokens. Revoke individual tokens or every 
 
 Send `Authorization: Bearer <token>` over HTTPS. Omit browser cookies. Machine requests may omit Origin; if Origin is supplied it must match APP_ORIGIN. Sending both authentication mechanisms is rejected. Tokens in query parameters are never accepted. Each token has a 60-request/minute budget, within the existing 120-request/minute account budget. Creation is limited to five attempts per 15 minutes. Metadata includes expiry, revocation and approximate last successful use, updated at most once per minute; the newest 200 entries are listed.
 
-Permissions separately cover asset reads/writes, telemetry reads/writes, report reads/writes, work-order reads/writes, planning calculations, account summaries and audit reads. Every operation also enforces account ownership. An optional asset binding permits only asset reads and telemetry reads/writes for that one asset. It filters asset listings and denies access to other assets. The UI asset selector shows the newest 100; API callers can bind any owned asset UUID.
+Permissions separately cover asset reads/writes, telemetry reads/writes, report reads/writes, work-order reads/writes (including schedules and reliability), alert reads/writes, planning calculations, account summaries and audit reads. Every operation also enforces account ownership. An optional asset binding permits only asset reads and telemetry reads/writes for that one asset. It filters asset listings and denies access to other assets. The UI asset selector shows the newest 100; API callers can bind any owned asset UUID.
 
 ### Reliable telemetry delivery
 

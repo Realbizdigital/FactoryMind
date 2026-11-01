@@ -20,8 +20,9 @@
 | 409 storage limit        | Account record counts and retention policy                                       | Export/back up, then run approved pruning; never silently discard incoming data            |
 | 429                      | Per-token/account/authentication budget and Retry-After                          | Back off and correct polling/retry behavior                                                |
 | Dependency audit failure | Advisory, affected dependency path and available patch                           | Upgrade or isolate the affected component, run checks and document any unresolved exposure |
+| Rising 5xx or latency    | factorymind_http_requests_total by status and duration histogram by route        | Correlate with backend.failure logs and readiness; scale back load or roll back            |
 
-Use X-Request-ID to correlate API errors with structured logs. Do not paste credentials or complete private payloads into incident reports.
+With `FACTORYMIND_METRICS_TOKEN` configured, scrape `GET /api/metrics` and alert on the 5xx share of `factorymind_http_requests_total`, high percentiles of `factorymind_http_request_duration_seconds` and sustained 401/403/429 growth. Use X-Request-ID to correlate API errors with structured logs. Do not paste credentials or complete private payloads into incident reports.
 
 ## Backup and restore drill
 
@@ -37,7 +38,7 @@ Revoke the affected integration token or every token from the account panel. Cha
 
 ## Retention
 
-Back up and confirm policy before npm run db:prune -- DAYS. It deletes expired sessions/counters and old telemetry, audit rows and batch replay markers. Reports, assets, accounts and work orders remain. Once a batch marker is pruned an old retry is a new upload. Run maintenance through a controlled scheduler, record outcomes and monitor disk usage; no scheduler is installed by the application.
+Back up and confirm policy before npm run db:prune -- DAYS. It deletes expired sessions/counters and old telemetry, audit rows, batch replay markers and resolved alerts. Reports, assets, accounts, work orders, alert rules and active alerts remain. Once a batch marker is pruned an old retry is a new upload. Run maintenance through a controlled scheduler, record outcomes and monitor disk usage; no scheduler is installed by the application.
 
 ## Maintenance from a Docker-only host
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 import {
   logger,
   logFailure,
@@ -6,41 +7,32 @@ import {
   logMethod,
   type ServiceLog,
 } from './logger';
-import type { DatabaseSync } from 'node:sqlite';
-import { historyCsv } from '@/lib/analysis-history';
-import { calculatePlan, planSchema } from '@/lib/capacity-plan';
 import type { BackendConfig } from './config';
-import { login, register, userByToken, logout, changePassword } from './auth';
-import { readSessionToken, sessionCookie } from './security';
+import { userByToken } from './auth';
+import { readSessionToken } from './security';
 import { consumeLimits } from './rate-limit';
-import { tokenCreateSchema } from '@/lib/integration-contracts';
 import {
   authenticateToken,
   authorizeToken,
-  createToken,
-  listTokens,
   recordTokenUse,
-  revokeToken,
-  revokeAllTokens,
 } from './integration-tokens';
-import { summarizeTelemetry } from './telemetry-summary';
 import { ApiError, notFound } from './errors';
-import * as contract from './contracts';
-import * as reports from './reports';
-import * as operations from './operations';
+import { allow, errorResponse, requireOrigin } from './http';
 import {
-  allow,
-  errorResponse,
-  json,
-  query,
-  readJson,
-  requireOrigin,
-} from './http';
+  allowedMethods,
+  matchRoute,
+  type RouteContext,
+  type RouteMethod,
+} from './routing';
+import { apiRoutes } from './routes';
+import { recordRequest, registry, type MetricsRegistry } from './metrics';
+
 export function createApi(
   db: DatabaseSync,
   config: BackendConfig,
   clock: () => number = Date.now,
-  log: ServiceLog = logger
+  log: ServiceLog = logger,
+  metrics: MetricsRegistry = registry
 ) {
   return async (request: Request) => {
     const requestId = randomUUID();
@@ -55,16 +47,25 @@ export function createApi(
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('X-Request-ID', requestId);
+    const durationMs = Date.now() - started;
     log.info({
       event: 'backend.request',
       requestId,
       method: logMethod(request),
       path: logPath(request),
       status: response.status,
-      durationMs: Date.now() - started,
+      durationMs,
     });
+    recordRequest(
+      metrics,
+      logMethod(request),
+      logPath(request),
+      response.status,
+      durationMs
+    );
     return response;
   };
+
   async function dispatch(
     request: Request,
     requestId: string
@@ -73,9 +74,10 @@ export function createApi(
     const path = new URL(request.url).pathname
       .replace(/^\/api\/v1\/?/, '')
       .replace(/\/$/, '');
-    const token = readSessionToken(request);
+    const match = matchRoute(apiRoutes, path);
+    const sessionToken = readSessionToken(request);
     const authorization = request.headers.get('authorization');
-    if (authorization !== null && token)
+    if (authorization !== null && sessionToken)
       throw new ApiError(
         400,
         'AMBIGUOUS_CREDENTIALS',
@@ -91,43 +93,31 @@ export function createApi(
           'ORIGIN_REJECTED',
           'Browser token requests must use the configured application Origin.'
         );
-      authorizeToken(access, path, request.method);
+      authorizeToken(access, path, match, request.method);
     } else requireOrigin(request, config);
-    const user = access?.user || userByToken(db, token, now);
-    if (path === 'auth/me') {
-      allow(request, ['GET']);
-      return json(
-        { user, registrationEnabled: Boolean(config.registrationToken) },
-        requestId
-      );
-    }
-    if (path === 'auth/register') {
-      allow(request, ['POST']);
-      const input = contract.registerSchema.parse(
-        await readJson(request, 8000)
-      );
-      return json(
-        { user: await register(db, config, input, now) },
-        requestId,
-        201
-      );
-    }
-    if (path === 'auth/login') {
-      allow(request, ['POST']);
-      const input = contract.loginSchema.parse(await readJson(request, 8000));
-      const session = await login(db, config, input, now);
-      const result = json({ user: session.user }, requestId);
-      result.headers.set(
-        'Set-Cookie',
-        sessionCookie(
-          session.token,
-          config.sessionHours * 3600,
-          config.secureCookies
-        )
-      );
-      return result;
-    }
-    if (!user || (!token && !access))
+    const user = access?.user || userByToken(db, sessionToken, now);
+    const operation = match?.route.operations[request.method as RouteMethod];
+    const context: RouteContext = {
+      db,
+      config,
+      request,
+      requestId,
+      now,
+      params: match?.params ?? {},
+      user,
+      access,
+      sessionToken,
+    };
+    if (operation?.access === 'public') return operation.handle(context);
+    // Public routes answer unsupported methods before authentication.
+    if (
+      match &&
+      Object.values(match.route.operations).every(
+        (candidate) => candidate.access === 'public'
+      )
+    )
+      allow(request, allowedMethods(match.route));
+    if (!user || (!sessionToken && !access))
       throw new ApiError(
         401,
         'AUTH_REQUIRED',
@@ -140,274 +130,8 @@ export function createApi(
       now
     );
     if (access) recordTokenUse(db, access.credential.id, now);
-    if (path === 'auth/tokens') {
-      allow(request, ['GET', 'POST', 'DELETE']);
-      if (request.method === 'GET')
-        return json({ items: listTokens(db, user.id) }, requestId);
-      if (request.method === 'DELETE')
-        return json(revokeAllTokens(db, user.id, now), requestId);
-      return json(
-        await createToken(
-          db,
-          user,
-          tokenCreateSchema.parse(await readJson(request, 8000)),
-          now
-        ),
-        requestId,
-        201
-      );
-    }
-    const credentialMatch = /^auth\/tokens\/([^/]+)$/.exec(path);
-    if (credentialMatch) {
-      allow(request, ['DELETE']);
-      return json(
-        revokeToken(
-          db,
-          user.id,
-          contract.idSchema.parse(credentialMatch[1]),
-          now
-        ),
-        requestId
-      );
-    }
-    if (path === 'auth/logout' || path === 'auth/logout-all') {
-      allow(request, ['POST']);
-      logout(db, user, token!, path === 'auth/logout-all', now);
-      const result = json({ signedOut: true }, requestId);
-      result.headers.set(
-        'Set-Cookie',
-        sessionCookie('', 0, config.secureCookies)
-      );
-      return result;
-    }
-    if (path === 'auth/password') {
-      allow(request, ['POST']);
-      const input = contract.passwordChangeSchema.parse(
-        await readJson(request, 8000)
-      );
-      await changePassword(
-        db,
-        user,
-        input.currentPassword,
-        input.newPassword,
-        now
-      );
-      const result = json({ signedOut: true }, requestId);
-      result.headers.set(
-        'Set-Cookie',
-        sessionCookie('', 0, config.secureCookies)
-      );
-      return result;
-    }
-
-    if (path === 'summary') {
-      allow(request, ['GET']);
-      return json(operations.dashboardSummary(db, user.id, now), requestId);
-    }
-    if (path === 'audit') {
-      allow(request, ['GET']);
-      const filters = contract.paginationSchema.parse(query(request));
-      return json(
-        operations.listAudit(db, user.id, filters.limit, filters.offset),
-        requestId
-      );
-    }
-    if (path === 'reports/import') {
-      allow(request, ['POST']);
-      const input = contract.importSchema.parse(
-        await readJson(request, 900000)
-      );
-      return json(
-        reports.importReports(db, user.id, input.records, now),
-        requestId
-      );
-    }
-    if (path === 'reports/export') {
-      allow(request, ['GET']);
-      const filters = contract.reportFiltersSchema.parse(query(request));
-      const page = reports.listReports(db, user.id, filters, true);
-      return new Response('\uFEFF' + historyCsv(page.items), {
-        headers: {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition':
-            'attachment; filename="factorymind-server-reports.csv"',
-        },
-      });
-    }
-    if (path === 'reports') {
-      allow(request, ['GET', 'POST']);
-      if (request.method === 'GET')
-        return json(
-          reports.listReports(
-            db,
-            user.id,
-            contract.reportFiltersSchema.parse(query(request))
-          ),
-          requestId
-        );
-      const result = reports.createReport(
-        db,
-        user.id,
-        contract.reportCreateSchema.parse(await readJson(request, 12000)),
-        now
-      );
-      return json(result.report, requestId, result.created ? 201 : 200);
-    }
-    const reportMatch = /^reports\/([^/]+)$/.exec(path);
-    if (reportMatch) {
-      const id = contract.idSchema.parse(reportMatch[1]);
-      allow(request, ['GET', 'PATCH', 'DELETE']);
-      if (request.method === 'GET')
-        return json(reports.getReport(db, user.id, id), requestId);
-      if (request.method === 'PATCH')
-        return json(
-          reports.patchReport(
-            db,
-            user.id,
-            id,
-            contract.reportPatchSchema.parse(await readJson(request, 12000)),
-            now
-          ),
-          requestId
-        );
-      const input = contract.versionSchema.parse(await readJson(request, 1000));
-      reports.deleteReport(db, user.id, id, input.version, now);
-      return new Response(null, { status: 204 });
-    }
-    if (path === 'assets') {
-      allow(request, ['GET', 'POST']);
-      if (request.method === 'GET') {
-        const filters = contract.paginationSchema.parse(query(request));
-        if (access?.credential.assetId) {
-          const item = operations.getAsset(
-            db,
-            user.id,
-            access.credential.assetId
-          );
-          return json(
-            {
-              items: filters.offset === 0 ? [item] : [],
-              total: 1,
-              limit: filters.limit,
-              offset: filters.offset,
-            },
-            requestId
-          );
-        }
-        return json(
-          operations.listAssets(db, user.id, filters.limit, filters.offset),
-          requestId
-        );
-      }
-      return json(
-        operations.createAsset(
-          db,
-          user.id,
-          contract.assetSchema.parse(await readJson(request, 8000)),
-          now
-        ),
-        requestId,
-        201
-      );
-    }
-    const summaryMatch = /^assets\/([^/]+)\/telemetry\/summary$/.exec(path);
-    if (summaryMatch) {
-      allow(request, ['GET']);
-      return json(
-        summarizeTelemetry(
-          db,
-          user.id,
-          contract.idSchema.parse(summaryMatch[1]),
-          contract.telemetrySummarySchema.parse(query(request)),
-          now
-        ),
-        requestId
-      );
-    }
-    const telemetryMatch = /^assets\/([^/]+)\/telemetry$/.exec(path);
-    if (telemetryMatch) {
-      const id = contract.idSchema.parse(telemetryMatch[1]);
-      allow(request, ['GET', 'POST']);
-      if (request.method === 'GET')
-        return json(
-          operations.listTelemetry(
-            db,
-            user.id,
-            id,
-            contract.telemetryFiltersSchema.parse(query(request))
-          ),
-          requestId
-        );
-      return json(
-        operations.ingestTelemetry(
-          db,
-          user.id,
-          id,
-          contract.telemetrySchema.parse(await readJson(request, 256000)),
-          now
-        ),
-        requestId,
-        201
-      );
-    }
-    const assetMatch = /^assets\/([^/]+)$/.exec(path);
-    if (assetMatch) {
-      const id = contract.idSchema.parse(assetMatch[1]);
-      allow(request, ['GET', 'PATCH']);
-      if (request.method === 'GET')
-        return json(operations.getAsset(db, user.id, id), requestId);
-      return json(
-        operations.patchAsset(
-          db,
-          user.id,
-          id,
-          contract.assetPatchSchema.parse(await readJson(request, 8000)),
-          now
-        ),
-        requestId
-      );
-    }
-    if (path === 'work-orders') {
-      allow(request, ['GET', 'POST']);
-      if (request.method === 'GET') {
-        const filters = contract.orderFiltersSchema.parse(query(request));
-        return json(operations.listOrders(db, user.id, filters), requestId);
-      }
-      return json(
-        operations.createOrder(
-          db,
-          user.id,
-          contract.orderSchema.parse(await readJson(request, 12000)),
-          now
-        ),
-        requestId,
-        201
-      );
-    }
-    const orderMatch = /^work-orders\/([^/]+)$/.exec(path);
-    if (orderMatch) {
-      const id = contract.idSchema.parse(orderMatch[1]);
-      allow(request, ['GET', 'PATCH']);
-      if (request.method === 'GET')
-        return json(operations.getOrder(db, user.id, id), requestId);
-      return json(
-        operations.patchOrder(
-          db,
-          user.id,
-          id,
-          contract.orderPatchSchema.parse(await readJson(request, 12000)),
-          now
-        ),
-        requestId
-      );
-    }
-    if (path === 'planning/calculate') {
-      allow(request, ['POST']);
-      return json(
-        calculatePlan(planSchema.parse(await readJson(request, 8000))),
-        requestId
-      );
-    }
-    throw notFound();
+    if (!match) throw notFound();
+    allow(request, allowedMethods(match.route));
+    return operation!.handle({ ...context, user });
   }
 }

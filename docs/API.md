@@ -14,31 +14,46 @@ All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{da
 
 All paths below have the `/api/v1` prefix.
 
-| Method    | Path                   | Auth             | Body/query                                        |
-| --------- | ---------------------- | ---------------- | ------------------------------------------------- |
-| POST      | /auth/register         | Invitation       | email, name, password, registrationToken          |
-| POST      | /auth/login            | Public           | email, password                                   |
-| GET       | /auth/me               | Optional session | Returns nullable user, registrationEnabled        |
-| POST      | /auth/logout           | Session          | No body required                                  |
-| POST      | /auth/logout-all       | Session          | No body required                                  |
-| POST      | /auth/password         | Session          | currentPassword, newPassword                      |
-| GET       | /reports               | Session          | limit, offset, kind, status, search, since, until |
-| POST      | /reports               | Session          | kind, title, summary, metrics, optional clientId  |
-| GET       | /reports/{id}          | Owner            | UUID                                              |
-| PATCH     | /reports/{id}          | Owner            | version and title/summary/status changes          |
-| DELETE    | /reports/{id}          | Owner            | version                                           |
-| POST      | /reports/import        | Session          | records: 1-200 browser-format records             |
-| GET       | /reports/export        | Session          | Report filters; pagination ignored for export     |
-| GET/POST  | /assets                | Session          | Pagination / asset fields                         |
-| GET/PATCH | /assets/{id}           | Owner            | UUID / version and changed metadata               |
-| GET/POST  | /assets/{id}/telemetry | Owner            | Pagination/date-time filters / samples batch      |
-| GET/POST  | /work-orders           | Session          | Pagination/status filter / work-order fields      |
-| GET/PATCH | /work-orders/{id}      | Owner            | UUID / version and changed fields/status          |
-| POST      | /planning/calculate    | Session          | Full capacity plan input                          |
-| GET       | /summary               | Session          | Account totals                                    |
-| GET       | /audit                 | Session          | limit, offset                                     |
+| Method           | Path                             | Auth             | Body/query                                        |
+| ---------------- | -------------------------------- | ---------------- | ------------------------------------------------- |
+| POST             | /auth/register                   | Invitation       | email, name, password, registrationToken          |
+| POST             | /auth/login                      | Public           | email, password                                   |
+| GET              | /auth/me                         | Optional session | Returns nullable user, registrationEnabled        |
+| POST             | /auth/logout                     | Session          | No body required                                  |
+| POST             | /auth/logout-all                 | Session          | No body required                                  |
+| POST             | /auth/password                   | Session          | currentPassword, newPassword                      |
+| GET              | /account/export                  | Session          | JSON download of all owned records                |
+| GET              | /reports                         | Session          | limit, offset, kind, status, search, since, until |
+| POST             | /reports                         | Session          | kind, title, summary, metrics, optional clientId  |
+| GET              | /reports/{id}                    | Owner            | UUID                                              |
+| PATCH            | /reports/{id}                    | Owner            | version and title/summary/status changes          |
+| DELETE           | /reports/{id}                    | Owner            | version                                           |
+| POST             | /reports/import                  | Session          | records: 1-200 browser-format records             |
+| GET              | /reports/export                  | Session          | Report filters; pagination ignored for export     |
+| GET/POST         | /assets                          | Session          | Pagination / asset fields                         |
+| GET/PATCH        | /assets/{id}                     | Owner            | UUID / version and changed metadata               |
+| GET/POST         | /assets/{id}/telemetry           | Owner            | Pagination/date-time filters / samples batch      |
+| GET              | /assets/{id}/telemetry/summary   | Owner            | metric, bucket, since, until                      |
+| GET              | /assets/{id}/telemetry/anomalies | Owner            | metric, since, until, cutoff, projectTo           |
+| GET/POST         | /work-orders                     | Session          | Pagination/status filter / work-order fields      |
+| GET/PATCH        | /work-orders/{id}                | Owner            | UUID / version and changed fields/status          |
+| GET              | /reliability                     | Session          | since, until, assetId                             |
+| GET/POST         | /maintenance-schedules           | Session          | limit, offset, assetId, active / schedule fields  |
+| POST             | /maintenance-schedules/run       | Session          | No body; opens due work orders                    |
+| GET/PATCH/DELETE | /maintenance-schedules/{id}      | Owner            | UUID / version and changed fields / version       |
+| GET/POST         | /production-runs                 | Session          | limit, offset, assetId, since, until / run fields |
+| GET/PATCH/DELETE | /production-runs/{id}            | Owner            | UUID / version and changed fields / version       |
+| GET              | /oee                             | Session          | since, until, assetId                             |
+| POST             | /planning/calculate              | Session          | Full capacity plan input                          |
+| POST             | /planning/line                   | Session          | hours, stations, optional demand                  |
+| GET              | /summary                         | Session          | Account totals                                    |
+| GET              | /audit                           | Session          | limit, offset                                     |
+| GET/POST         | /alert-rules                     | Session          | limit, offset, assetId / rule fields              |
+| GET/PATCH/DELETE | /alert-rules/{id}                | Owner            | UUID / version and changed fields / version       |
+| GET              | /alerts                          | Session          | limit, offset, status, severity, assetId          |
+| GET/PATCH        | /alerts/{id}                     | Owner            | UUID / status and version                         |
 
-Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
+Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). GET /api/metrics serves Prometheus metrics only to a scraper presenting the operator's FACTORYMIND_METRICS_TOKEN and answers 404 when none is configured. Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
 ## Accounts
 
@@ -181,7 +196,7 @@ Private API traffic also uses a 120/minute account cap. Login, registration and 
 
 ## Integration cautions
 
-Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no webhook callbacks, batch jobs, push notifications or real-time subscriptions. Do not infer these capabilities from resource names.
+Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no webhook callbacks, push notifications or real-time subscriptions; poll `/alerts?status=active` to observe condition alerts. Do not infer these capabilities from resource names.
 
 ## Integration API tokens
 
@@ -200,15 +215,21 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 | ------------------ | --------------------------------------------- |
 | assets:read        | List/get owned assets                         |
 | assets:write       | Create/edit owned assets                      |
-| telemetry:read     | List telemetry and compute recorded summaries |
+| telemetry:read     | List telemetry, summaries and anomaly scans   |
 | telemetry:write    | Ingest telemetry                              |
 | reports:read       | List/get/export reports                       |
 | reports:write      | Create/import/edit/delete reports             |
-| work-orders:read   | List/get work orders                          |
-| work-orders:write  | Create/edit work orders                       |
-| planning:calculate | POST /planning/calculate                      |
+| work-orders:read   | Work orders, schedules, reliability           |
+| work-orders:write  | Create/edit work orders and schedules; run    |
+| planning:calculate | POST /planning/calculate and /planning/line   |
 | summary:read       | GET /summary                                  |
 | audit:read         | GET /audit                                    |
+| alerts:read        | List/get alert rules and alerts               |
+| alerts:write       | Create/edit/delete rules; change alert status |
+| production:read    | List/get production runs; OEE report          |
+| production:write   | Record/edit/delete production runs            |
+
+Each operation's required scope is also published as `x-required-scope` in OpenAPI.
 
 Optional asset binding accepts only assets:read, telemetry:read and telemetry:write. It filters asset listing and rejects other asset IDs with 404. All scopes retain account ownership checks. Tokens cannot call /auth routes. Send only `Authorization: Bearer <secret>`; query-string tokens are ignored. Cookie plus Authorization returns 400 AMBIGUOUS_CREDENTIALS. Invalid/expired/revoked tokens return 401 INVALID_TOKEN. Missing permissions return 403 INSUFFICIENT_SCOPE. These errors carry a Bearer WWW-Authenticate challenge. This is opaque API-token authentication, not an OAuth authorization server.
 
@@ -245,3 +266,88 @@ curl --get "$APP_ORIGIN/api/v1/work-orders" \
 ```
 
 Use work-orders:read scope for this query; restricted asset tokens retain their existing restrictions. Offset pagination is not a stable snapshot under concurrent writes.
+
+## Condition monitoring alerts
+
+Alert rules watch one numeric telemetry metric on one owned asset. POST `/alert-rules` accepts `assetId`, `name` (1-120), `metric` (1-64, the literal reading key), `operator` (`gt`, `gte`, `lt`, `lte`), finite `threshold`, optional `severity=warning|critical` (default warning), `enabled` (default true) and `createWorkOrder` (default false). Accounts may keep 200 rules. PATCH requires `version` plus at least one changed field; omitted fields keep their stored values. Changing `metric`, `operator` or `threshold` resolves the rule's active alert (audit reason `rule_changed`), so the next breach opens a new alert with the new condition; other edits leave it open. DELETE requires `version`, resolves the rule's active alert (reason `rule_deleted`) and keeps alert history with `ruleId: null`.
+
+Enabled rules are evaluated inside the telemetry ingestion transaction, in recorded-time order, for every newly stored sample that contains the metric. Replayed batches are not evaluated again, and alerting never rejects telemetry.
+
+- At most one active (open or acknowledged) alert exists per rule. The first breach opens it; later breaches increase `occurrences`, update `lastValue`/`lastSeenAt` when newer, and track `peakValue` (maximum for gt/gte, minimum for lt/lte).
+- A non-breaching sample recorded after the latest breach sets `clearedAt` (the earliest such sample is kept). The alert stays active until an operator resolves it. A breach recorded after `clearedAt` clears it again and returns an acknowledged alert to open (`alert.reopened` audit event, version incremented). Late samples older than the latest breach or recovery update counts and peaks but never undo a newer recovery.
+- With `createWorkOrder`, opening an alert also opens a linked asset work order (`critical` for critical rules, `high` for warnings). The order is skipped, not failed, when the account work-order limit is reached.
+- PATCH `/alerts/{id}` with `status` and `version` moves open to acknowledged or resolved, and acknowledged back to open or to resolved. Resolved alerts are final; a later breach opens a new alert. Status changes increment `version`; breach updates do not.
+- GET `/alerts` filters by `status` (`active` means open or acknowledged), `severity` and `assetId`, ordered by latest breach. GET `/summary` adds `alerts.open`, `alerts.acknowledged` and `alerts.critical` (active critical alerts).
+- Up to 10,000 resolved alerts per account are kept; opening a new alert beyond that recycles the oldest resolved one. `db:prune` removes resolved alerts older than its retention window.
+
+Alerts describe stored readings against user-entered thresholds. They are not a safety system, do not notify anyone and do not act on equipment.
+
+## Telemetry anomalies and drift
+
+GET `/assets/{id}/telemetry/anomalies` screens one metric's stored readings. It requires `metric` and accepts ISO `since`/`until` (default the 7 days before now; at most 31 days, ending no more than five minutes ahead; otherwise 400 INVALID_DATE_RANGE), `cutoff` (2-10, default 3.5) and an optional numeric `projectTo`. Account ownership or telemetry:read scope is required; asset-bound tokens may analyze their asset.
+
+- The newest 5000 readings in the window are analyzed in recorded order; `truncated` is true when older readings were left out.
+- `baseline` uses the median and a robust spread: the median absolute deviation divided by 0.6745 (`mad`), or, when more than half of the readings are identical, the mean absolute deviation times 1.2533 (`mean-absolute-deviation`). Fewer than 8 readings (`insufficient`) or identical readings (`constant`) produce no scores.
+- Each reading's `score` is (value - median) / spread, the Iglewicz-Hoaglin modified z-score. Readings with an absolute score above `cutoff` are reported with `direction` high or low. `anomalyCount` counts all of them; `anomalies` lists up to 500 of the strongest in recorded order.
+- `trend` is an ordinary least-squares line of value against time with `slopePerHour`, `intercept` (at the first analyzed reading) and `rSquared`, or null with fewer than two distinct times. With `projectTo`, `projectedCrossingAt` estimates when the fitted line reaches that level if it is moving towards it within a year, otherwise null.
+
+Scores and projections describe stored numbers for screening and inspection planning. A straight-line extrapolation is not a remaining-useful-life model or a failure prediction.
+
+## Work-order lifecycle and reliability
+
+Work orders accept an optional `maintenanceType` of `corrective`, `preventive` or `inspection` (null means unclassified) on create and PATCH, and GET `/work-orders` filters by it. Alert-opened orders are corrective. Responses add `maintenanceType`, `startedAt` and `completedAt`. Moving to in_progress sets `startedAt`; completing sets `completedAt`; reopening clears both and cancelling clears `completedAt`. Orders completed before this version have no recorded times and do not affect repair-time figures.
+
+GET `/reliability` (work-orders:read) accepts ISO `since`/`until` (default the 90 days before now; up to 366 days, ending no more than five minutes ahead) and an optional owned `assetId`. It returns:
+
+- `corrective.failures`: corrective work orders linked to an asset, created in the window and not cancelled (cancel false alarms to exclude them).
+- `corrective.mttrHours` and `medianRepairHours`: start-to-completion hours of asset-linked corrective orders completed in the window (`repairsCompleted`).
+- `corrective.mtbfHours`: observed asset hours divided by failures. Observed hours run from the later of the window start and asset registration to the window end; retired assets without failures in the window are left out. `availabilityPercent` is MTBF / (MTBF + MTTR) x 100.
+- `preventive`: completed preventive orders, how many had a deadline and how many finished by it (`compliancePercent`).
+- `plannedWorkPercent`: preventive share of completed preventive and corrective orders. `unclassifiedCompleted` counts completed orders without a type, which are excluded.
+- `meanResponseHours`: creation-to-start hours of orders started in the window.
+- `backlog`: current open and in-progress orders and their age now, independent of the window.
+- `assets`: up to 50 assets with failures, most failures first, with per-asset observed hours, MTBF, MTTR and availability.
+
+Values are rounded to two decimals; empty inputs yield null rather than zero. These indicators assume continuous operation and the accuracy of recorded statuses. They are not measured machine runtime, OEE or a statutory availability figure.
+
+## Preventive maintenance schedules
+
+POST `/maintenance-schedules` creates a recurring plan: `title` (1-160), optional `assetId` (owned, nullable), `description` (default empty), `priority` (default medium), `maintenanceType` (`preventive` default, or `inspection`), `intervalDays` (1-3650), `leadDays` (0-365, shorter than the interval; default 0), `firstDueAt` and `active` (default true). Accounts keep up to 500 schedules. PATCH requires `version` and also accepts `nextDueAt` to move the next occurrence; DELETE requires `version` and leaves generated orders in place with `scheduleId: null`. Listing puts active schedules first, soonest due first.
+
+POST `/maintenance-schedules/run` opens work orders and returns `generated` (`scheduleId`, `workOrderId`, `dueAt`), `skippedOccurrences`, `skippedRetiredAssets` and `limited`. For each active schedule whose `nextDueAt` minus `leadDays` has arrived:
+
+- The pending occurrence becomes an open work order with the schedule's title, description, priority, type and asset, `dueAt` equal to the occurrence and `scheduleId` set.
+- Later occurrences that are already in the past are skipped and counted rather than flooding the backlog, so a long-idle schedule yields one overdue order. If the next future occurrence is within the lead time it is opened too.
+- `nextDueAt` advances past everything generated or skipped, and `lastGeneratedAt` records the run.
+- Schedules for retired assets do not run and keep their dates. Generation stops with `limited: true` at the account work-order limit.
+
+A unique (schedule, due date) index makes runs idempotent, including retries and concurrent calls. Nothing runs in the background; call the endpoint from your scheduler with a work-orders:write token to automate it. Generated orders feed preventive compliance in `/reliability`.
+
+## Line bottleneck analysis
+
+POST `/planning/line` (planning:calculate) models a serial line from `hours` (0.1-24), 1-30 `stations` and an optional daily `demand`. Each station has `name`, `cycleSeconds` (ideal seconds per unit on one machine), whole `machines`, `availability` percent and optional `yield` percent (default 100). Nothing is saved; the browser page at /dashboard/line runs the same calculation locally without an account.
+
+- Station capacity per hour = machines x 3600 / cycleSeconds x availability.
+- Scrap leaves the line after the station that produces it, so a station's good-output ceiling is its capacity times the yield of itself and every later station. The lowest ceiling is the `bottleneck` and sets `throughputPerHour`; `dailyGoodUnits` is its floor over the day.
+- `requiredInputPerHour` and `utilizationPercent` describe each station's load at that throughput (null for a stopped station). `nextConstraint` is the ceiling reached if the bottleneck were relieved.
+- `balanceEfficiencyPercent` is the sum of seconds per good unit across stations divided by the station count times the slowest station, or null when a station produces no good output.
+- With `demand`: `taktSeconds` = hours x 3600 / demand, `gapUnits` and `meetsDemand` compare daily output, `shortStations` lists every station whose ceiling is below the required rate, and `bottleneckMachinesNeeded` is the bottleneck machine count that would meet demand at current performance (null when it produces nothing).
+
+The model is steady state. Buffers, blocking, starving, changeovers, shared operators and variability are not modeled, so real throughput is usually lower.
+
+## Account data export
+
+GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report and API-token metadata entry in the same shapes as the API. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events, each with a `truncated` flag. Password hashes, session tokens and token secrets or hashes are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
+
+## Production runs and measured OEE
+
+POST `/production-runs` (production:write) records what an owned, non-retired asset produced: `startedAt`, `endedAt` (after the start, at most seven days later and no more than five minutes in the future), `plannedMinutes` (scheduled production time inside the run, excluding planned stops, at most the run duration), `downtimeMinutes` (default 0, at most planned), optional `downtimeReasons` (`[{reason, minutes}]`, up to 50, each reason once, summing to at most the downtime), `idealCycleSeconds` (fastest possible seconds per unit), whole `totalCount` and `goodCount` (good at most total) and `notes`. Total units at the ideal cycle time must fit into the run time (planned minus downtime). Incoherent runs return 400 INCONSISTENT_RUN with an explanation; retired assets return 409 ASSET_RETIRED. Accounts keep up to 20,000 runs. PATCH revalidates the merged run and requires `version`; DELETE requires `version`. Listing filters by `assetId` and inclusive `since`/`until` on `startedAt`, newest first.
+
+Every run carries `oee` figures, and GET `/oee` (production:read) combines runs that started in a window (default the 30 days before now, up to 366 days) overall, per asset (up to 50, lowest OEE first) and per UTC start day:
+
+- `availabilityPercent` = run time / planned time; `performancePercent` = ideal time of all units / run time; `qualityPercent` = ideal time of good units / ideal time of all units; `oeePercent` = ideal time of good units / planned time.
+- Weighting quality by ideal time keeps OEE equal to availability x performance x quality when runs with different cycle times are combined. Ratios with a zero denominator are null.
+- `losses` splits planned time into minutes stopped (`availabilityMinutes`), running below ideal speed (`performanceMinutes`) and spent on rejected units (`qualityMinutes`); together with `fullyProductiveMinutes` they add up to `plannedMinutes`.
+- `downtime` is a Pareto of downtime minutes by reason, largest first with share and cumulative share. Downtime not explained by reasons appears as `Unclassified`.
+
+Figures are only as accurate as the recorded times and counts; FactoryMind does not read them from machines.
