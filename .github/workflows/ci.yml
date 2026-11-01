@@ -108,7 +108,8 @@ jobs:
           chmod 444 "$FACTORYMIND_REGISTRATION_SECRET_PATH"
           docker compose -p factorymind-ci -f docker-compose.yml -f docker-compose.secrets.yml up -d --wait --wait-timeout 120
           node scripts/smoke.mjs --url http://127.0.0.1:9300
-          docker compose -p factorymind-ci exec -T factorymind node --input-type=module -e "import { DatabaseSync } from 'node:sqlite'; import assert from 'node:assert/strict'; const db = new DatabaseSync(process.env.FACTORYMIND_DB_PATH, { readOnly: true }); assert.equal(db.prepare('SELECT count(*) AS total FROM users').get().total, 2); db.close();"
+          # Both smoke runs persist: each registers an owner, a team member and a two-factor account.
+          docker compose -p factorymind-ci exec -T factorymind node --input-type=module -e "import { DatabaseSync } from 'node:sqlite'; import assert from 'node:assert/strict'; const db = new DatabaseSync(process.env.FACTORYMIND_DB_PATH, { readOnly: true }); assert.equal(db.prepare('SELECT count(*) AS total FROM users').get().total, 6); db.close();"
       - name: Verify maintenance works inside the production image
         run: |
           docker compose -p factorymind-ci exec -T factorymind node database-cli.mjs integrity
