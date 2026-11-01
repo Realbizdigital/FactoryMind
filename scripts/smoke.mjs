@@ -398,6 +398,50 @@ try {
   const restocked = await request(`/parts/${gasket.data.id}`);
   assert.equal(restocked.data.onHand, 6);
   assert.equal(restocked.data.onOrder, 0);
+  // Spreadsheet onboarding: preview an asset tree, apply the reviewed plan, import parts.
+  const template = await fetch(url + '/api/v1/imports/assets/template', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(template.headers.get('content-type'), 'text/csv; charset=utf-8');
+  assert.match(
+    Buffer.from(await template.arrayBuffer()).toString('utf8'),
+    /^\uFEFF"name","equipment_type","location","status","parent"\r\n$/
+  );
+  const sheet =
+    'name,equipment_type,parent\r\nSmoke press,Press,Smoke line\r\nSmoke line,Line,\r\n';
+  const preview = await request('/imports/assets', {
+    method: 'POST',
+    body: { csv: sheet },
+  });
+  assert.equal(preview.data.summary.create, 2);
+  const imported = await request('/imports/assets', {
+    method: 'POST',
+    body: { csv: sheet, dryRun: false, planHash: preview.data.planHash },
+  });
+  assert.equal(imported.data.applied, true);
+  const registry = (await request('/assets?limit=100')).data.items;
+  const line = registry.find((item) => item.name === 'Smoke line');
+  assert.equal(
+    registry.find((item) => item.name === 'Smoke press').parentId,
+    line.id
+  );
+  // The reviewed plan was used up: applying it again is refused, not repeated.
+  const replayedImport = await request('/imports/assets', {
+    method: 'POST',
+    body: { csv: sheet, dryRun: false, planHash: preview.data.planHash },
+  });
+  assert.equal(replayedImport.error.code, 'PLAN_CHANGED');
+  const stocked = await request('/imports/parts', {
+    method: 'POST',
+    body: {
+      csv: 'sku,name,unit_cost,initial_quantity\r\nSMOKE-3,Smoke seal,2.5,6\r\n',
+      dryRun: false,
+    },
+  });
+  assert.equal(stocked.data.summary.create, 1);
+  const seal = (await request('/parts?search=SMOKE-3')).data.items[0];
+  assert.equal(seal.onHand, 6);
+  assert.equal(seal.unitCost, 2.5);
   const privateHook = await request('/account/webhooks', {
     method: 'POST',
     body: {
@@ -749,7 +793,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, spreadsheet imports, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
