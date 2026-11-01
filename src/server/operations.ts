@@ -21,3 +21,4 @@ export * from './operations/imports';
 export * from './operations/asset-import';
 export * from './operations/part-import';
 export * from './operations/stock-optimisation';
+export * from './operations/energy-performance';
