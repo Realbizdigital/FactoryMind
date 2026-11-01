@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { LineBalance } from './line-balance';
 afterEach(cleanup);
@@ -74,4 +74,18 @@ it('adds and removes stations and explains stopped stations', () => {
     screen.getByRole('button', { name: 'Remove station 1' })
   ).toBeDisabled();
   expect(screen.getByRole('status')).not.toHaveTextContent('Relieving it');
+});
+it('renders stations that share a name without key collisions', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  render(<LineBalance />);
+  fireEvent.change(field('Station name', 2), { target: { value: 'Cutting' } });
+  expect(
+    screen
+      .getAllByRole('rowheader')
+      .filter((cell) => cell.textContent?.startsWith('Cutting'))
+  ).toHaveLength(2);
+  expect(
+    error.mock.calls.some((call) => String(call[0]).includes('same key'))
+  ).toBe(false);
+  error.mockRestore();
 });

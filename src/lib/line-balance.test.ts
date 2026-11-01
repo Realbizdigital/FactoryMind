@@ -95,9 +95,21 @@ describe('serial line analysis', () => {
       ],
     });
     expect(scrapped.throughputPerHour).toBe(0);
-    expect(scrapped.bottleneck.index).toBe(0);
+    expect(scrapped.bottleneck).toEqual({ index: 1, name: 'B' });
     expect(scrapped.stations[0].requiredInputPerHour).toBe(0);
     expect(scrapped.lineYieldPercent).toBe(0);
+  });
+
+  it('keeps the first of equally limiting stations', () => {
+    const twins = analyzeLine({
+      hours: 1,
+      stations: [
+        { name: 'First', cycleSeconds: 30, machines: 1, availability: 100 },
+        { name: 'Second', cycleSeconds: 30, machines: 1, availability: 100 },
+      ],
+    });
+    expect(twins.bottleneck.name).toBe('First');
+    expect(twins.nextConstraint?.name).toBe('Second');
   });
 
   it('reports no next constraint for a single station and accepts the sample line', () => {

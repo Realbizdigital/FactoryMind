@@ -186,8 +186,8 @@ export function TelemetryAnomalyPanel({ assetId }: { assetId: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {result.anomalies.map((item) => (
-                    <tr key={item.at + item.value} className="border-t">
+                  {result.anomalies.map((item, index) => (
+                    <tr key={index} className="border-t">
                       <th scope="row" className="py-2 font-normal">
                         {item.at}
                       </th>

@@ -106,8 +106,17 @@ export function analyzeLine(input: LineInput): LineResult {
   const ceilings = capacities.map(
     (capacity, index) => capacity * downstreamYield[index]
   );
+  // Ties go to the station with the lowest own good output, so a zero-yield station is
+  // named as the bottleneck rather than the upstream stations it starves of good output.
+  const ownOutput = capacities.map(
+    (capacity, index) => capacity * (line.stations[index].yield / 100)
+  );
   const bottleneckIndex = ceilings.reduce(
-    (best, value, index) => (value < ceilings[best] ? index : best),
+    (best, value, index) =>
+      value < ceilings[best] ||
+      (value === ceilings[best] && ownOutput[index] < ownOutput[best])
+        ? index
+        : best,
     0
   );
   const throughputPerHour = ceilings[bottleneckIndex];
