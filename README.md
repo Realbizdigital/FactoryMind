@@ -34,27 +34,28 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 
 ## Capabilities and boundaries
 
-| Capability       | What works                                                                                             | Boundary                                                   |
-| ---------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| Dashboard        | Factory animation, sample KPI cards and production chart                                               | Illustrative, not live measurements                        |
-| Capacity planner | Baseline/scenario comparison of good output, OEE, energy and energy cost                               | Assumptions, not a measured forecast                       |
-| Line planner     | Serial-line bottleneck, utilization, balance efficiency, takt time and demand gap                      | Steady state; no buffers, changeovers or variability       |
-| Browser reports  | Named summaries, filters, review/reopen, confirmed deletion, CSV export                                | Newest 200 records per browser profile/origin              |
-| Server reports   | Private persistence, pagination, versioned edits, imports, CSV                                         | Account-owned; no organization/team sharing                |
-| Assets           | Create, list, read, edit and retire equipment records                                                  | Does not connect to machinery                              |
-| Telemetry        | Authenticated HTTP ingestion, summaries, outlier screening and drift trends                            | No MQTT, OPC UA, socket stream or automatic collector      |
-| Work orders      | Typed maintenance records with lifecycle times and MTTR/MTBF reliability indicators                    | No physical execution, notifications or spare-parts system |
-| Schedules        | Recurring preventive/inspection plans that open due work orders idempotently                           | Runs on request or from your scheduler; no background job  |
-| Asset hierarchy  | Site-to-component trees up to six levels; subtree status totals and backlog filters                    | No drawings, BOMs or location maps                         |
-| Checklists       | Ordered steps per work order; required steps gate completion; schedule templates                       | Single-account sign-off; no electronic signatures          |
-| Webhooks         | Signed HTTPS events for alerts, work orders and reorder points; retries, delivery log, SSRF protection | Single-instance delivery; no Slack/Teams formatting        |
-| Alerts           | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders                       | Evaluated on ingestion; no notifications or safety system  |
-| Production/OEE   | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto                        | Entered or integrated counts; not read from machines       |
-| Inventory        | Spare parts, stock ledger, moving average cost, reorder points and suggestions                         | No purchase orders or supplier records                     |
-| Maintenance cost | Parts and labor booked to work orders; cost by order, asset and maintenance type                       | Recorded costs and rates; not an accounting system         |
-| Accounts         | Invited registration, hashed passwords, expiring/revocable sessions, password change                   | No verification email, recovery email, SSO or MFA          |
-| Operations       | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics                    | Single-host persistent SQLite, not horizontal scaling      |
-| Data portability | Account JSON export of every owned record (bounded telemetry and audit history)                        | Export only; no import of the export format                |
+| Capability       | What works                                                                                                                                            | Boundary                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Dashboard        | Factory animation, sample KPI cards and production chart                                                                                              | Illustrative, not live measurements                          |
+| Capacity planner | Baseline/scenario comparison of good output, OEE, energy and energy cost                                                                              | Assumptions, not a measured forecast                         |
+| Line planner     | Serial-line bottleneck, utilization, balance efficiency, takt time and demand gap                                                                     | Steady state; no buffers, changeovers or variability         |
+| Browser reports  | Named summaries, filters, review/reopen, confirmed deletion, CSV export                                                                               | Newest 200 records per browser profile/origin                |
+| Server reports   | Private persistence, pagination, versioned edits, imports, CSV                                                                                        | Account-owned; no organization/team sharing                  |
+| Assets           | Create, list, read, edit and retire equipment records                                                                                                 | Does not connect to machinery                                |
+| Telemetry        | Authenticated HTTP ingestion, summaries, outlier screening and drift trends                                                                           | No MQTT, OPC UA, socket stream or automatic collector        |
+| Work orders      | Typed maintenance records with lifecycle times and MTTR/MTBF reliability indicators                                                                   | No physical execution, notifications or spare-parts system   |
+| Schedules        | Recurring preventive/inspection plans that open due work orders idempotently                                                                          | Runs on request or from your scheduler; no background job    |
+| Asset hierarchy  | Site-to-component trees up to six levels; subtree status totals and backlog filters                                                                   | No drawings, BOMs or location maps                           |
+| Checklists       | Ordered steps per work order; required steps gate completion; schedule templates                                                                      | Single-account sign-off; no electronic signatures            |
+| Webhooks         | Signed HTTPS events for alerts, work orders and reorder points; retries, delivery log, SSRF protection                                                | Single-instance delivery; no Slack/Teams formatting          |
+| Alerts           | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders                                                                      | Evaluated on ingestion; no notifications or safety system    |
+| Production/OEE   | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto                                                                       | Entered or integrated counts; not read from machines         |
+| Inventory        | Spare parts, stock ledger, moving average cost, reorder points and suggestions                                                                        | No purchase orders or supplier records                       |
+| Maintenance cost | Parts and labor booked to work orders; cost by order, asset and maintenance type                                                                      | Recorded costs and rates; not an accounting system           |
+| Accounts         | Invited registration, hashed passwords, TOTP two-factor authentication with recovery codes, session list and remote sign-out, password change         | No verification email, recovery email or SSO                 |
+| Teams            | Shared workspaces with admin, planner, technician and viewer roles; one-time invitations; per-member audit attribution; optional mandatory two-factor | One workspace per owner account; no SSO or SCIM provisioning |
+| Operations       | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics                                                                   | Single-host persistent SQLite, not horizontal scaling        |
+| Data portability | Account JSON export of every owned record (bounded telemetry and audit history)                                                                       | Export only; no import of the export format                  |
 
 ## Architecture
 
@@ -74,7 +75,7 @@ Browser and server reports are separate destinations. Existing local history is 
 
 ## Published private releases
 
-Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). The v0.3.0 container is `ghcr.io/realbizdigital/factorymind:v0.3.0`; repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
+Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). Each release tag publishes `ghcr.io/realbizdigital/factorymind:<tag>` (for example `v0.6.0`); repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
 
 Release assets include the database CLI, its license and `SHA256SUMS`. Download them into the same directory and verify with `sha256sum --check SHA256SUMS` before use. Release CI pulls the uploaded image by digest and checks its version/source labels. This publishes software artifacts; running a production host, configuring HTTPS and protecting persistent data remain operator responsibilities.
 
@@ -202,16 +203,16 @@ Currency labels the entered tariff; there is no exchange conversion. Active powe
 - Send the configured Origin on every mutation, including CLI calls.
 - Browser authentication uses an HttpOnly session cookie. Integrations use scoped, expiring, revocable Bearer API tokens created by an authenticated account.
 
-| Resource    | Routes                                                                                            | Operations                                                            |
-| ----------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Accounts    | `/auth/register`, `/auth/login`, `/auth/me`, `/auth/logout`, `/auth/logout-all`, `/auth/password` | Signup, sessions and password replacement                             |
-| Reports     | `/reports`, `/reports/{id}`, `/reports/import`, `/reports/export`                                 | CRUD, replay-safe import and filtered CSV                             |
-| Assets      | `/assets`, `/assets/{id}`                                                                         | Create/list/read/edit/retire                                          |
-| Telemetry   | `/assets/{id}/telemetry`                                                                          | Batch ingestion and filtered listing                                  |
-| Maintenance | `/work-orders`, `/work-orders/{id}`                                                               | Versioned work-order lifecycle                                        |
-| Planning    | `/planning/calculate`                                                                             | Account-authenticated calculation API; browser planning stays offline |
-| Operations  | `/summary`, `/audit`                                                                              | Account counts, request limits and audit metadata                     |
-| Probes      | `/api/health`, `/api/ready`                                                                       | Liveness and database readiness                                       |
+| Resource    | Routes                                                                                                                                        | Operations                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Accounts    | Invited registration, hashed passwords, TOTP two-factor authentication with recovery codes, session list and remote sign-out, password change | No verification email, recovery email or SSO                          |
+| Reports     | `/reports`, `/reports/{id}`, `/reports/import`, `/reports/export`                                                                             | CRUD, replay-safe import and filtered CSV                             |
+| Assets      | `/assets`, `/assets/{id}`                                                                                                                     | Create/list/read/edit/retire                                          |
+| Telemetry   | `/assets/{id}/telemetry`                                                                                                                      | Batch ingestion and filtered listing                                  |
+| Maintenance | `/work-orders`, `/work-orders/{id}`                                                                                                           | Versioned work-order lifecycle                                        |
+| Planning    | `/planning/calculate`                                                                                                                         | Account-authenticated calculation API; browser planning stays offline |
+| Operations  | `/summary`, `/audit`                                                                                                                          | Account counts, request limits and audit metadata                     |
+| Probes      | `/api/health`, `/api/ready`                                                                                                                   | Liveness and database readiness                                       |
 
 Normal responses contain `{ "data": ..., "requestId": "..." }`. Errors contain `{ "error": { "code": "...", "message": "..." }, "requestId": "..." }`. Validation may include field errors. CSV is returned as text/csv; successful report deletion has an empty 204 response.
 
@@ -285,6 +286,15 @@ Backup uses SQLite VACUUM INTO to produce a consistent copy including committed 
 
 These are backup/integrity tools, not automatic disaster recovery or encrypted backup hosting.
 
+### Two-factor lockout recovery
+
+```sh
+# The person lost their authenticator and every recovery code
+npm run db:reset-mfa -- person@example.com
+```
+
+This turns two-factor authentication off for that account, deletes its recovery codes and signs out all its sessions; the person signs in with their password and enrols again. It is audited as `mfa.reset_by_operator`. Confirm the person's identity out of band first: whoever can run this command can remove the second factor from any account.
+
 ### Retention maintenance
 
 ```sh
@@ -296,7 +306,7 @@ npm run db:prune
 npm run db:prune -- 180
 ```
 
-Pruning permanently removes selected old telemetry/audit rows, old telemetry batch replay markers and resolved alerts older than the window. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
+Pruning permanently removes selected old telemetry/audit rows, old telemetry batch replay markers, resolved alerts and finished webhook deliveries older than the window. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
 
 ## Request limits
 
@@ -501,7 +511,7 @@ This is a functioning account backend, not a complete enterprise identity servic
 
 - Configure HTTPS, restricted invitations, protected data volumes and tested backups.
 - Use one durable SQLite host. High write volume, multiple hosts, shared organizations or advanced recovery need a separate database/deployment design.
-- No MFA, SSO, verification email, password recovery, administrator console, service-account tokens, team role model, email or chat notifications (webhooks are signed HTTP only), distributed queue, socket streaming or industrial connector is implemented.
+- No SSO, verification email, password recovery, administrator console, service-account tokens, organization hierarchy beyond one workspace per owner, email or chat notifications (webhooks are signed HTTP only), distributed queue, socket streaming or industrial connector is implemented.
 - Metric names/units are caller-defined. Numeric validation does not establish calibration, provenance or trusted sensor identity.
 - Audit rows share the same database and are prunable; a database administrator can modify them. They are not a compliance-grade immutable ledger.
 - Dependency advisories change over time. Run the blocking audit and review the latest CI result before deployment.

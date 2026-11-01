@@ -11,6 +11,7 @@ import {
   transaction,
 } from './database';
 import { consumeLimits } from './rate-limit';
+import { idSchema } from './contracts';
 import { backendFixture } from '@/test/backend-fixtures';
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
 beforeEach(async () => {
@@ -222,9 +223,10 @@ it('upgrades a populated database from every earlier schema version', async () =
     }
     const stamp = '2026-01-01T00:00:00.000Z';
     db.exec(
-      `INSERT INTO users VALUES ('u1', 'legacy@example.test', 'Legacy', 'hash', '${stamp}');
+      `INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'legacy@example.test', 'Legacy', 'hash', '${stamp}');
        INSERT INTO assets (id, user_id, name, equipment_type, location, status, version, created_at, updated_at) VALUES ('a1', 'u1', 'Mixer', 'Mixer', '', 'active', 1, '${stamp}', '${stamp}');
-       INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, version, created_at, updated_at) VALUES ('w1', 'u1', 'a1', 'Legacy', '', 'high', 'open', NULL, 1, '${stamp}', '${stamp}');`
+       INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, version, created_at, updated_at) VALUES ('w1', 'u1', 'a1', 'Legacy', '', 'high', 'open', NULL, 1, '${stamp}', '${stamp}');
+       INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms) VALUES ('legacy-1', 'u1', 0, 1), ('legacy-2', 'u1', 0, 1), ('legacy-3', 'u1', 0, 1);`
     );
     migrateDatabase(db);
     expect(
@@ -237,6 +239,16 @@ it('upgrades a populated database from every earlier schema version', async () =
       assetId: 'a1',
       priority: 'high',
     });
+    // Sessions from before migration 12 get distinct UUIDs the API can revoke.
+    if (applied < 12) {
+      const ids = db
+        .prepare('SELECT id FROM sessions ORDER BY token_hash')
+        .all()
+        .map((row) => String(row.id));
+      expect(new Set(ids).size, `from version ${applied}`).toBe(3);
+      for (const id of ids)
+        expect(idSchema.safeParse(id).success, id).toBe(true);
+    }
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     expect(db.prepare('PRAGMA integrity_check').get()).toEqual({
       integrity_check: 'ok',

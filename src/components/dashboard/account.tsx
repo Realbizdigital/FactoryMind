@@ -3,7 +3,18 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { IntegrationTokens } from './integration-tokens';
 import { Webhooks } from './webhooks';
-import { apiRequest, ACCOUNT_EVENT, type AccountUser } from '@/lib/api-client';
+import { SecuritySettings } from './security-settings';
+import {
+  TeamManagement,
+  WorkspaceSwitcher,
+  type ActiveWorkspace,
+} from './team';
+import {
+  apiRequest,
+  ACCOUNT_EVENT,
+  BackendRequestError,
+  type AccountUser,
+} from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -47,16 +58,25 @@ export function AccountPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
+  const [workspace, setWorkspace] = useState<ActiveWorkspace | null>(null);
   const load = useCallback(
     () =>
-      apiRequest<{ user: AccountUser | null; registrationEnabled: boolean }>(
-        '/auth/me'
-      ),
+      apiRequest<{
+        user: AccountUser | null;
+        workspace?: ActiveWorkspace | null;
+        registrationEnabled: boolean;
+      }>('/auth/me'),
     []
   );
   const accept = useCallback(
-    (result: { user: AccountUser | null; registrationEnabled: boolean }) => {
+    (result: {
+      user: AccountUser | null;
+      workspace?: ActiveWorkspace | null;
+      registrationEnabled: boolean;
+    }) => {
       setUser(result.user);
+      setWorkspace(result.workspace ?? null);
       setEnabled(result.registrationEnabled);
       setLoaded(true);
     },
@@ -75,8 +95,19 @@ export function AccountPanel() {
           setError('The account service is unavailable.');
         }
       });
+    // Switching workspaces elsewhere on the page changes what this panel shows.
+    const changed = () => {
+      Promise.resolve()
+        .then(load)
+        .then((result) => {
+          if (active) accept(result);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener(ACCOUNT_EVENT, changed);
     return () => {
       active = false;
+      window.removeEventListener(ACCOUNT_EVENT, changed);
     };
   }, [load, accept]);
   const notify = () => window.dispatchEvent(new Event(ACCOUNT_EVENT));
@@ -108,13 +139,15 @@ export function AccountPanel() {
                 <Link className="underline" href="/dashboard/workspace">
                   Open server workspace
                 </Link>
-                <a
-                  className="underline"
-                  href="/api/v1/account/export"
-                  download="factorymind-account-export.json"
-                >
-                  Download all my account data (JSON)
-                </a>
+                {(!workspace || workspace.role === 'owner') && (
+                  <a
+                    className="underline"
+                    href="/api/v1/account/export"
+                    download="factorymind-account-export.json"
+                  >
+                    Download all my account data (JSON)
+                  </a>
+                )}
               </div>
               <div className="flex flex-wrap gap-3">
                 {[false, true].map((all) => (
@@ -152,8 +185,14 @@ export function AccountPanel() {
               </div>
             </CardContent>
           </Card>
+          <WorkspaceSwitcher active={workspace} />
+          {workspace &&
+            (workspace.role === 'owner' || workspace.role === 'admin') && (
+              <TeamManagement key={workspace.ownerId} active={workspace} />
+            )}
+          <SecuritySettings />
           <IntegrationTokens />
-          <Webhooks />
+          {(!workspace || workspace.role === 'owner') && <Webhooks />}
           <Card>
             <CardHeader>
               <CardTitle>Change password</CardTitle>
@@ -173,6 +212,9 @@ export function AccountPanel() {
                       body: JSON.stringify({
                         currentPassword: data.get('currentPassword'),
                         newPassword: data.get('newPassword'),
+                        ...(data.get('code')
+                          ? { code: String(data.get('code')) }
+                          : {}),
                       }),
                     });
                     form.reset();
@@ -217,6 +259,17 @@ export function AccountPanel() {
                     maxLength={128}
                   />
                 </div>
+                <div>
+                  <Label htmlFor="password-change-code">
+                    Authentication code (only with two-factor authentication)
+                  </Label>
+                  <Input
+                    id="password-change-code"
+                    name="code"
+                    autoComplete="one-time-code"
+                    maxLength={32}
+                  />
+                </div>
                 <Button disabled={busy}>Update password and sign out</Button>
               </form>
             </CardContent>
@@ -242,6 +295,9 @@ export function AccountPanel() {
                 const credentials = {
                   email: data.get('email'),
                   password: data.get('password'),
+                  ...(needsCode && data.get('code')
+                    ? { code: String(data.get('code')) }
+                    : {}),
                 };
                 try {
                   if (register)
@@ -258,9 +314,21 @@ export function AccountPanel() {
                     body: JSON.stringify(credentials),
                   });
                   form.reset();
+                  setNeedsCode(false);
                   await refresh();
                   notify();
                 } catch (cause) {
+                  if (
+                    cause instanceof BackendRequestError &&
+                    cause.code === 'MFA_REQUIRED'
+                  ) {
+                    // Keep the email and password; ask only for the code.
+                    setNeedsCode(true);
+                    setMessage(
+                      'Enter the 6-digit code from your authenticator app, or one of your recovery codes.'
+                    );
+                    return;
+                  }
                   setError(
                     cause instanceof Error
                       ? cause.message
@@ -321,6 +389,20 @@ export function AccountPanel() {
                   maxLength={128}
                 />
               </div>
+              {needsCode && !register && (
+                <div>
+                  <Label htmlFor="account-code">Authentication code</Label>
+                  <Input
+                    id="account-code"
+                    name="code"
+                    autoComplete="one-time-code"
+                    inputMode="text"
+                    required
+                    maxLength={32}
+                    autoFocus
+                  />
+                </div>
+              )}
               <Button disabled={busy}>
                 {busy
                   ? 'Working...'

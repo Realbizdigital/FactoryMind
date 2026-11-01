@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHmac, randomUUID, randomBytes } from 'node:crypto';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -83,6 +83,22 @@ async function stop() {
     child.kill();
     await exited;
   }
+}
+/** RFC 6238 code for a base32 secret, as an authenticator app computes it. */
+function totp(secret, now) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const character of secret)
+    bits += alphabet.indexOf(character).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 30000)));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const offset = mac[mac.length - 1] & 15;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(
+    6,
+    '0'
+  );
 }
 let cookie = '';
 async function request(
@@ -453,8 +469,95 @@ try {
     200
   );
   assert.equal((await request('/assets', { bearer })).response.status, 401);
+  // A technician invited into the owner's workspace can work orders but not assets.
+  const ownerCookie = cookie;
+  const invite = await request('/account/team/invitations', {
+    method: 'POST',
+    body: { role: 'technician' },
+  });
+  assert.equal(invite.response.status, 201);
+  const memberEmail = `smoke-member-${randomUUID()}@example.test`;
+  await request('/auth/register', {
+    method: 'POST',
+    body: {
+      email: memberEmail,
+      name: 'Team member fixture',
+      password,
+      registrationToken: invitation,
+    },
+  });
+  await request('/auth/login', {
+    method: 'POST',
+    body: { email: memberEmail, password },
+  });
+  await request('/account/memberships/accept', {
+    method: 'POST',
+    body: { code: invite.data.code },
+  });
+  await request('/account/memberships/active', {
+    method: 'POST',
+    body: { workspaceId: signedIn.data.user.id },
+  });
+  assert.ok((await request('/assets')).data.total >= 1);
+  const denied = await request('/assets', {
+    method: 'POST',
+    body: { name: 'Not allowed', equipmentType: 'Motor' },
+  });
+  assert.equal(denied.error.code, 'ROLE_FORBIDDEN');
+  const memberOrder = await request('/work-orders', {
+    method: 'POST',
+    body: { title: 'Member inspection' },
+  });
+  assert.equal(memberOrder.response.status, 201);
+  cookie = ownerCookie;
+  const attributed = await request('/audit?limit=5');
+  assert.ok(
+    attributed.data.items.some(
+      (item) =>
+        item.event === 'work_order.created' &&
+        item.actorName === 'Team member fixture'
+    )
+  );
+  // Two-factor sign-in on a second account, without disturbing the first session.
+  const firstCookie = cookie;
+  const guarded = `smoke-mfa-${randomUUID()}@example.test`;
+  await request('/auth/register', {
+    method: 'POST',
+    body: {
+      email: guarded,
+      name: 'Two-factor fixture',
+      password,
+      registrationToken: invitation,
+    },
+  });
+  await request('/auth/login', {
+    method: 'POST',
+    body: { email: guarded, password },
+  });
+  const enrol = await request('/auth/mfa/setup', {
+    method: 'POST',
+    body: { password },
+  });
+  const enabled = await request('/auth/mfa/enable', {
+    method: 'POST',
+    body: { code: totp(enrol.data.secret, Date.now()) },
+  });
+  assert.equal(enabled.data.recoveryCodes.length, 10);
+  await request('/auth/logout', { method: 'POST' });
+  const challenged = await request('/auth/login', {
+    method: 'POST',
+    body: { email: guarded, password },
+  });
+  assert.equal(challenged.error.code, 'MFA_REQUIRED');
+  const recovered = await request('/auth/login', {
+    method: 'POST',
+    body: { email: guarded, password, code: enabled.data.recoveryCodes[0] },
+  });
+  assert.equal(recovered.response.status, 200);
+  assert.equal((await request('/auth/sessions')).data.items.length, 1);
+  cookie = firstCookie;
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, webhooks, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, webhooks, team roles and attribution, two-factor sign-in, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

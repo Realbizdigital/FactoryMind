@@ -8,7 +8,17 @@ import {
   revokeAllTokens,
   revokeToken,
 } from '../integration-tokens';
+import {
+  beginMfaSetup,
+  disableMfa,
+  enableMfa,
+  listSessions,
+  mfaStatus,
+  regenerateRecoveryCodes,
+  revokeSession,
+} from '../mfa';
 import { sessionCookie } from '../security';
+import { resolveWorkspace } from '../teams';
 import { body, type AuthenticatedContext, type Route } from '../routing';
 
 function signedOut(context: AuthenticatedContext) {
@@ -26,11 +36,28 @@ export const authRoutes: Route[] = [
     operations: {
       GET: {
         access: 'public',
-        handle: ({ user, config, requestId }) =>
-          json(
-            { user, registrationEnabled: Boolean(config.registrationToken) },
+        handle: ({ db, user, sessionToken, config, requestId }) => {
+          let workspace = null;
+          if (user && sessionToken)
+            try {
+              const acting = resolveWorkspace(db, user, sessionToken);
+              workspace = {
+                ownerId: acting.owner.id,
+                ownerName: acting.owner.name,
+                role: acting.role,
+              };
+            } catch {
+              // A revoked membership or missing second factor surfaces on the next call.
+            }
+          return json(
+            {
+              user,
+              workspace,
+              registrationEnabled: Boolean(config.registrationToken),
+            },
             requestId
-          ),
+          );
+        },
       },
     },
   },
@@ -68,7 +95,8 @@ export const authRoutes: Route[] = [
             context.db,
             context.config,
             input,
-            context.now
+            context.now,
+            context.request.headers.get('user-agent') ?? ''
           );
           const result = json({ user: session.user }, context.requestId);
           result.headers.set(
@@ -160,9 +188,131 @@ export const authRoutes: Route[] = [
             context.user,
             input.currentPassword,
             input.newPassword,
-            context.now
+            context.now,
+            input.code
           );
           return signedOut(context);
+        },
+      },
+    },
+  },
+  {
+    pattern: 'auth/mfa',
+    operations: {
+      GET: {
+        access: 'session',
+        handle: ({ db, user, requestId }) =>
+          json(mfaStatus(db, user.id), requestId),
+      },
+    },
+  },
+  {
+    pattern: 'auth/mfa/setup',
+    operations: {
+      POST: {
+        access: 'session',
+        handle: async (context) => {
+          const { password } = await body(
+            context,
+            contract.mfaSetupSchema,
+            1000
+          );
+          return json(
+            await beginMfaSetup(
+              context.db,
+              context.user,
+              password,
+              context.now
+            ),
+            context.requestId
+          );
+        },
+      },
+    },
+  },
+  {
+    pattern: 'auth/mfa/enable',
+    operations: {
+      POST: {
+        access: 'session',
+        handle: async (context) => {
+          const { code } = await body(context, contract.mfaEnableSchema, 1000);
+          return json(
+            enableMfa(
+              context.db,
+              context.user,
+              code,
+              context.sessionToken,
+              context.now
+            ),
+            context.requestId
+          );
+        },
+      },
+    },
+  },
+  {
+    pattern: 'auth/mfa/disable',
+    operations: {
+      POST: {
+        access: 'session',
+        handle: async (context) =>
+          json(
+            await disableMfa(
+              context.db,
+              context.user,
+              await body(context, contract.mfaConfirmSchema, 1000),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'auth/mfa/recovery-codes',
+    operations: {
+      POST: {
+        access: 'session',
+        handle: async (context) =>
+          json(
+            await regenerateRecoveryCodes(
+              context.db,
+              context.user,
+              await body(context, contract.mfaConfirmSchema, 1000),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'auth/sessions',
+    operations: {
+      GET: {
+        access: 'session',
+        handle: ({ db, user, sessionToken, now, requestId }) =>
+          json(listSessions(db, user.id, sessionToken, now), requestId),
+      },
+    },
+  },
+  {
+    pattern: 'auth/sessions/:id',
+    operations: {
+      DELETE: {
+        access: 'session',
+        handle: (context) => {
+          const { current } = revokeSession(
+            context.db,
+            context.user.id,
+            contract.idSchema.parse(context.params.id),
+            context.sessionToken,
+            context.now
+          );
+          return current
+            ? signedOut(context)
+            : json({ revoked: true }, context.requestId);
         },
       },
     },

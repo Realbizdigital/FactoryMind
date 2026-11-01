@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import * as contract from './contracts';
 import * as operations from './operations';
 import { listReports } from './reports';
+import { PERSONAL_AUDIT_EVENTS, roleAllows, type ActingRole } from './teams';
 
 /**
  * Everything the server workspace page shows, in one request. Each list keeps the limits
@@ -11,10 +12,19 @@ import { listReports } from './reports';
 export function workspaceSnapshot(
   db: DatabaseSync,
   userId: string,
-  now = Date.now()
+  now = Date.now(),
+  role: ActingRole = 'owner'
 ) {
   const page = { limit: 100 };
   return {
+    workspace: {
+      ownerId: userId,
+      ownerName: String(
+        db.prepare('SELECT name FROM users WHERE id = ?').get(userId)?.name ??
+          ''
+      ),
+      role,
+    },
     summary: operations.dashboardSummary(db, userId, now),
     assets: operations.listAssets(db, userId, 100, 0),
     workOrders: operations.listOrders(
@@ -23,7 +33,16 @@ export function workspaceSnapshot(
       contract.orderFiltersSchema.parse(page)
     ),
     reports: listReports(db, userId, contract.reportFiltersSchema.parse(page)),
-    audit: operations.listAudit(db, userId, 20, 0),
+    // Members whose role cannot read the audit log get an empty page.
+    audit: roleAllows(role, 'audit:read')
+      ? operations.listAudit(
+          db,
+          userId,
+          20,
+          0,
+          role === 'owner' ? [] : PERSONAL_AUDIT_EVENTS
+        )
+      : { items: [], total: 0, limit: 20, offset: 0 },
     alertRules: operations.listAlertRules(
       db,
       userId,

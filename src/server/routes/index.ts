@@ -10,6 +10,7 @@ import { productionRoutes } from './production';
 import { reportRoutes } from './reports';
 import { scheduleRoutes } from './schedules';
 import { webhookRoutes } from './webhooks';
+import { teamRoutes } from './teams';
 
 /** Every /api/v1 operation. Token scopes, method checks and log templates derive from this table. */
 export const apiRoutes = compileRoutes([
@@ -24,6 +25,7 @@ export const apiRoutes = compileRoutes([
   ...costRoutes,
   ...checklistRoutes,
   ...webhookRoutes,
+  ...teamRoutes,
 ]);
 
 /** Normalize a v1 path to its route template, without leaking identifiers or unknown segments. */
