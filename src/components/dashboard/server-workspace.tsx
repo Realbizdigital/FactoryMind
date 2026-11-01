@@ -315,12 +315,14 @@ export function ServerWorkspace() {
           <SchedulesSection
             assets={assets}
             schedules={schedules}
+            crafts={crafts}
             busy={busy}
             perform={perform}
           />
           <MeterPlansSection
             assets={assets}
             plans={meterPlans}
+            crafts={crafts}
             busy={busy}
             perform={perform}
           />

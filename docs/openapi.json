@@ -7729,7 +7729,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Limit 500 schedules per account.",
+        "description": "Limit 500 schedules per account. 400 UNKNOWN_CRAFT for a craft that is not active in the workspace.",
         "x-required-scope": "work-orders:write",
         "requestBody": {
           "required": true,
@@ -18762,7 +18762,7 @@
             "integrationToken": []
           }
         ],
-        "description": "409 ASSET_RETIRED for retired assets; at most 500 plans per account.",
+        "description": "409 ASSET_RETIRED for retired assets; at most 500 plans per account. 400 UNKNOWN_CRAFT for a craft that is not active in the workspace.",
         "x-required-scope": "work-orders:write",
         "requestBody": {
           "required": true,
@@ -25249,6 +25249,18 @@
             },
             "description": "Copied into every generated work order.",
             "default": []
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft each generated work order needs, by name from GET /crafts, matched ignoring case; must be active unless the plan already names it. null clears it."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "description": "Planned labour in hours for each generated work order. null clears it."
           }
         },
         "required": ["title", "intervalDays", "firstDueAt"],
@@ -25321,6 +25333,18 @@
               "additionalProperties": false
             },
             "description": "Copied into every generated work order."
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft each generated work order needs, by name from GET /crafts, matched ignoring case; must be active unless the plan already names it. null clears it."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "description": "Planned labour in hours for each generated work order. null clears it."
           }
         },
         "required": ["version"],
@@ -25377,6 +25401,18 @@
             "type": ["string", "null"],
             "format": "date-time"
           },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft each generated work order needs, by its current name."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "description": "Planned labour in hours for each generated work order."
+          },
           "version": {
             "type": "integer",
             "minimum": 1,
@@ -25421,6 +25457,8 @@
           "nextDueAt",
           "active",
           "lastGeneratedAt",
+          "craft",
+          "estimatedHours",
           "version",
           "createdAt",
           "updatedAt",
@@ -28420,6 +28458,18 @@
               "required": ["description"],
               "additionalProperties": false
             }
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft each generated work order needs, by name from GET /crafts, matched ignoring case; must be active unless the plan already names it. null clears it."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "description": "Planned labour in hours for each generated work order. null clears it."
           }
         },
         "required": ["assetId", "title", "metric", "interval"],
@@ -28487,6 +28537,18 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft each generated work order needs, by name from GET /crafts, matched ignoring case; must be active unless the plan already names it. null clears it."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "description": "Planned labour in hours for each generated work order. null clears it."
           }
         },
         "required": ["version"],
@@ -28565,6 +28627,18 @@
               "additionalProperties": false
             }
           },
+          "craft": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The craft each generated work order needs, by its current name."
+          },
+          "estimatedHours": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "description": "Planned labour in hours for each generated work order."
+          },
           "version": {
             "type": "integer",
             "minimum": 1,
@@ -28596,6 +28670,8 @@
           "usedPercent",
           "active",
           "checklist",
+          "craft",
+          "estimatedHours",
           "version",
           "createdAt",
           "updatedAt"

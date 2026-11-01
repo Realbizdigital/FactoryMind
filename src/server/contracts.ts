@@ -242,6 +242,8 @@ export const weibullFiltersSchema = z
   );
 /** A trade such as Mechanical or Electrical, named freely and matched ignoring case. */
 export const craftNameSchema = z.string().trim().min(1).max(60);
+/** Planned labour for one work order, in hours. */
+export const estimatedHoursSchema = z.number().finite().positive().max(10000);
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -267,13 +269,7 @@ export const orderSchema = z
     /** The craft the work needs, by name from the workspace catalogue. */
     craft: craftNameSchema.nullable().optional(),
     /** Planned labour, in hours. */
-    estimatedHours: z
-      .number()
-      .finite()
-      .positive()
-      .max(10000)
-      .nullable()
-      .optional(),
+    estimatedHours: estimatedHoursSchema.nullable().optional(),
   })
   .strict();
 export const orderPatchSchema = orderSchema
@@ -510,6 +506,11 @@ export const checklistItemSchema = z
   })
   .strict();
 export const checklistTemplateSchema = z.array(checklistItemSchema).max(50);
+/** The craft and estimate each generated work order starts with, so planned work has a load. */
+const plannedWork = {
+  craft: craftNameSchema.nullable().optional(),
+  estimatedHours: estimatedHoursSchema.nullable().optional(),
+};
 export const scheduleSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -522,6 +523,7 @@ export const scheduleSchema = z
     firstDueAt: z.string().datetime({ offset: true }),
     active: z.boolean().default(true),
     checklist: checklistTemplateSchema.default([]),
+    ...plannedWork,
   })
   .strict()
   .refine(leadBeforeInterval, {
@@ -540,6 +542,7 @@ export const schedulePatchSchema = z
     nextDueAt: z.string().datetime({ offset: true }).optional(),
     active: z.boolean().optional(),
     checklist: checklistTemplateSchema.optional(),
+    ...plannedWork,
     version: z.number().int().positive(),
   })
   .strict()
@@ -575,6 +578,7 @@ export const meterPlanSchema = z
     nextDue: meterValue.optional(),
     active: z.boolean().default(true),
     checklist: checklistTemplateSchema.default([]),
+    ...plannedWork,
   })
   .strict()
   .refine((data) => data.lead < data.interval, {
@@ -592,6 +596,7 @@ export const meterPlanPatchSchema = z
     nextDue: meterValue.optional(),
     active: z.boolean().optional(),
     checklist: checklistTemplateSchema.optional(),
+    ...plannedWork,
     version: z.number().int().positive(),
   })
   .strict()

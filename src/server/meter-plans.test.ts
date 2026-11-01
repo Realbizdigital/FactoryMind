@@ -247,6 +247,69 @@ describe('usage-based maintenance plans', () => {
     expect(await generated(created.id)).toHaveLength(5);
   });
 
+  it('gives each generated order the plan craft and estimate', async () => {
+    const electrical = await data(send('/crafts', { name: 'Electrical' }));
+    const pump = await data(
+      send('/assets', { name: 'Pump', equipmentType: 'Pump' })
+    );
+    const created = await data(
+      send('/meter-plans', {
+        ...base(pump.id),
+        craft: 'ELECTRICAL',
+        estimatedHours: 0.75,
+      })
+    );
+    expect(created).toMatchObject({
+      craft: 'Electrical',
+      estimatedHours: 0.75,
+    });
+    await readings(pump.id, { strokes: 100 });
+    const [order] = await generated(created.id);
+    expect(order).toMatchObject({ craft: 'Electrical', estimatedHours: 0.75 });
+    await data(
+      send('/crafts/' + electrical.id, { active: false, version: 1 }, 'PATCH')
+    );
+    // A retired craft stays on the plan that names it, and on the orders it opens.
+    const edited = await data(
+      send(
+        '/meter-plans/' + created.id,
+        { craft: 'Electrical', estimatedHours: 1, version: 1 },
+        'PATCH'
+      )
+    );
+    expect(edited).toMatchObject({ craft: 'Electrical', estimatedHours: 1 });
+    await readings(pump.id, { strokes: 200 });
+    // Both orders open at the same instant, so compare them by meter point.
+    expect(
+      (await generated(created.id))
+        .sort(
+          (a: { meterDue: number }, b: { meterDue: number }) =>
+            a.meterDue - b.meterDue
+        )
+        .map((item: { craft: string; estimatedHours: number }) => [
+          item.craft,
+          item.estimatedHours,
+        ])
+    ).toEqual([
+      ['Electrical', 0.75],
+      ['Electrical', 1],
+    ]);
+    const unknown = await send('/meter-plans', {
+      ...base(pump.id),
+      craft: 'Hydraulics',
+    });
+    expect(unknown.status).toBe(400);
+    expect((await unknown.json()).error.code).toBe('UNKNOWN_CRAFT');
+    const cleared = await data(
+      send(
+        '/meter-plans/' + created.id,
+        { craft: null, estimatedHours: null, version: 2 },
+        'PATCH'
+      )
+    );
+    expect(cleared).toMatchObject({ craft: null, estimatedHours: null });
+  });
+
   it('validates, edits, pauses and isolates plans', async () => {
     const mixer = await data(
       send('/assets', { name: 'Mixer', equipmentType: 'Mixer' })

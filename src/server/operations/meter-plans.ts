@@ -12,6 +12,7 @@ import { ApiError, notFound } from '../errors';
 import { getAsset } from './assets';
 import { appendChecklist } from './checklists';
 import { readingOf } from './readings';
+import { craftId, nextCraftId } from './technicians';
 import { countOrders, insertOrder, WORK_ORDER_LIMIT } from './work-orders';
 
 /**
@@ -39,11 +40,17 @@ export type MeterPlan = {
   usedPercent: number | null;
   active: boolean;
   checklist: { description: string; required: boolean }[];
+  /** The craft and hours estimate each generated work order starts with. */
+  craft: string | null;
+  estimatedHours: number | null;
   version: number;
   createdAt: string;
   updatedAt: string;
 };
 
+/** Plan columns and the default craft's current name, for queries over `meter_plans p`. */
+const SELECT_PLAN =
+  'SELECT p.*, c.name AS craft_name FROM meter_plans p LEFT JOIN crafts c ON c.id = p.craft_id AND c.user_id = p.user_id';
 function plan(row: Record<string, unknown>): MeterPlan {
   const interval = Number(row.interval);
   const nextDue = Number(row.next_due);
@@ -77,6 +84,9 @@ function plan(row: Record<string, unknown>): MeterPlan {
           ) / 10,
     active: Number(row.active) === 1,
     checklist: JSON.parse(String(row.checklist_json)),
+    craft: row.craft_name == null ? null : String(row.craft_name),
+    estimatedHours:
+      row.estimated_hours == null ? null : Number(row.estimated_hours),
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -85,7 +95,7 @@ function plan(row: Record<string, unknown>): MeterPlan {
 
 export function getMeterPlan(db: DatabaseSync, userId: string, id: string) {
   const row = db
-    .prepare('SELECT * FROM meter_plans WHERE id = ? AND user_id = ?')
+    .prepare(SELECT_PLAN + ' WHERE p.id = ? AND p.user_id = ?')
     .get(id, userId);
   if (!row) throw notFound();
   return plan(row);
@@ -96,27 +106,27 @@ export function listMeterPlans(
   userId: string,
   filters: z.infer<typeof meterPlanFiltersSchema>
 ) {
-  const where = ['user_id = ?'];
+  const where = ['p.user_id = ?'];
   const args: SQLInputValue[] = [userId];
   if (filters.assetId) {
-    where.push('asset_id = ?');
+    where.push('p.asset_id = ?');
     args.push(filters.assetId);
   }
   if (filters.active) {
-    where.push('active = ?');
+    where.push('p.active = ?');
     args.push(filters.active === 'true' ? 1 : 0);
   }
   const clause = where.join(' AND ');
   return {
     items: db
       .prepare(
-        `SELECT * FROM meter_plans WHERE ${clause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
+        `${SELECT_PLAN} WHERE ${clause} ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`
       )
       .all(...args, filters.limit, filters.offset)
       .map(plan),
     total: Number(
       db
-        .prepare(`SELECT count(*) AS total FROM meter_plans WHERE ${clause}`)
+        .prepare(`SELECT count(*) AS total FROM meter_plans p WHERE ${clause}`)
         .get(...args)!.total
     ),
     limit: filters.limit,
@@ -164,12 +174,13 @@ export function createMeterPlan(
         'STORAGE_LIMIT',
         `An account can have at most ${METER_PLAN_LIMIT} usage-based plans.`
       );
+    const craft = input.craft ? craftId(db, userId, input.craft) : null;
     const latest = latestReading(db, userId, asset.id, input.metric);
     const nextDue = input.nextDue ?? (latest?.value ?? 0) + input.interval;
     const id = randomUUID();
     const stamp = new Date(now).toISOString();
     db.prepare(
-      'INSERT INTO meter_plans (id, user_id, asset_id, title, description, priority, maintenance_type, metric, interval, lead, next_due, last_value, last_reading_at, active, checklist_json, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
+      'INSERT INTO meter_plans (id, user_id, asset_id, title, description, priority, maintenance_type, metric, interval, lead, next_due, last_value, last_reading_at, active, checklist_json, craft_id, estimated_hours, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
     ).run(
       id,
       userId,
@@ -186,6 +197,8 @@ export function createMeterPlan(
       latest?.at ?? null,
       input.active ? 1 : 0,
       JSON.stringify(input.checklist),
+      craft,
+      input.estimatedHours ?? null,
       stamp,
       stamp
     );
@@ -217,9 +230,12 @@ export function patchMeterPlan(
         'VALIDATION_ERROR',
         'lead must be smaller than interval.'
       );
+    const stored = db
+      .prepare('SELECT craft_id FROM meter_plans WHERE id = ? AND user_id = ?')
+      .get(id, userId)!;
     const stamp = new Date(now).toISOString();
     db.prepare(
-      'UPDATE meter_plans SET title = ?, description = ?, priority = ?, maintenance_type = ?, interval = ?, lead = ?, next_due = ?, cycle = cycle + ?, active = ?, checklist_json = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE meter_plans SET title = ?, description = ?, priority = ?, maintenance_type = ?, interval = ?, lead = ?, next_due = ?, cycle = cycle + ?, active = ?, checklist_json = ?, craft_id = ?, estimated_hours = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.title ?? old.title,
       input.description ?? old.description,
@@ -232,6 +248,15 @@ export function patchMeterPlan(
       input.nextDue !== undefined && input.nextDue !== old.nextDue ? 1 : 0,
       (input.active ?? old.active) ? 1 : 0,
       JSON.stringify(input.checklist ?? old.checklist),
+      nextCraftId(
+        db,
+        userId,
+        input.craft,
+        stored.craft_id === null ? null : String(stored.craft_id)
+      ),
+      input.estimatedHours === undefined
+        ? old.estimatedHours
+        : input.estimatedHours,
       stamp,
       id,
       userId
@@ -268,7 +293,7 @@ export function evaluateMeterPlans(
 ) {
   const rows = db
     .prepare(
-      'SELECT * FROM meter_plans WHERE user_id = ? AND asset_id = ? AND active = 1'
+      SELECT_PLAN + ' WHERE p.user_id = ? AND p.asset_id = ? AND p.active = 1'
     )
     .all(userId, assetId);
   let opened = 0;
@@ -321,6 +346,9 @@ export function evaluateMeterPlans(
             `Due at ${current.metric} ${format(due)}; reading ${format(newest!.value)} at ${newest!.at}.`,
           priority: current.priority as 'medium',
           maintenanceType: current.maintenanceType,
+          // The plan's craft stays on its orders even after the craft is retired.
+          craftId: row.craft_id === null ? null : String(row.craft_id),
+          estimatedHours: current.estimatedHours,
         },
         now
       );

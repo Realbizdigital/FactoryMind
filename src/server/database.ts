@@ -210,6 +210,15 @@ ALTER TABLE work_orders ADD COLUMN estimated_hours REAL CHECK(estimated_hours IS
 CREATE INDEX work_orders_assignee ON work_orders(user_id, assignee_id, status) WHERE assignee_id IS NOT NULL;
 `,
   },
+  {
+    version: 20,
+    sql: `
+ALTER TABLE maintenance_schedules ADD COLUMN craft_id TEXT REFERENCES crafts(id);
+ALTER TABLE maintenance_schedules ADD COLUMN estimated_hours REAL CHECK(estimated_hours IS NULL OR (estimated_hours > 0 AND estimated_hours <= 10000));
+ALTER TABLE meter_plans ADD COLUMN craft_id TEXT REFERENCES crafts(id);
+ALTER TABLE meter_plans ADD COLUMN estimated_hours REAL CHECK(estimated_hours IS NULL OR (estimated_hours > 0 AND estimated_hours <= 10000));
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

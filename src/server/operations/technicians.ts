@@ -131,6 +131,21 @@ export function craftId(
   return String(row.id);
 }
 
+/**
+ * The craft a write leaves on a record that stores `current`: undefined keeps it, null
+ * clears it, and a name must be an active craft unless it is the one already there.
+ */
+export function nextCraftId(
+  db: DatabaseSync,
+  userId: string,
+  name: string | null | undefined,
+  current: string | null
+) {
+  if (name === undefined) return current;
+  if (name === null) return null;
+  return craftId(db, userId, name, new Set(current === null ? [] : [current]));
+}
+
 function assertCraftNameFree(
   db: DatabaseSync,
   userId: string,

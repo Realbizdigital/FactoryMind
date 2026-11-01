@@ -17,6 +17,7 @@ import {
   assertHoldsCraft,
   craftId,
   memberTechnician,
+  nextCraftId,
 } from './technicians';
 export type WorkOrder = {
   id: string;
@@ -410,21 +411,11 @@ export function patchOrder(
       stored.craft_id === null ? null : String(stored.craft_id);
     const assigneeId = keep(input.assigneeId, old.assigneeId);
     // A retired craft may stay on the order that already names it.
-    const nextCraftId =
-      input.craft === undefined
-        ? oldCraftId
-        : input.craft === null
-          ? null
-          : craftId(
-              db,
-              userId,
-              input.craft,
-              new Set(oldCraftId ? [oldCraftId] : [])
-            );
+    const craft = nextCraftId(db, userId, input.craft, oldCraftId);
     assertAssignment(
       db,
       userId,
-      { assigneeId, craftId: nextCraftId, status },
+      { assigneeId, craftId: craft, status },
       { assigneeId: old.assigneeId, craftId: oldCraftId }
     );
     if (
@@ -478,7 +469,7 @@ export function patchOrder(
       keep(input.remedyCode, old.failure.remedyCode),
       keep(input.downtimeMinutes, old.failure.downtimeMinutes),
       assigneeId,
-      nextCraftId,
+      craft,
       keep(input.estimatedHours, old.estimatedHours),
       stamp,
       id,

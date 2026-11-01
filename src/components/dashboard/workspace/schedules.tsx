@@ -2,6 +2,7 @@
 import { apiRequest } from '@/lib/api-client';
 import type {
   Asset,
+  Craft,
   MaintenanceSchedule,
   ScheduleRun,
 } from '@/server/operations';
@@ -11,6 +12,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
+import { planSummary } from './assignment';
+import { PlannedWorkPanel } from './planned-work';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 /** One step per line; a leading "?" marks an optional step. */
 export function parseChecklist(text: string) {
@@ -44,11 +47,13 @@ export function describeRun(result: ScheduleRun) {
 export function SchedulesSection({
   assets,
   schedules,
+  crafts = [],
   busy,
   perform,
 }: {
   assets: Asset[];
   schedules: MaintenanceSchedule[];
+  crafts?: Craft[];
   busy: boolean;
   perform: Perform;
 }) {
@@ -73,6 +78,7 @@ export function SchedulesSection({
             event.preventDefault();
             const form = event.currentTarget;
             const data = new FormData(form);
+            const estimate = String(data.get('estimatedHours') ?? '');
             void perform(async () => {
               await apiRequest('/maintenance-schedules', {
                 method: 'POST',
@@ -89,6 +95,8 @@ export function SchedulesSection({
                   checklist: parseChecklist(
                     String(data.get('checklist') || '')
                   ),
+                  ...(data.get('craft') ? { craft: data.get('craft') } : {}),
+                  ...(estimate ? { estimatedHours: Number(estimate) } : {}),
                 }),
               });
               form.reset();
@@ -167,6 +175,33 @@ export function SchedulesSection({
               ))}
             </select>
           </div>
+          <div>
+            <Label htmlFor="schedule-craft">Planned craft</Label>
+            <select
+              id="schedule-craft"
+              name="craft"
+              className={selectClass}
+              defaultValue=""
+            >
+              <option value="">No particular craft</option>
+              {crafts
+                .filter((craft) => craft.active)
+                .map((craft) => (
+                  <option key={craft.id}>{craft.name}</option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="schedule-estimate">Planned hours per order</Label>
+            <Input
+              id="schedule-estimate"
+              name="estimatedHours"
+              type="number"
+              min={0.01}
+              max={10000}
+              step="any"
+            />
+          </div>
           <div className="sm:col-span-2">
             <Label htmlFor="schedule-checklist">
               Checklist steps (one per line; start with ? if optional)
@@ -219,6 +254,9 @@ export function SchedulesSection({
                 {value.checklist?.length
                   ? ` ${value.checklist.length} checklist step${value.checklist.length === 1 ? '' : 's'}.`
                   : ''}
+                {planSummary(value)
+                  ? ` Each order: ${planSummary(value)}.`
+                  : ''}
               </span>
               <Button
                 size="sm"
@@ -257,6 +295,14 @@ export function SchedulesSection({
               >
                 Delete {value.title}
               </Button>
+              <PlannedWorkPanel
+                path={`/maintenance-schedules/${value.id}`}
+                plan={value}
+                noun="Planned"
+                crafts={crafts}
+                busy={busy}
+                perform={perform}
+              />
             </li>
           ))}
         </ul>

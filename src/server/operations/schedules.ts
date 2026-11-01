@@ -12,6 +12,7 @@ import { audit } from '../audit';
 import { getAsset } from './assets';
 import { countOrders, insertOrder, WORK_ORDER_LIMIT } from './work-orders';
 import { appendChecklist } from './checklists';
+import { craftId, nextCraftId } from './technicians';
 
 const DAY = 86400000;
 export const SCHEDULE_LIMIT = 500;
@@ -29,6 +30,9 @@ export type MaintenanceSchedule = {
   active: boolean;
   lastGeneratedAt: string | null;
   checklist: { description: string; required: boolean }[];
+  /** The craft and hours estimate each generated work order starts with. */
+  craft: string | null;
+  estimatedHours: number | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -40,6 +44,9 @@ export type ScheduleRun = {
   limited: boolean;
 };
 
+/** Schedule columns and the default craft's current name, for queries over `maintenance_schedules s`. */
+const SELECT_SCHEDULE =
+  'SELECT s.*, c.name AS craft_name FROM maintenance_schedules s LEFT JOIN crafts c ON c.id = s.craft_id AND c.user_id = s.user_id';
 function schedule(row: Record<string, unknown>): MaintenanceSchedule {
   return {
     id: String(row.id),
@@ -57,6 +64,9 @@ function schedule(row: Record<string, unknown>): MaintenanceSchedule {
     lastGeneratedAt:
       row.last_generated_at === null ? null : String(row.last_generated_at),
     checklist: JSON.parse(String(row.checklist_json ?? '[]')),
+    craft: row.craft_name == null ? null : String(row.craft_name),
+    estimatedHours:
+      row.estimated_hours == null ? null : Number(row.estimated_hours),
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -65,7 +75,7 @@ function schedule(row: Record<string, unknown>): MaintenanceSchedule {
 
 export function getSchedule(db: DatabaseSync, userId: string, id: string) {
   const row = db
-    .prepare('SELECT * FROM maintenance_schedules WHERE id = ? AND user_id = ?')
+    .prepare(SELECT_SCHEDULE + ' WHERE s.id = ? AND s.user_id = ?')
     .get(id, userId);
   if (!row) throw notFound();
   return schedule(row);
@@ -75,30 +85,32 @@ export function listSchedules(
   userId: string,
   filters: z.infer<typeof scheduleFiltersSchema>
 ) {
-  const where = ['user_id = ?'];
+  const where = ['s.user_id = ?'];
   const args: SQLInputValue[] = [userId];
   if (filters.assetId) {
-    where.push('asset_id = ?');
+    where.push('s.asset_id = ?');
     args.push(filters.assetId);
   }
   if (filters.active) {
-    where.push('active = ?');
+    where.push('s.active = ?');
     args.push(filters.active === 'true' ? 1 : 0);
   }
   const clause = where.join(' AND ');
   return {
     items: db
       .prepare(
-        'SELECT * FROM maintenance_schedules WHERE ' +
+        SELECT_SCHEDULE +
+          ' WHERE ' +
           clause +
-          ' ORDER BY active DESC, next_due_at ASC, id ASC LIMIT ? OFFSET ?'
+          ' ORDER BY s.active DESC, s.next_due_at ASC, s.id ASC LIMIT ? OFFSET ?'
       )
       .all(...args, filters.limit, filters.offset)
       .map(schedule),
     total: Number(
       db
         .prepare(
-          'SELECT count(*) AS total FROM maintenance_schedules WHERE ' + clause
+          'SELECT count(*) AS total FROM maintenance_schedules s WHERE ' +
+            clause
         )
         .get(...args)!.total
     ),
@@ -128,10 +140,11 @@ export function createSchedule(
         'STORAGE_LIMIT',
         `The account maintenance schedule limit of ${SCHEDULE_LIMIT} was reached.`
       );
+    const craft = input.craft ? craftId(db, userId, input.craft) : null;
     const id = randomUUID();
     const stamp = new Date(now).toISOString();
     db.prepare(
-      'INSERT INTO maintenance_schedules (id, user_id, asset_id, title, description, priority, maintenance_type, interval_days, lead_days, next_due_at, active, last_generated_at, version, created_at, updated_at, checklist_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?)'
+      'INSERT INTO maintenance_schedules (id, user_id, asset_id, title, description, priority, maintenance_type, interval_days, lead_days, next_due_at, active, last_generated_at, version, created_at, updated_at, checklist_json, craft_id, estimated_hours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?, ?, ?)'
     ).run(
       id,
       userId,
@@ -146,7 +159,9 @@ export function createSchedule(
       input.active ? 1 : 0,
       stamp,
       stamp,
-      JSON.stringify(input.checklist)
+      JSON.stringify(input.checklist),
+      craft,
+      input.estimatedHours ?? null
     );
     audit(db, userId, 'maintenance_schedule.created', id, {}, now);
     return getSchedule(db, userId, id);
@@ -176,8 +191,13 @@ export function patchSchedule(
         'INVALID_SCHEDULE',
         'leadDays must be shorter than intervalDays.'
       );
+    const stored = db
+      .prepare(
+        'SELECT craft_id FROM maintenance_schedules WHERE id = ? AND user_id = ?'
+      )
+      .get(id, userId)!;
     db.prepare(
-      'UPDATE maintenance_schedules SET asset_id = ?, title = ?, description = ?, priority = ?, maintenance_type = ?, interval_days = ?, lead_days = ?, next_due_at = ?, active = ?, checklist_json = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+      'UPDATE maintenance_schedules SET asset_id = ?, title = ?, description = ?, priority = ?, maintenance_type = ?, interval_days = ?, lead_days = ?, next_due_at = ?, active = ?, checklist_json = ?, craft_id = ?, estimated_hours = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(
       input.assetId === undefined ? old.assetId : input.assetId,
       input.title ?? old.title,
@@ -189,6 +209,15 @@ export function patchSchedule(
       input.nextDueAt ? new Date(input.nextDueAt).toISOString() : old.nextDueAt,
       (input.active ?? old.active) ? 1 : 0,
       JSON.stringify(input.checklist ?? old.checklist),
+      nextCraftId(
+        db,
+        userId,
+        input.craft,
+        stored.craft_id === null ? null : String(stored.craft_id)
+      ),
+      input.estimatedHours === undefined
+        ? old.estimatedHours
+        : input.estimatedHours,
       new Date(now).toISOString(),
       id,
       userId
@@ -253,10 +282,14 @@ export function runSchedules(
   return transaction(db, () => {
     const schedules = db
       .prepare(
-        'SELECT * FROM maintenance_schedules WHERE user_id = ? AND active = 1 ORDER BY next_due_at, id'
+        SELECT_SCHEDULE +
+          ' WHERE s.user_id = ? AND s.active = 1 ORDER BY s.next_due_at, s.id'
       )
       .all(userId)
-      .map(schedule);
+      .map((row) => ({
+        ...schedule(row),
+        craftId: row.craft_id === null ? null : String(row.craft_id),
+      }));
     const result: ScheduleRun = {
       generated: [],
       skippedOccurrences: 0,
@@ -264,10 +297,11 @@ export function runSchedules(
       limited: false,
     };
     const stamp = new Date(now).toISOString();
-    const pending = (value: MaintenanceSchedule, due: number) =>
+    type Due = MaintenanceSchedule & { craftId: string | null };
+    const pending = (value: Due, due: number) =>
       due - value.leadDays * DAY <= now;
     /** Returns false when the account work-order limit stops generation. */
-    const generate = (value: MaintenanceSchedule, due: number) => {
+    const generate = (value: Due, due: number) => {
       const dueAt = new Date(due).toISOString();
       if (
         db
@@ -292,6 +326,9 @@ export function runSchedules(
           dueAt,
           maintenanceType: value.maintenanceType,
           scheduleId: value.id,
+          // The schedule's craft stays on its orders even after the craft is retired.
+          craftId: value.craftId,
+          estimatedHours: value.estimatedHours,
         },
         now
       );
