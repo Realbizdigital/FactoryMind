@@ -556,6 +556,25 @@ try {
   assert.equal(life.data.data.failures + life.data.data.excluded, 2);
   assert.equal(life.data.headline, null);
   assert.equal(life.data.interval, null);
+  // Reliability growth counts the same failures, and pools the whole workspace by default.
+  const growth = await request(
+    `/reliability/growth?assetId=${pump.data.id}&confidence=0.95&horizonDays=7`
+  );
+  assert.equal(growth.response.status, 200);
+  assert.equal(growth.data.data.failures, life.data.data.failures);
+  assert.equal(growth.data.data.excluded, life.data.data.excluded);
+  assert.equal(growth.data.status, 'insufficient-data');
+  assert.equal(growth.data.fit, null);
+  const fleet = await request('/reliability/growth');
+  assert.equal(fleet.response.status, 200);
+  assert.equal(fleet.data.scope.equipmentType, null);
+  assert.ok(fleet.data.scope.assets >= 2);
+  assert.ok(fleet.data.data.failures >= growth.data.data.failures);
+  const ambiguous = await request(
+    `/reliability/growth?assetId=${pump.data.id}&equipmentType=Smoke%20pump`
+  );
+  assert.equal(ambiguous.response.status, 400);
+  assert.equal(ambiguous.error.code, 'VALIDATION_ERROR');
   const chain = await request('/audit/verify');
   assert.equal(chain.data.verified, true);
   assert.ok(chain.data.checked > 10);
@@ -793,7 +812,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, spreadsheet imports, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, spreadsheet imports, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
