@@ -50,6 +50,8 @@ type AssetStep =
     }
   | { action: 'update'; depth: number; asset: Asset; next: Fields };
 const IMPORTED = { source: 'import' };
+// Built once: deriving a schema per row costs more than validating the row.
+const NEW_ASSET = assetSchema.omit({ parentId: true });
 
 /** Names along a path are compared without case. */
 const pathKey = (names: string[]) =>
@@ -199,9 +201,7 @@ export function planAssetImport(
           `${quote(parentPath.join(' / '))} is neither in the registry nor in this file.`
         );
     }
-    const input = assetSchema
-      .omit({ parentId: true })
-      .safeParse({ name: path.at(-1), ...fields });
+    const input = NEW_ASSET.safeParse({ name: path.at(-1), ...fields });
     return {
       line,
       display,

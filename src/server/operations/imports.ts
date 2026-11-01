@@ -5,11 +5,18 @@ import { parseCsv } from '@/lib/csv';
 import { audit } from '../audit';
 import { transaction } from '../database';
 import { ApiError } from '../errors';
+import { consumeLimits } from '../rate-limit';
 
 /** Data rows one import may hold, below the header row. */
 export const IMPORT_ROW_LIMIT = 1000;
 /** Issues a report lists; its summary counts every one. */
 export const IMPORT_ISSUE_LIMIT = 500;
+/**
+ * Applied imports per workspace and hour. One holds the database's write lock for up to
+ * a few hundred milliseconds and audits up to 2,000 changes, so it is budgeted apart from
+ * the API's per-request limit; dry runs write nothing and are not counted.
+ */
+export const IMPORT_APPLY_RATE = { maximum: 30, windowMs: 3600000 };
 // Parsing stops past this many cells in a row, far more than any import has columns.
 const CELL_LIMIT = 64;
 
@@ -116,6 +123,22 @@ export function readImportTable<C extends string>(
           field: null,
           message:
             'The file is empty. Its first row must name the columns, as the template does.',
+        },
+      ],
+    };
+  const separator = ['\t', ';'].find((character) =>
+    header.cells[0].includes(character)
+  );
+  // Spreadsheets copy cells as tab-separated text, and Excel saves semicolon-separated
+  // "CSV" in regions where the comma is the decimal mark.
+  if (header.cells.length === 1 && separator)
+    return {
+      lines: [],
+      issues: [
+        {
+          row: header.row,
+          field: null,
+          message: `The header row is one cell with columns separated by ${separator === ';' ? 'semicolons' : 'tabs'}. Save the sheet as comma-separated CSV (in Excel, "CSV UTF-8 (Comma delimited)") and use that file.`,
         },
       ],
     };
@@ -273,6 +296,13 @@ export function runImport<S>(
   }
 ) {
   if (request.dryRun) return report(importer.plan(), true, false);
+  // Counted in its own transaction first, so refused imports use the budget too.
+  consumeLimits(
+    db,
+    userId,
+    [{ scope: 'import-apply', ...IMPORT_APPLY_RATE }],
+    now
+  );
   return transaction(db, () => {
     const plan = importer.plan();
     const checked = report(plan, false, false);

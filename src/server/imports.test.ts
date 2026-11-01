@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFixture } from '@/test/backend-fixtures';
 import { IMPORT_CSV_LIMIT } from '@/lib/csv';
+import { IMPORT_APPLY_RATE } from './operations';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
 beforeEach(async () => {
@@ -226,6 +227,30 @@ describe('CSV import API', () => {
       status: 'active',
       version: 2,
     });
+  });
+
+  it('budgets applied imports per workspace, refused ones included, but not dry runs', async () => {
+    const csv = 'name,equipment_type\nLine 1,Line\n';
+    await refused(
+      alice()('/imports/assets', { csv: 'name\nLine 1\n', dryRun: false }),
+      400,
+      'IMPORT_INVALID'
+    );
+    for (let index = 1; index < IMPORT_APPLY_RATE.maximum; index += 1)
+      await data(alice()('/imports/assets', { csv, dryRun: false }));
+    const limited = await alice()('/imports/parts', {
+      csv: PARTS,
+      dryRun: false,
+    });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect((await data(alice()('/imports/parts', { csv: PARTS }))).dryRun).toBe(
+      true
+    );
+    // Another workspace has its own budget.
+    await data(bob()('/imports/parts', { csv: PARTS, dryRun: false }));
+    fixture.advance(IMPORT_APPLY_RATE.windowMs);
+    await data(alice()('/imports/parts', { csv: PARTS, dryRun: false }));
   });
 
   it('keeps each account to its own records', async () => {

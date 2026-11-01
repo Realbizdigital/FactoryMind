@@ -305,6 +305,19 @@ describe('asset import planning', () => {
         message: 'The name column appears more than once.',
       },
     ]);
+    for (const [separator, words] of [
+      ['\t', 'tabs'],
+      [';', 'semicolons'],
+    ])
+      expect(
+        run(`name${separator}equipment_type\nPump${separator}Pump`).issues
+      ).toEqual([
+        {
+          row: 1,
+          field: null,
+          message: `The header row is one cell with columns separated by ${words}. Save the sheet as comma-separated CSV (in Excel, "CSV UTF-8 (Comma delimited)") and use that file.`,
+        },
+      ]);
     expect(run('equipment_type\nPump').issues).toEqual([
       { row: 1, field: 'name', message: 'The name column is required.' },
     ]);
