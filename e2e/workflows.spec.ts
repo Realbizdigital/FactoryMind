@@ -67,6 +67,15 @@ test('account workspace registers assets, stores telemetry and manages work orde
   await page.getByLabel('Equipment type', { exact: true }).fill('Motor');
   await page.getByRole('button', { name: 'Register asset' }).click();
   await expect(page.getByRole('status')).toContainText('Asset registered.');
+  await page.getByLabel('Asset name').fill('Browser bearing');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Bearing');
+  await page
+    .getByLabel('Parent asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(
+    page.getByRole('list', { name: 'Assets under Browser motor' })
+  ).toContainText('Browser bearing');
   await page
     .getByLabel('Monitored asset')
     .selectOption({ label: 'Browser motor' });

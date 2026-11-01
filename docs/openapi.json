@@ -2318,6 +2318,16 @@
               "default": 0
             },
             "required": false
+          },
+          {
+            "in": "query",
+            "name": "parentId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Only direct children of this asset. Asset-bound tokens receive 403 ASSET_BOUND_TOKEN."
           }
         ],
         "responses": {
@@ -3444,6 +3454,16 @@
               "enum": ["corrective", "preventive", "inspection"]
             },
             "required": false
+          },
+          {
+            "in": "query",
+            "name": "includeDescendants",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
+            },
+            "required": false,
+            "description": "With assetId, also include orders for every asset below it. 400 without assetId."
           }
         ],
         "responses": {
@@ -12687,6 +12707,167 @@
         ],
         "x-required-scope": "work-orders:write"
       }
+    },
+    "/api/v1/assets/{id}/hierarchy": {
+      "get": {
+        "operationId": "get_assets__id__hierarchy",
+        "summary": "An asset with its ancestors, descendants and status totals",
+        "tags": ["Assets"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AssetHierarchy"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Asset-bound tokens receive 403 ASSET_BOUND_TOKEN because the tree reveals other assets.",
+        "x-required-scope": "assets:read"
+      }
     }
   },
   "components": {
@@ -13132,6 +13313,11 @@
           "status": {
             "type": "string",
             "enum": ["active", "maintenance", "offline", "retired"]
+          },
+          "parentId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Parent asset; trees have at most six levels. 404 for an asset the account does not own, 409 HIERARCHY_TOO_DEEP beyond six levels."
           }
         },
         "required": ["name", "equipmentType"],
@@ -13162,6 +13348,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "parentId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Move under another asset, or null for the top level. 409 ASSET_CYCLE when the target is the asset or one below it; 409 HIERARCHY_TOO_DEEP when the moved subtree would exceed six levels."
           }
         },
         "required": ["version"],
@@ -13205,6 +13396,10 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "parentId": {
+            "type": ["string", "null"],
+            "format": "uuid"
           }
         },
         "required": [
@@ -13215,7 +13410,8 @@
           "id",
           "version",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "parentId"
         ],
         "additionalProperties": false
       },
@@ -16689,6 +16885,128 @@
           }
         },
         "required": ["workOrderId", "items", "total", "done", "requiredOpen"],
+        "additionalProperties": false
+      },
+      "AssetNode": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "equipmentType": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "maintenance", "offline", "retired"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "parentId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Levels below the requested asset."
+          }
+        },
+        "required": [
+          "name",
+          "equipmentType",
+          "location",
+          "status",
+          "id",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "parentId",
+          "depth"
+        ],
+        "additionalProperties": false
+      },
+      "AssetHierarchy": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/Asset"
+          },
+          "ancestors": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "$ref": "#/components/schemas/Asset"
+            },
+            "description": "From the top of the tree down to the parent."
+          },
+          "descendants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetNode"
+            },
+            "description": "Nearest levels first, then by name."
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "assets": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "byStatus": {
+                "type": "object",
+                "properties": {
+                  "active": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "maintenance": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "offline": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "retired": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": ["active", "maintenance", "offline", "retired"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["assets", "byStatus"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["asset", "ancestors", "descendants", "totals"],
         "additionalProperties": false
       }
     }

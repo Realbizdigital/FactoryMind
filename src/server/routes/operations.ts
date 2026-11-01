@@ -5,7 +5,18 @@ import { json } from '../http';
 import * as operations from '../operations';
 import { summarizeTelemetry } from '../telemetry-summary';
 import { analyzeTelemetry } from '../telemetry-anomalies';
-import { body, search, type Route } from '../routing';
+import { body, search, type Route, type RouteContext } from '../routing';
+import { ApiError } from '../errors';
+
+/** Asset-bound tokens see only their own asset, so they cannot read its place in a tree. */
+function refuseBoundTree(context: RouteContext) {
+  if (context.access?.credential.assetId)
+    throw new ApiError(
+      403,
+      'ASSET_BOUND_TOKEN',
+      'Asset-bound API tokens cannot read the asset hierarchy.'
+    );
+}
 
 export const operationRoutes: Route[] = [
   {
@@ -44,8 +55,9 @@ export const operationRoutes: Route[] = [
       GET: {
         access: 'assets:read',
         handle: (context) => {
-          const filters = search(context, contract.paginationSchema);
+          const filters = search(context, contract.assetFiltersSchema);
           const boundAsset = context.access?.credential.assetId;
+          if (boundAsset && filters.parentId) refuseBoundTree(context);
           if (boundAsset)
             return json(
               {
@@ -70,7 +82,8 @@ export const operationRoutes: Route[] = [
               context.db,
               context.user.id,
               filters.limit,
-              filters.offset
+              filters.offset,
+              filters.parentId
             ),
             context.requestId
           );
@@ -78,17 +91,39 @@ export const operationRoutes: Route[] = [
       },
       POST: {
         access: 'assets:write',
-        handle: async (context) =>
-          json(
+        handle: async (context) => {
+          // Asset-bound tokens cannot hold assets:write, so writes need no binding check.
+          const input = await body(context, contract.assetSchema, 8000);
+          return json(
             operations.createAsset(
               context.db,
               context.user.id,
-              await body(context, contract.assetSchema, 8000),
+              input,
               context.now
             ),
             context.requestId,
             201
-          ),
+          );
+        },
+      },
+    },
+  },
+  {
+    pattern: 'assets/:id/hierarchy',
+    operations: {
+      GET: {
+        access: 'assets:read',
+        handle: (context) => {
+          refuseBoundTree(context);
+          return json(
+            operations.assetHierarchy(
+              context.db,
+              context.user.id,
+              contract.idSchema.parse(context.params.id)
+            ),
+            context.requestId
+          );
+        },
       },
     },
   },
@@ -184,12 +219,13 @@ export const operationRoutes: Route[] = [
         access: 'assets:write',
         handle: async (context) => {
           const id = contract.idSchema.parse(context.params.id);
+          const input = await body(context, contract.assetPatchSchema, 8000);
           return json(
             operations.patchAsset(
               context.db,
               context.user.id,
               id,
-              await body(context, contract.assetPatchSchema, 8000),
+              input,
               context.now
             ),
             context.requestId

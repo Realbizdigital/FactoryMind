@@ -31,8 +31,9 @@ All paths below have the `/api/v1` prefix.
 | DELETE           | /reports/{id}                        | Owner            | version                                               |
 | POST             | /reports/import                      | Session          | records: 1-200 browser-format records                 |
 | GET              | /reports/export                      | Session          | Report filters; pagination ignored for export         |
-| GET/POST         | /assets                              | Session          | Pagination / asset fields                             |
+| GET/POST         | /assets                              | Session          | Pagination, parentId / asset fields, parentId         |
 | GET/PATCH        | /assets/{id}                         | Owner            | UUID / version and changed metadata                   |
+| GET              | /assets/{id}/hierarchy               | Owner            | UUID; not for asset-bound tokens                      |
 | GET/POST         | /assets/{id}/telemetry               | Owner            | Pagination/date-time filters / samples batch          |
 | GET              | /assets/{id}/telemetry/summary       | Owner            | metric, bucket, since, until                          |
 | GET              | /assets/{id}/telemetry/anomalies     | Owner            | metric, since, until, cutoff, projectTo               |
@@ -394,3 +395,9 @@ GET `/maintenance-costs` (work-orders:read) totals parts booked (issues net of r
 Work orders carry an ordered checklist of up to 50 steps, each with a `description` (1-200), a `required` flag (default true), `done`, `doneAt` and a `note`. GET `/work-orders/{id}/checklist` (work-orders:read) lists it with `total`, `done` and `requiredOpen`; every work order response includes the same counts as `checklist`. POST appends a step, PATCH `/work-orders/{id}/checklist/{itemId}` ticks or unticks it (`done`) or sets its `note`, and DELETE removes it (work-orders:write). Ticking an already-done step keeps its original `doneAt`. Steps can change only while the order is open or in progress (409 ORDER_CLOSED). Completing a work order with required steps not done returns 409 CHECKLIST_INCOMPLETE, naming how many remain.
 
 Maintenance schedules accept a `checklist` template (`[{description, required}]`, up to 50). It is copied into every work order the schedule generates; editing the template later does not change orders already generated.
+
+## Asset hierarchy
+
+Assets can be nested up to six levels (for example site, area, line, cell, machine, component). Send `parentId` when creating an asset, or PATCH `/assets/{id}` with `parentId` to move it and everything below it; `null` moves it to the top level. A parent the account does not own returns 404. Placing an asset under itself or one of its descendants returns 409 ASSET_CYCLE, and a move that would push any asset below the sixth level returns 409 HIERARCHY_TOO_DEEP. Moves are audited as `asset.updated` with `moved: true`.
+
+GET `/assets?parentId={id}` lists direct children. GET `/assets/{id}/hierarchy` (assets:read) returns the `asset`, its `ancestors` from the top of the tree down to the parent, every `descendant` with its `depth` below the asset, and `totals` with the subtree's asset count and counts by status. GET `/work-orders?assetId={id}&includeDescendants=true` lists work orders for the asset and everything below it, so a line's backlog includes its machines. Asset-bound tokens can still read their own asset (including its `parentId`) but receive 403 ASSET_BOUND_TOKEN from the hierarchy endpoint and the `parentId` filter, which would reveal other assets.

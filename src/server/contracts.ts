@@ -83,7 +83,12 @@ export const assetSchema = z
     status: z
       .enum(['active', 'maintenance', 'offline', 'retired'])
       .default('active'),
+    /** Place the asset under another asset (site > line > machine > component). */
+    parentId: idSchema.nullable().optional(),
   })
+  .strict();
+export const assetFiltersSchema = paginationSchema
+  .extend({ parentId: idSchema.optional() })
   .strict();
 export const assetPatchSchema = assetSchema
   .partial()
@@ -182,8 +187,14 @@ export const orderFiltersSchema = paginationSchema
     status: z
       .enum(['open', 'in_progress', 'completed', 'cancelled'])
       .optional(),
+    /** With assetId, also list orders for every asset below it. */
+    includeDescendants: z.enum(['true', 'false']).optional(),
   })
-  .strict();
+  .strict()
+  .refine((data) => !data.includeDescendants || data.assetId, {
+    message: 'includeDescendants requires assetId.',
+    path: ['includeDescendants'],
+  });
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
 export type AssetInput = z.infer<typeof assetSchema>;
 export type OrderInput = z.infer<typeof orderSchema>;
