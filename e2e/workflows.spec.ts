@@ -449,6 +449,47 @@ test('usage-based plans open work from telemetry and coded failures reach the Pa
   await expect(
     page.getByText(/Accepted into a work order by Reliability fixture/)
   ).toBeVisible();
+  // A planner sets up who does what; assigned work reaches the assignee's own queue.
+  await page.getByLabel('New craft').fill('Mechanical');
+  await page.getByRole('button', { name: 'Add craft' }).click();
+  await expect(page.getByRole('status')).toContainText('Mechanical added.');
+  await page.getByLabel('Mechanical', { exact: true }).check();
+  await page.getByLabel('Available hours a week', { exact: true }).fill('32');
+  await page.getByRole('button', { name: 'Add technician' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Reliability fixture added as a technician.'
+  );
+  await page.getByText('Assignment for Compressor short cycling').click();
+  const assignment = page.locator('details').filter({
+    hasText: 'Assignment for Compressor short cycling',
+  });
+  await assignment
+    .getByLabel('Assignee for Compressor short cycling')
+    .selectOption({ label: 'Reliability fixture (Mechanical)' });
+  await assignment
+    .getByLabel('Craft for Compressor short cycling')
+    .selectOption('Mechanical');
+  await assignment
+    .getByLabel('Estimated hours for Compressor short cycling')
+    .fill('2');
+  await assignment.getByRole('button', { name: 'Save assignment' }).click();
+  await expect(page.getByRole('status')).toContainText('Assignment saved.');
+  await expect(
+    page.getByText(
+      'Assigned to Reliability fixture - Mechanical - 2 h estimated'
+    )
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      '1 open work order assigned to you, 2 h estimated. Most urgent first.'
+    )
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Start Compressor short cycling' })
+    .click();
+  await expect(page.getByRole('status')).toContainText(
+    'Work started on Compressor short cycling.'
+  );
   const audit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

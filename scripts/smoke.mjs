@@ -691,7 +691,52 @@ try {
   const linked = await request(`/work-orders/${accepted.data.workOrder.id}`);
   assert.equal(linked.data.workRequestId, reported.data.id);
   assert.equal(linked.data.priority, 'high');
+  // The planner adds a craft and themselves as a technician, assigns the accepted
+  // order and finds it in their own queue; the owner, who is no technician, has none.
+  assert.equal(
+    (await request('/crafts', { method: 'POST', body: { name: 'Electrical' } }))
+      .response.status,
+    201
+  );
+  const crew = await request('/technicians', {
+    method: 'POST',
+    body: { memberId, crafts: ['electrical'], weeklyHours: 32 },
+  });
+  assert.equal(crew.response.status, 201);
+  assert.equal(crew.data.name, 'Team member fixture');
+  const unknownCraft = await request('/work-orders', {
+    method: 'POST',
+    body: { title: 'Weld bracket', craft: 'Welding', assigneeId: crew.data.id },
+  });
+  assert.equal(unknownCraft.error.code, 'UNKNOWN_CRAFT');
+  const assigned = await request(`/work-orders/${linked.data.id}`, {
+    method: 'PATCH',
+    body: {
+      assigneeId: crew.data.id,
+      craft: 'Electrical',
+      estimatedHours: 1.5,
+      version: linked.data.version,
+    },
+  });
+  assert.equal(assigned.response.status, 200);
+  assert.equal(assigned.data.assigneeName, 'Team member fixture');
+  const queue = await request('/my-work');
+  assert.equal(queue.data.technician.id, crew.data.id);
+  assert.deepEqual(
+    queue.data.items.map((item) => item.id),
+    [linked.data.id]
+  );
+  assert.equal(queue.data.technician.openEstimatedHours, 1.5);
   cookie = ownerCookie;
+  assert.equal((await request('/my-work')).data.technician, null);
+  assert.ok(
+    (await request('/audit?limit=10')).data.items.some(
+      (item) =>
+        item.event === 'work_order.assigned' &&
+        item.resourceId === linked.data.id &&
+        item.actorName === 'Team member fixture'
+    )
+  );
   // Two-factor sign-in on a second account, without disturbing the first session.
   const firstCookie = cookie;
   const guarded = `smoke-mfa-${randomUUID()}@example.test`;
@@ -749,7 +794,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
