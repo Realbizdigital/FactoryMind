@@ -4,6 +4,7 @@ import { audit } from './audit';
 import { migrations, transaction } from './database';
 import { listTokens } from './integration-tokens';
 import {
+  checklistRow,
   getAlert,
   getAlertRule,
   getAsset,
@@ -11,6 +12,7 @@ import {
   getPart,
   getProductionRun,
   getSchedule,
+  laborRow,
 } from './operations';
 import { consumeLimits } from './rate-limit';
 import { getReport } from './reports';
@@ -100,6 +102,17 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
           balanceAfter: Number(row.balance_after),
           note: String(row.note),
           createdAt: String(row.created_at),
+        })
+      ),
+      laborEntries: bounded(
+        'SELECT * FROM labor_entries WHERE user_id = ? ORDER BY performed_at DESC, id DESC LIMIT ?',
+        laborRow
+      ),
+      checklistItems: bounded(
+        'SELECT * FROM work_order_checklist WHERE user_id = ? ORDER BY work_order_id, position LIMIT ?',
+        (row) => ({
+          workOrderId: String(row.work_order_id),
+          ...checklistRow(row),
         })
       ),
       apiTokens: listTokens(db, user.id),
