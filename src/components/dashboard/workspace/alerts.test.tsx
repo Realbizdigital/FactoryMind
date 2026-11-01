@@ -16,6 +16,7 @@ afterEach(() => {
 });
 const asset: Asset = {
   id: 'asset-one',
+  parentId: null,
   name: 'Compressor A',
   equipmentType: 'Compressor',
   location: '',

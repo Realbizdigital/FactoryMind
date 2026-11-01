@@ -9,7 +9,7 @@ import {
 import { ApiError, notFound } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
-import { getAsset } from './assets';
+import { getAsset, SUBTREE_IDS } from './assets';
 export type WorkOrder = {
   id: string;
   assetId: string | null;
@@ -74,10 +74,15 @@ export function listOrders(
 ) {
   const where = ['user_id = ?'];
   const args: SQLInputValue[] = [userId];
+  const subtree = filters.includeDescendants === 'true';
+  if (subtree && filters.assetId) {
+    where.push(`asset_id IN (${SUBTREE_IDS})`);
+    args.push(filters.assetId, userId, userId);
+  }
   for (const [column, value] of [
     ['status', filters.status],
     ['priority', filters.priority],
-    ['asset_id', filters.assetId],
+    ['asset_id', subtree ? undefined : filters.assetId],
     ['maintenance_type', filters.maintenanceType],
   ] as const) {
     if (value) {

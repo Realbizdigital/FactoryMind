@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add an asset hierarchy: assets take an optional `parentId` (up to six levels, cycles rejected with 409 ASSET_CYCLE), `/assets/{id}/hierarchy` returns ancestors, descendants and status totals, `/assets?parentId=` lists children, and `/work-orders?assetId=&includeDescendants=true` covers a whole subtree. The registry shows assets as a tree with a parent picker. Migration 10 adds assets.parent_id.
 - Add work-order checklists: ordered steps with required flags, completion times and notes; completing an order with required steps open returns 409 CHECKLIST_INCOMPLETE; work orders report checklist progress; schedules carry checklist templates copied into every generated order. Migration 9 adds work_order_checklist and maintenance_schedules.checklist_json.
 - Account exports now include labor entries and checklist items, so maintenance cost and sign-off history leave with the account.
 - Load the server workspace with one GET /account/workspace request instead of nine. Each change refreshed every list separately, so about a dozen actions in a minute exhausted the 120-request account budget and the page stopped updating until the minute ended.

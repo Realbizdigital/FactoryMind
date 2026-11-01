@@ -45,6 +45,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Telemetry        | Authenticated HTTP ingestion, summaries, outlier screening and drift trends          | No MQTT, OPC UA, socket stream or automatic collector      |
 | Work orders      | Typed maintenance records with lifecycle times and MTTR/MTBF reliability indicators  | No physical execution, notifications or spare-parts system |
 | Schedules        | Recurring preventive/inspection plans that open due work orders idempotently         | Runs on request or from your scheduler; no background job  |
+| Asset hierarchy  | Site-to-component trees up to six levels; subtree status totals and backlog filters  | No drawings, BOMs or location maps                         |
 | Checklists       | Ordered steps per work order; required steps gate completion; schedule templates     | Single-account sign-off; no electronic signatures          |
 | Alerts           | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders     | Evaluated on ingestion; no notifications or safety system  |
 | Production/OEE   | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto      | Entered or integrated counts; not read from machines       |

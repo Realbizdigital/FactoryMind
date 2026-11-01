@@ -98,6 +98,13 @@ CREATE INDEX work_order_checklist_order ON work_order_checklist(user_id, work_or
 ALTER TABLE maintenance_schedules ADD COLUMN checklist_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(checklist_json));
 `,
   },
+  {
+    version: 10,
+    sql: `
+ALTER TABLE assets ADD COLUMN parent_id TEXT REFERENCES assets(id) CHECK(parent_id IS NULL OR parent_id <> id);
+CREATE INDEX assets_parent ON assets(user_id, parent_id);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

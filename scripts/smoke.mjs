@@ -149,6 +149,25 @@ try {
   });
   assert.equal(asset.response.status, 201);
   const id = asset.data.id;
+  const bearing = await request('/assets', {
+    method: 'POST',
+    body: { name: 'Smoke bearing', equipmentType: 'Bearing', parentId: id },
+  });
+  assert.equal(bearing.response.status, 201);
+  const tree = await request(`/assets/${bearing.data.id}/hierarchy`);
+  assert.deepEqual(
+    tree.data.ancestors.map((item) => item.name),
+    ['Smoke motor']
+  );
+  assert.equal(
+    (
+      await request(`/assets/${id}`, {
+        method: 'PATCH',
+        body: { parentId: bearing.data.id, version: 1 },
+      })
+    ).response.status,
+    409
+  );
   assert.equal(
     (
       await request('/assets', {
@@ -238,7 +257,7 @@ try {
   assert.equal(exported.status, 200);
   const portable = await exported.json();
   assert.equal(portable.format, 'factorymind.account-export');
-  assert.equal(portable.assets.length, 1);
+  assert.equal(portable.assets.length, 2);
   const scrape = await fetch(url + '/api/metrics', {
     headers: metricsToken ? { Authorization: 'Bearer ' + metricsToken } : {},
   });
@@ -379,7 +398,7 @@ try {
   );
   assert.equal((await request('/assets', { bearer })).response.status, 401);
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
