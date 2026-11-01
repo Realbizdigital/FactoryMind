@@ -310,6 +310,47 @@ try {
   const oee = await request('/oee');
   assert.equal(oee.data.runCount, 1);
   assert.equal(oee.data.downtime[0].reason, 'Changeover');
+  // Energy performance: an energy counter read over the last hours has no whole day
+  // yet, so there is no baseline model, but its readings and the shift's run are found.
+  const metered = await request(`/assets/${id}/telemetry`, {
+    method: 'POST',
+    bearer,
+    body: {
+      samples: [3, 2, 1].map((hoursAgo, index) => ({
+        recordedAt: new Date(Date.now() - hoursAgo * 3600000).toISOString(),
+        readings: { energy_kwh: 1000 + 40 * index },
+      })),
+    },
+  });
+  assert.equal(metered.data.accepted, 3);
+  const today = new Date().toISOString().slice(0, 10);
+  const energy = await request(
+    `/energy/performance?assetIds=${id}&metric=energy_kwh&reportingEnd=${today}`
+  );
+  assert.equal(energy.response.status, 200);
+  assert.equal(energy.data.status, 'insufficient-data');
+  assert.equal(energy.data.reason, 'too-few-days');
+  assert.equal(energy.data.parameters.baseline.days, 56);
+  assert.equal(energy.data.daily.length, 84);
+  assert.equal(energy.data.data.assets[0].readings, 3);
+  assert.equal(energy.data.data.output[0].runs, 1);
+  // The collector's token is bound to its asset and holds no production scope.
+  assert.equal(
+    (
+      await request(`/energy/performance?assetIds=${id}&metric=energy_kwh`, {
+        bearer,
+      })
+    ).response.status,
+    404
+  );
+  assert.equal(
+    (
+      await request(
+        `/energy/performance?assetIds=${id}&metric=energy_kwh&reportingEnd=2099-01-01`
+      )
+    ).error.code,
+    'INVALID_DATE_RANGE'
+  );
   const part = await request('/parts', {
     method: 'POST',
     body: {
@@ -841,7 +882,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, energy performance, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
