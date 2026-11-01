@@ -420,6 +420,9 @@ try {
   assert.equal(serviced[0].meterDue, 100);
   const pareto = await request('/reliability/pareto');
   assert.equal(pareto.response.status, 200);
+  const chain = await request('/audit/verify');
+  assert.equal(chain.data.verified, true);
+  assert.ok(chain.data.checked > 10);
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -584,7 +587,7 @@ try {
   assert.equal((await request('/auth/sessions')).data.items.length, 1);
   cookie = firstCookie;
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, webhooks, team roles and attribution, two-factor sign-in, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, audit chain, webhooks, team roles and attribution, two-factor sign-in, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

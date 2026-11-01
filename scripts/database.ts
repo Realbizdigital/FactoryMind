@@ -5,18 +5,26 @@ import { DatabaseSync } from 'node:sqlite';
 import { databasePath } from '../src/server/config';
 import { getDatabase, migrations, pruneDatabase } from '../src/server/database';
 import { operatorResetMfa } from '../src/server/mfa';
+import { verifyAuditChain } from '../src/server/audit';
 config({ path: '.env.local', quiet: true });
 config({ quiet: true });
 const command = process.argv[2] || 'migrate';
 try {
   const supported =
-    'Supported commands: migrate, integrity, backup, prune, reset-mfa.';
+    'Supported commands: migrate, integrity, backup, prune, reset-mfa, verify-audit.';
   if (
-    !['migrate', 'integrity', 'backup', 'prune', 'reset-mfa'].includes(command)
+    ![
+      'migrate',
+      'integrity',
+      'backup',
+      'prune',
+      'reset-mfa',
+      'verify-audit',
+    ].includes(command)
   )
     throw new Error(supported);
   const db =
-    command === 'integrity'
+    command === 'integrity' || command === 'verify-audit'
       ? new DatabaseSync(databasePath(), { readOnly: true })
       : getDatabase();
   if (command === 'migrate')
@@ -55,6 +63,19 @@ try {
         'Provide the account email: npm run db:reset-mfa -- person@example.com'
       );
     console.log(JSON.stringify(operatorResetMfa(db, process.argv[3])));
+  } else if (command === 'verify-audit') {
+    // Read-only: one line per account, failing when any chain is broken.
+    const accounts = db
+      .prepare('SELECT id, email FROM users ORDER BY created_at, id')
+      .all();
+    let broken = 0;
+    for (const account of accounts) {
+      const result = verifyAuditChain(db, String(account.id));
+      if (!result.verified) broken += 1;
+      console.log(JSON.stringify({ account: account.email, ...result }));
+    }
+    console.log(JSON.stringify({ accounts: accounts.length, broken }));
+    if (broken) process.exitCode = 1;
   } else throw new Error(supported);
   db.close();
 } catch (error) {
