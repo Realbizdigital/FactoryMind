@@ -438,7 +438,16 @@ it('shows the weekly load from the snapshot and offers levelling to roles that e
                   load: [cell],
                 },
               ],
-              technicians: [],
+              technicians: [
+                {
+                  id: 'technician-ana',
+                  name: 'Ana',
+                  active: true,
+                  weeklyHours: 40,
+                  crafts: ['Mechanical'],
+                  load: [cell],
+                },
+              ],
               backlog: {
                 orders: 0,
                 estimatedHours: 0,

@@ -198,27 +198,29 @@ export function CapacitySection({
         </p>
         {capacity && (
           <>
-            {capacity.technicians.length === 0 && (
+            {/* Without a crew every week has 0 hours, so the tables would say nothing. */}
+            {capacity.technicians.length === 0 ? (
               <p className="text-sm">
                 No technician has hours yet. Add technicians with their weekly
                 hours, then give work orders a craft, an estimate and a week.
               </p>
-            )}
-            <LoadTable
-              caption="Load by craft"
-              report={capacity}
-              rows={craftRows(capacity)}
-            />
-            {capacity.technicians.length > 0 && (
-              <LoadTable
-                caption="Load by technician"
-                report={capacity}
-                rows={capacity.technicians.map((row) => ({
-                  key: row.id,
-                  label: row.active ? row.name : `${row.name} (inactive)`,
-                  load: row.load,
-                }))}
-              />
+            ) : (
+              <>
+                <LoadTable
+                  caption="Load by craft"
+                  report={capacity}
+                  rows={craftRows(capacity)}
+                />
+                <LoadTable
+                  caption="Load by technician"
+                  report={capacity}
+                  rows={capacity.technicians.map((row) => ({
+                    key: row.id,
+                    label: row.active ? row.name : `${row.name} (inactive)`,
+                    load: row.load,
+                  }))}
+                />
+              </>
             )}
             <Backlog report={capacity} />
             {capacity.warnings.length > 0 && (

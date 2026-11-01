@@ -240,9 +240,7 @@ it('explains an empty crew and a quiet board', () => {
     warnings: [],
   });
   expect(screen.getByText(/No technician has hours yet/)).toBeVisible();
-  expect(
-    screen.queryByRole('table', { name: 'Load by technician' })
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(screen.getByText(/^Unscheduled backlog/)).toHaveTextContent(
     'Unscheduled backlog: 1 open order, 12 h estimated.'
   );
