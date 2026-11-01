@@ -442,3 +442,27 @@ export const stockMovementSchema = z.discriminatedUnion('kind', [
 ]);
 export type PartInput = z.infer<typeof partSchema>;
 export type StockMovement = z.infer<typeof stockMovementSchema>;
+export const orderPartSchema = z
+  .object({
+    partId: idSchema,
+    quantity: z.number().finite().positive().max(1e9),
+    kind: z.enum(['issue', 'return']).default('issue'),
+    note: z.string().trim().max(500).default(''),
+  })
+  .strict();
+export const laborSchema = z
+  .object({
+    technician: z.string().trim().min(1).max(80),
+    hours: z.number().finite().positive().max(24),
+    hourlyRate: z.number().finite().min(0).max(1e6).default(0),
+    performedAt: z.string().datetime({ offset: true }).optional(),
+    note: z.string().trim().max(500).default(''),
+  })
+  .strict();
+export const maintenanceCostFiltersSchema = z
+  .object({
+    assetId: idSchema.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();

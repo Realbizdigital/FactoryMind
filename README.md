@@ -48,6 +48,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Alerts           | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders     | Evaluated on ingestion; no notifications or safety system  |
 | Production/OEE   | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto      | Entered or integrated counts; not read from machines       |
 | Inventory        | Spare parts, stock ledger, moving average cost, reorder points and suggestions       | No purchase orders or supplier records                     |
+| Maintenance cost | Parts and labor booked to work orders; cost by order, asset and maintenance type     | Recorded costs and rates; not an accounting system         |
 | Accounts         | Invited registration, hashed passwords, expiring/revocable sessions, password change | No verification email, recovery email, SSO or MFA          |
 | Operations       | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics  | Single-host persistent SQLite, not horizontal scaling      |
 | Data portability | Account JSON export of every owned record (bounded telemetry and audit history)      | Export only; no import of the export format                |
