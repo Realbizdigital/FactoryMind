@@ -157,6 +157,47 @@ export function assetHierarchy(db: DatabaseSync, userId: string, id: string) {
     },
   };
 }
+/** Assets one account may hold. */
+export const ASSET_LIMIT = 1000;
+export function assetCount(db: DatabaseSync, userId: string) {
+  return Number(
+    db
+      .prepare('SELECT count(*) AS total FROM assets WHERE user_id = ?')
+      .get(userId)!.total
+  );
+}
+
+/**
+ * Insert an asset inside the caller's transaction, after checking that its parent can
+ * hold it; the caller checks the account limit. Returns the new asset's ID.
+ */
+export function insertAsset(
+  db: DatabaseSync,
+  userId: string,
+  input: AssetInput,
+  now: number,
+  metadata: Record<string, string> = {}
+) {
+  if (input.parentId) checkParent(db, userId, input.parentId);
+  const id = randomUUID();
+  const stamp = new Date(now).toISOString();
+  db.prepare(
+    'INSERT INTO assets (id, user_id, name, equipment_type, location, status, version, created_at, updated_at, parent_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)'
+  ).run(
+    id,
+    userId,
+    input.name,
+    input.equipmentType,
+    input.location,
+    input.status,
+    stamp,
+    stamp,
+    input.parentId ?? null
+  );
+  audit(db, userId, 'asset.created', id, metadata, now);
+  return id;
+}
+
 export function createAsset(
   db: DatabaseSync,
   userId: string,
@@ -164,38 +205,58 @@ export function createAsset(
   now = Date.now()
 ) {
   return transaction(db, () => {
-    if (
-      Number(
-        db
-          .prepare('SELECT count(*) AS total FROM assets WHERE user_id = ?')
-          .get(userId)!.total
-      ) >= 1000
-    )
+    if (assetCount(db, userId) >= ASSET_LIMIT)
       throw new ApiError(
         409,
         'STORAGE_LIMIT',
         'The account asset limit was reached.'
       );
-    if (input.parentId) checkParent(db, userId, input.parentId);
-    const id = randomUUID();
-    const stamp = new Date(now).toISOString();
-    db.prepare(
-      'INSERT INTO assets (id, user_id, name, equipment_type, location, status, version, created_at, updated_at, parent_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)'
-    ).run(
-      id,
-      userId,
-      input.name,
-      input.equipmentType,
-      input.location,
-      input.status,
-      stamp,
-      stamp,
-      input.parentId ?? null
-    );
-    audit(db, userId, 'asset.created', id, {}, now);
-    return getAsset(db, userId, id);
+    return getAsset(db, userId, insertAsset(db, userId, input, now));
   });
 }
+
+export type AssetFields = Pick<
+  Asset,
+  'name' | 'equipmentType' | 'location' | 'status' | 'parentId'
+>;
+/**
+ * Write an asset's fields inside the caller's transaction and audit the change. `old` is
+ * the asset as read in that transaction; a new parent must already have been checked.
+ */
+export function updateAsset(
+  db: DatabaseSync,
+  userId: string,
+  old: Asset,
+  next: AssetFields,
+  now: number,
+  metadata: Record<string, string> = {}
+) {
+  db.prepare(
+    'UPDATE assets SET name = ?, equipment_type = ?, location = ?, status = ?, parent_id = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+  ).run(
+    next.name,
+    next.equipmentType,
+    next.location,
+    next.status,
+    next.parentId,
+    new Date(now).toISOString(),
+    old.id,
+    userId
+  );
+  audit(
+    db,
+    userId,
+    'asset.updated',
+    old.id,
+    {
+      version: old.version + 1,
+      ...(next.parentId !== old.parentId ? { moved: true } : {}),
+      ...metadata,
+    },
+    now
+  );
+}
+
 export function patchAsset(
   db: DatabaseSync,
   userId: string,
@@ -212,28 +273,16 @@ export function patchAsset(
         'This asset changed. Reload before editing.'
       );
     if (input.parentId) checkParent(db, userId, input.parentId, id);
-    const parentId =
-      input.parentId === undefined ? old.parentId : input.parentId;
-    db.prepare(
-      'UPDATE assets SET name = ?, equipment_type = ?, location = ?, status = ?, parent_id = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
-    ).run(
-      input.name ?? old.name,
-      input.equipmentType ?? old.equipmentType,
-      input.location ?? old.location,
-      input.status ?? old.status,
-      parentId,
-      new Date(now).toISOString(),
-      id,
-      userId
-    );
-    audit(
+    updateAsset(
       db,
       userId,
-      'asset.updated',
-      id,
+      old,
       {
-        version: old.version + 1,
-        ...(parentId !== old.parentId ? { moved: true } : {}),
+        name: input.name ?? old.name,
+        equipmentType: input.equipmentType ?? old.equipmentType,
+        location: input.location ?? old.location,
+        status: input.status ?? old.status,
+        parentId: input.parentId === undefined ? old.parentId : input.parentId,
       },
       now
     );

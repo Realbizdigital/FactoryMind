@@ -13,12 +13,15 @@ export type CsvParse = {
   /** Non-blank records in order; rows whose cells are all empty are left out. */
   records: CsvRecord[];
   /** The first problem; parsing stops there and `records` holds what came before. */
-  error: { row: number; message: string } | null;
+  error: { row: number; code: CsvErrorCode; message: string } | null;
 };
+export type CsvErrorCode =
+  'UNCLOSED_QUOTE' | 'TEXT_AFTER_QUOTE' | 'TOO_MANY_RECORDS' | 'TOO_MANY_CELLS';
 
 class CsvError extends Error {
   constructor(
     public row: number,
+    public code: CsvErrorCode,
     message: string
   ) {
     super(message);
@@ -50,6 +53,7 @@ export function parseCsv(
     if (cells.length > limits.fields)
       throw new CsvError(
         row,
+        'TOO_MANY_CELLS',
         `Row ${row} has more than ${limits.fields} cells.`
       );
   };
@@ -59,6 +63,7 @@ export function parseCsv(
       if (records.length === limits.records)
         throw new CsvError(
           row,
+          'TOO_MANY_RECORDS',
           `The file has more than ${limits.records} rows.`
         );
       records.push({ row, cells });
@@ -67,7 +72,7 @@ export function parseCsv(
     row += 1;
   };
   try {
-    for (let index = text.startsWith('﻿') ? 1 : 0; index < text.length;) {
+    for (let index = text.startsWith('\uFEFF') ? 1 : 0; index < text.length;) {
       const character = text[index];
       if (state === 'quoted') {
         if (character === '"' && text[index + 1] === '"') {
@@ -87,6 +92,7 @@ export function parseCsv(
       } else if (state === 'closed')
         throw new CsvError(
           row,
+          'TEXT_AFTER_QUOTE',
           `Row ${row} has text after a closing quote. Inside a quoted cell, write a quote as two quotes ("").`
         );
       else if (character === '"' && state === 'start') {
@@ -101,13 +107,17 @@ export function parseCsv(
     if (state === 'quoted')
       throw new CsvError(
         quoteRow,
+        'UNCLOSED_QUOTE',
         `Row ${quoteRow} opens a quoted cell that is never closed.`
       );
     if (state !== 'start' || cell !== '' || cells.length) endRecord();
     return { records, error: null };
   } catch (error) {
     if (!(error instanceof CsvError)) throw error;
-    return { records, error: { row: error.row, message: error.message } };
+    return {
+      records,
+      error: { row: error.row, code: error.code, message: error.message },
+    };
   }
 }
 

@@ -22,7 +22,7 @@ describe('parseCsv', () => {
   });
 
   it('accepts a byte-order mark, LF or CR line breaks and no final line break', () => {
-    expect(cells('﻿name\nPress 1\rPress 2')).toEqual([
+    expect(cells('\uFEFFname\nPress 1\rPress 2')).toEqual([
       ['name'],
       ['Press 1'],
       ['Press 2'],
@@ -48,6 +48,7 @@ describe('parseCsv', () => {
     const parsed = parseCsv('name\nPress\n"Line 1\nstill open', limits);
     expect(parsed.error).toEqual({
       row: 3,
+      code: 'UNCLOSED_QUOTE',
       message: 'Row 3 opens a quoted cell that is never closed.',
     });
     expect(parsed.records.map((record) => record.row)).toEqual([1, 2]);
@@ -56,6 +57,7 @@ describe('parseCsv', () => {
   it('refuses text after a closing quote', () => {
     expect(parseCsv('name\n"Press" 1', limits).error).toEqual({
       row: 2,
+      code: 'TEXT_AFTER_QUOTE',
       message:
         'Row 2 has text after a closing quote. Inside a quoted cell, write a quote as two quotes ("").',
     });
@@ -64,11 +66,13 @@ describe('parseCsv', () => {
   it('stops at the record and cell limits', () => {
     expect(parseCsv('a\nb\nc\nd', { records: 3, fields: 1 }).error).toEqual({
       row: 4,
+      code: 'TOO_MANY_RECORDS',
       message: 'The file has more than 3 rows.',
     });
     const wide = parseCsv('a,b\na,b,c', { records: 3, fields: 2 });
     expect(wide.error).toEqual({
       row: 2,
+      code: 'TOO_MANY_CELLS',
       message: 'Row 2 has more than 2 cells.',
     });
     expect(wide.records).toHaveLength(1);

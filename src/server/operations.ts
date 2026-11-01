@@ -16,3 +16,5 @@ export * from './operations/meter-plans';
 export * from './operations/weibull';
 export * from './operations/purchase-orders';
 export * from './operations/work-requests';
+export * from './operations/imports';
+export * from './operations/asset-import';
