@@ -14,6 +14,7 @@ import type {
   MaintenanceScorecard,
   ScorecardMetric,
 } from '@/server/operations';
+import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -186,7 +187,7 @@ function ScorecardView({ card }: { card: MaintenanceScorecard }) {
         {summary.offTarget} off target and {summary.noData} without data.
       </p>
       {metricGroups.map((group) => (
-        <Card key={group.key}>
+        <Card key={group.key} className="print:break-inside-avoid">
           <CardHeader>
             <CardTitle>{group.name}</CardTitle>
           </CardHeader>
@@ -320,7 +321,7 @@ export function Scorecard() {
           Sign in to see your maintenance scorecard
         </Link>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3 print:hidden">
           <div>
             <Label htmlFor="scorecard-length">Period length</Label>
             <select
@@ -351,6 +352,15 @@ export function Scorecard() {
               ))}
             </select>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="self-end"
+            disabled={!card}
+            onClick={() => window.print()}
+          >
+            Print scorecard
+          </Button>
         </div>
       )}
       {error && (

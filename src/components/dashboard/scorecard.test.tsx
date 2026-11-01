@@ -226,8 +226,9 @@ it('describes a running period and leaves out an empty cost breakdown', async ()
   expect(screen.queryByRole('table', { name: /Cost by/ })).toBeNull();
 });
 
-it('requests the chosen period length and period', async () => {
+it('requests the chosen period length and period, and prints', async () => {
   vi.mocked(apiRequest).mockResolvedValue(card as never);
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
   render(<Scorecard />);
   await screen.findByRole('status');
   const choices = screen.getByLabelText('Reporting period');
@@ -247,6 +248,8 @@ it('requests the chosen period length and period', async () => {
       .map((option) => option.textContent)
       .slice(0, 2)
   ).toEqual(['Q4 2026', 'Q3 2026']);
+  fireEvent.click(screen.getByRole('button', { name: 'Print scorecard' }));
+  expect(print).toHaveBeenCalledOnce();
 });
 
 it('explains errors, asks signed-out visitors to sign in and ignores superseded answers', async () => {
@@ -257,6 +260,10 @@ it('explains errors, asks signed-out visitors to sign in and ignores superseded 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'That period has not started yet.'
   );
+  // Nothing to print until a scorecard is shown.
+  expect(
+    screen.getByRole('button', { name: 'Print scorecard' })
+  ).toBeDisabled();
   let finish!: (value: never) => void;
   vi.mocked(apiRequest)
     .mockImplementationOnce(
