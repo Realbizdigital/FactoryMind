@@ -14,44 +14,62 @@ All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{da
 
 All paths below have the `/api/v1` prefix.
 
-| Method           | Path                             | Auth             | Body/query                                        |
-| ---------------- | -------------------------------- | ---------------- | ------------------------------------------------- |
-| POST             | /auth/register                   | Invitation       | email, name, password, registrationToken          |
-| POST             | /auth/login                      | Public           | email, password                                   |
-| GET              | /auth/me                         | Optional session | Returns nullable user, registrationEnabled        |
-| POST             | /auth/logout                     | Session          | No body required                                  |
-| POST             | /auth/logout-all                 | Session          | No body required                                  |
-| POST             | /auth/password                   | Session          | currentPassword, newPassword                      |
-| GET              | /account/export                  | Session          | JSON download of all owned records                |
-| GET              | /reports                         | Session          | limit, offset, kind, status, search, since, until |
-| POST             | /reports                         | Session          | kind, title, summary, metrics, optional clientId  |
-| GET              | /reports/{id}                    | Owner            | UUID                                              |
-| PATCH            | /reports/{id}                    | Owner            | version and title/summary/status changes          |
-| DELETE           | /reports/{id}                    | Owner            | version                                           |
-| POST             | /reports/import                  | Session          | records: 1-200 browser-format records             |
-| GET              | /reports/export                  | Session          | Report filters; pagination ignored for export     |
-| GET/POST         | /assets                          | Session          | Pagination / asset fields                         |
-| GET/PATCH        | /assets/{id}                     | Owner            | UUID / version and changed metadata               |
-| GET/POST         | /assets/{id}/telemetry           | Owner            | Pagination/date-time filters / samples batch      |
-| GET              | /assets/{id}/telemetry/summary   | Owner            | metric, bucket, since, until                      |
-| GET              | /assets/{id}/telemetry/anomalies | Owner            | metric, since, until, cutoff, projectTo           |
-| GET/POST         | /work-orders                     | Session          | Pagination/status filter / work-order fields      |
-| GET/PATCH        | /work-orders/{id}                | Owner            | UUID / version and changed fields/status          |
-| GET              | /reliability                     | Session          | since, until, assetId                             |
-| GET/POST         | /maintenance-schedules           | Session          | limit, offset, assetId, active / schedule fields  |
-| POST             | /maintenance-schedules/run       | Session          | No body; opens due work orders                    |
-| GET/PATCH/DELETE | /maintenance-schedules/{id}      | Owner            | UUID / version and changed fields / version       |
-| GET/POST         | /production-runs                 | Session          | limit, offset, assetId, since, until / run fields |
-| GET/PATCH/DELETE | /production-runs/{id}            | Owner            | UUID / version and changed fields / version       |
-| GET              | /oee                             | Session          | since, until, assetId                             |
-| POST             | /planning/calculate              | Session          | Full capacity plan input                          |
-| POST             | /planning/line                   | Session          | hours, stations, optional demand                  |
-| GET              | /summary                         | Session          | Account totals                                    |
-| GET              | /audit                           | Session          | limit, offset                                     |
-| GET/POST         | /alert-rules                     | Session          | limit, offset, assetId / rule fields              |
-| GET/PATCH/DELETE | /alert-rules/{id}                | Owner            | UUID / version and changed fields / version       |
-| GET              | /alerts                          | Session          | limit, offset, status, severity, assetId          |
-| GET/PATCH        | /alerts/{id}                     | Owner            | UUID / status and version                         |
+| Method           | Path                                                     | Auth             | Body/query                                                  |
+| ---------------- | -------------------------------------------------------- | ---------------- | ----------------------------------------------------------- |
+| POST             | /auth/register                                           | Invitation       | email, name, password, registrationToken                    |
+| POST             | /auth/login                                              | Public           | email, password                                             |
+| GET              | /auth/me                                                 | Optional session | Returns nullable user, registrationEnabled                  |
+| POST             | /auth/logout                                             | Session          | No body required                                            |
+| POST             | /auth/logout-all                                         | Session          | No body required                                            |
+| POST             | /auth/password                                           | Session          | currentPassword, newPassword                                |
+| GET              | /account/export                                          | Session          | JSON download of all owned records                          |
+| GET              | /account/workspace                                       | Session          | Workspace snapshot in one request                           |
+| GET/POST         | /account/webhooks                                        | Session          | name, url, events, password                                 |
+| GET/PATCH/DELETE | /account/webhooks/{id}                                   | Session          | version and name/url/events/enabled; password to change url |
+| POST             | /account/webhooks/{id}/rotate-secret                     | Session          | password, version                                           |
+| POST             | /account/webhooks/{id}/test                              | Session          | No body; delivers a webhook.test event now                  |
+| GET              | /account/webhooks/{id}/deliveries                        | Session          | limit (1-100), status                                       |
+| POST             | /account/webhooks/{id}/deliveries/{deliveryId}/redeliver | Session          | No body                                                     |
+| GET              | /reports                                                 | Session          | limit, offset, kind, status, search, since, until           |
+| POST             | /reports                                                 | Session          | kind, title, summary, metrics, optional clientId            |
+| GET              | /reports/{id}                                            | Owner            | UUID                                                        |
+| PATCH            | /reports/{id}                                            | Owner            | version and title/summary/status changes                    |
+| DELETE           | /reports/{id}                                            | Owner            | version                                                     |
+| POST             | /reports/import                                          | Session          | records: 1-200 browser-format records                       |
+| GET              | /reports/export                                          | Session          | Report filters; pagination ignored for export               |
+| GET/POST         | /assets                                                  | Session          | Pagination, parentId / asset fields, parentId               |
+| GET/PATCH        | /assets/{id}                                             | Owner            | UUID / version and changed metadata                         |
+| GET              | /assets/{id}/hierarchy                                   | Owner            | UUID; not for asset-bound tokens                            |
+| GET/POST         | /assets/{id}/telemetry                                   | Owner            | Pagination/date-time filters / samples batch                |
+| GET              | /assets/{id}/telemetry/summary                           | Owner            | metric, bucket, since, until                                |
+| GET              | /assets/{id}/telemetry/anomalies                         | Owner            | metric, since, until, cutoff, projectTo                     |
+| GET/POST         | /work-orders                                             | Session          | Pagination/status filter / work-order fields                |
+| GET/PATCH        | /work-orders/{id}                                        | Owner            | UUID / version and changed fields/status                    |
+| POST             | /work-orders/{id}/parts                                  | Owner            | partId, quantity, kind issue/return, note                   |
+| POST             | /work-orders/{id}/labor                                  | Owner            | technician, hours, hourlyRate, performedAt, note            |
+| DELETE           | /work-orders/{id}/labor/{entryId}                        | Owner            | UUIDs                                                       |
+| GET              | /work-orders/{id}/costs                                  | Owner            | UUID                                                        |
+| GET/POST         | /work-orders/{id}/checklist                              | Owner            | UUID / description, required                                |
+| PATCH/DELETE     | /work-orders/{id}/checklist/{itemId}                     | Owner            | done, note / UUIDs                                          |
+| GET              | /maintenance-costs                                       | Session          | since, until, assetId                                       |
+| GET              | /reliability                                             | Session          | since, until, assetId                                       |
+| GET/POST         | /maintenance-schedules                                   | Session          | limit, offset, assetId, active / schedule fields            |
+| POST             | /maintenance-schedules/run                               | Session          | No body; opens due work orders                              |
+| GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner            | UUID / version and changed fields / version                 |
+| GET/POST         | /production-runs                                         | Session          | limit, offset, assetId, since, until / run fields           |
+| GET/PATCH/DELETE | /production-runs/{id}                                    | Owner            | UUID / version and changed fields / version                 |
+| GET              | /oee                                                     | Session          | since, until, assetId                                       |
+| GET/POST         | /parts                                                   | Session          | limit, offset, search, lowStock, active / part fields       |
+| GET/PATCH        | /parts/{id}                                              | Owner            | UUID / version and changed fields                           |
+| GET/POST         | /parts/{id}/transactions                                 | Owner            | limit, offset / receive or adjust movement                  |
+| POST             | /planning/calculate                                      | Session          | Full capacity plan input                                    |
+| POST             | /planning/line                                           | Session          | hours, stations, optional demand                            |
+| GET              | /summary                                                 | Session          | Account totals                                              |
+| GET              | /audit                                                   | Session          | limit, offset                                               |
+| GET/POST         | /alert-rules                                             | Session          | limit, offset, assetId / rule fields                        |
+| GET/PATCH/DELETE | /alert-rules/{id}                                        | Owner            | UUID / version and changed fields / version                 |
+| GET              | /alerts                                                  | Session          | limit, offset, status, severity, assetId                    |
+| GET/PATCH        | /alerts/{id}                                             | Owner            | UUID / status and version                                   |
 
 Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). GET /api/metrics serves Prometheus metrics only to a scraper presenting the operator's FACTORYMIND_METRICS_TOKEN and answers 404 when none is configured. Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
@@ -196,7 +214,7 @@ Private API traffic also uses a 120/minute account cap. Login, registration and 
 
 ## Integration cautions
 
-Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. There are no webhook callbacks, push notifications or real-time subscriptions; poll `/alerts?status=active` to observe condition alerts. Do not infer these capabilities from resource names.
+Use HTTPS outside localhost. Protect cookie jars, databases, exports and backups. Polling, pagination and retries must respect limits. Ownership is per account, not a shared organization. Signed webhooks (below) push alert, work-order and stock events; there are no push notifications or real-time subscriptions. Webhook delivery is at least once, so receivers must deduplicate on `X-FactoryMind-Delivery`, and polling `/alerts?status=active` remains the authoritative view of open conditions. Do not infer other capabilities from resource names.
 
 ## Integration API tokens
 
@@ -211,23 +229,25 @@ Session-only operations:
 
 Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array. Limits: 20 active tokens; five creation attempts per 15 minutes; 60 API requests per minute per token and 120 per minute per account. Current password proof is required for creation. Password replacement revokes every token. Browser logout does not. Full secrets are returned once; listings contain only metadata, a prefix and timestamps.
 
-| Scope              | Operations                                    |
-| ------------------ | --------------------------------------------- |
-| assets:read        | List/get owned assets                         |
-| assets:write       | Create/edit owned assets                      |
-| telemetry:read     | List telemetry, summaries and anomaly scans   |
-| telemetry:write    | Ingest telemetry                              |
-| reports:read       | List/get/export reports                       |
-| reports:write      | Create/import/edit/delete reports             |
-| work-orders:read   | Work orders, schedules, reliability           |
-| work-orders:write  | Create/edit work orders and schedules; run    |
-| planning:calculate | POST /planning/calculate and /planning/line   |
-| summary:read       | GET /summary                                  |
-| audit:read         | GET /audit                                    |
-| alerts:read        | List/get alert rules and alerts               |
-| alerts:write       | Create/edit/delete rules; change alert status |
-| production:read    | List/get production runs; OEE report          |
-| production:write   | Record/edit/delete production runs            |
+| Scope              | Operations                                     |
+| ------------------ | ---------------------------------------------- |
+| assets:read        | List/get owned assets                          |
+| assets:write       | Create/edit owned assets                       |
+| telemetry:read     | List telemetry, summaries and anomaly scans    |
+| telemetry:write    | Ingest telemetry                               |
+| reports:read       | List/get/export reports                        |
+| reports:write      | Create/import/edit/delete reports              |
+| work-orders:read   | Work orders, schedules, reliability, costs     |
+| work-orders:write  | Work orders, schedules, run; labor entries     |
+| planning:calculate | POST /planning/calculate and /planning/line    |
+| summary:read       | GET /summary                                   |
+| audit:read         | GET /audit                                     |
+| alerts:read        | List/get alert rules and alerts                |
+| alerts:write       | Create/edit/delete rules; change alert status  |
+| production:read    | List/get production runs; OEE report           |
+| production:write   | Record/edit/delete production runs             |
+| inventory:read     | List/get parts and their stock ledger          |
+| inventory:write    | Parts, stock movements, issue/return to orders |
 
 Each operation's required scope is also published as `x-required-scope` in OpenAPI.
 
@@ -335,9 +355,13 @@ POST `/planning/line` (planning:calculate) models a serial line from `hours` (0.
 
 The model is steady state. Buffers, blocking, starving, changeovers, shared operators and variability are not modeled, so real throughput is usually lower.
 
+## Workspace snapshot
+
+GET `/account/workspace` (browser session only) returns everything the server workspace page shows: `summary`, and pages of `assets`, `workOrders`, `reports`, `alertRules`, active `alerts`, `maintenanceSchedules` and `parts` (newest 100 each, in the same shape as their own endpoints) plus the 20 newest `audit` events. It counts as one request against the 120-per-minute account budget, so refreshing after each change no longer exhausts it.
+
 ## Account data export
 
-GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report and API-token metadata entry in the same shapes as the API. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events, each with a `truncated` flag. Password hashes, session tokens and token secrets or hashes are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
+GET `/account/export` (browser session only; tokens receive 403 SESSION_REQUIRED) downloads `factorymind-account-export.json`. The document has `format: "factorymind.account-export"`, `formatVersion: 1`, the current `schemaVersion`, `exportedAt`, the `account` user object, and every owned asset, work order, maintenance schedule, alert rule, alert, report, production run, spare part, API-token and webhook metadata entry in the same shapes as the API. `telemetry.items` holds the newest 20,000 samples and `audit.items` the newest 5,000 events; `partTransactions`, `laborEntries` and `checklistItems` each hold up to 20,000 rows. Every bounded list has a `truncated` flag. Password hashes, session tokens, token secrets or hashes and webhook signing secrets are never included. The document is read inside one transaction, so it is a consistent snapshot. Exports are limited to five per hour per account and are audited as `account.exported`. Requests whose `Sec-Fetch-Site` header is `cross-site` or `same-site` receive 403 ORIGIN_REJECTED before the budget is used, so other sites cannot exhaust it through top-level navigation. Treat the file as confidential: it contains the account's operational records.
 
 ## Production runs and measured OEE
 
@@ -351,3 +375,65 @@ Every run carries `oee` figures, and GET `/oee` (production:read) combines runs 
 - `downtime` is a Pareto of downtime minutes by reason, largest first with share and cumulative share. Downtime not explained by reasons appears as `Unclassified`.
 
 Figures are only as accurate as the recorded times and counts; FactoryMind does not read them from machines.
+
+## Spare parts inventory
+
+POST `/parts` (inventory:write) adds a part: `sku` (1-64, unique per account regardless of case; duplicates return 409 DUPLICATE_SKU), `name`, `unit` (default `each`), `unitCost`, optional `initialQuantity` (recorded as an "Opening balance" receipt), `reorderPoint`, `reorderQuantity` and `location`. Accounts keep up to 5,000 parts. PATCH edits details with `version`; it cannot change stock. Setting `unitCost` revalues the part and is audited as a revaluation. Deactivated parts stay listed and keep their history.
+
+Stock changes only through movements, each stored in the part's ledger with its signed `quantity`, `unitCost` and `balanceAfter`:
+
+- `receive` (POST `/parts/{id}/transactions`): positive quantity at an optional `unitCost` (default the current average). The part's cost becomes the moving average of the stock on hand and the receipt.
+- `adjust`: a signed count correction with a required `note`, valued at the current average.
+- `issue` and `return`: parts booked against work orders (see below).
+
+Movements that would leave negative stock return 409 INSUFFICIENT_STOCK. Each part reports `belowReorderPoint` (active, reorder point above zero and stock at or below it), `suggestedOrderQuantity` (the larger of the reorder quantity and the shortfall to the reorder point) and `stockValue`. GET `/parts` lists by name and filters by `search` (SKU or name), `lowStock` and `active`. GET `/summary` adds `inventory.belowReorderPoint` and `inventory.stockValue`.
+
+## Parts, labor and maintenance cost
+
+POST `/work-orders/{id}/parts` (inventory:write) books `quantity` of an owned part to an owned work order. `kind: "issue"` (default) takes stock at the part's current average cost and fails with 409 INSUFFICIENT_STOCK when stock is short or PART_INACTIVE for deactivated parts. `kind: "return"` puts unused stock back, valued at the average cost issued to that order, and cannot exceed the net quantity booked to it (409 RETURN_EXCEEDS_ISSUED). Both appear in the part's ledger with the work order ID.
+
+POST `/work-orders/{id}/labor` (work-orders:write) records `technician`, `hours` (above 0, up to 24), `hourlyRate` (default 0), `performedAt` (default now; at most five minutes ahead) and `note`. DELETE `/work-orders/{id}/labor/{entryId}` removes an entry. Cancelled work orders refuse parts and labor with 409 ORDER_CANCELLED. These calls and GET `/work-orders/{id}/costs` (work-orders:read) return the order's net parts by part, its labor entries and `totals` (`partsCost`, `laborHours`, `laborCost`, `totalCost`).
+
+GET `/maintenance-costs` (work-orders:read) totals parts booked (issues net of returns, by movement time) and labor performed (by `performedAt`) in a window (default the 90 days before now, up to 366 days), optionally for one owned asset. `byAsset` lists up to 50 assets, highest cost first, with work not linked to an asset as "No specific asset"; `byType` groups by maintenance type, with unclassified orders as `unclassified`. Costs are the recorded unit costs and hourly rates, not accounting valuations.
+
+## Work-order checklists
+
+Work orders carry an ordered checklist of up to 50 steps, each with a `description` (1-200), a `required` flag (default true), `done`, `doneAt` and a `note`. GET `/work-orders/{id}/checklist` (work-orders:read) lists it with `total`, `done` and `requiredOpen`; every work order response includes the same counts as `checklist`. POST appends a step, PATCH `/work-orders/{id}/checklist/{itemId}` ticks or unticks it (`done`) or sets its `note`, and DELETE removes it (work-orders:write). Ticking an already-done step keeps its original `doneAt`. Steps can change only while the order is open or in progress (409 ORDER_CLOSED). Completing a work order with required steps not done returns 409 CHECKLIST_INCOMPLETE, naming how many remain.
+
+Maintenance schedules accept a `checklist` template (`[{description, required}]`, up to 50). It is copied into every work order the schedule generates; editing the template later does not change orders already generated.
+
+## Asset hierarchy
+
+Assets can be nested up to six levels (for example site, area, line, cell, machine, component). Send `parentId` when creating an asset, or PATCH `/assets/{id}` with `parentId` to move it and everything below it; `null` moves it to the top level. A parent the account does not own returns 404. Placing an asset under itself or one of its descendants returns 409 ASSET_CYCLE, and a move that would push any asset below the sixth level returns 409 HIERARCHY_TOO_DEEP. Moves are audited as `asset.updated` with `moved: true`.
+
+GET `/assets?parentId={id}` lists direct children. GET `/assets/{id}/hierarchy` (assets:read) returns the `asset`, its `ancestors` from the top of the tree down to the parent, every `descendant` with its `depth` below the asset, and `totals` with the subtree's asset count and counts by status. GET `/work-orders?assetId={id}&includeDescendants=true` lists work orders for the asset and everything below it, so a line's backlog includes its machines. Asset-bound tokens can still read their own asset (including its `parentId`) but receive 403 ASSET_BOUND_TOKEN from the hierarchy endpoint and the `parentId` filter, which would reveal other assets.
+
+## Webhooks
+
+Webhooks post JSON to an HTTPS endpoint when subscribed events happen. They are managed with a browser session only (API tokens receive 403 SESSION_REQUIRED) because they send account data off-site. Creating a webhook, changing its `url` and replacing its secret require the current password; the `whsec_` signing secret is returned only by create and `rotate-secret`. An account can have 10 webhooks.
+
+Events: `alert.opened`, `alert.reopened` (a new breach after recovery, or an operator returning an acknowledged alert to open), `alert.acknowledged`, `alert.resolved`, `work_order.created`, `work_order.completed` and `part.reorder_needed` (on-hand stock fell to or below the reorder point; staying below does not repeat it). Each request body is `{ "id", "event", "createdAt", "data" }` where `data` holds the `alert`, `workOrder` or `part` in its API shape at the moment of the event. Deliveries are queued in the same database transaction as the change, so a rejected change sends nothing.
+
+Headers: `X-FactoryMind-Event`, `X-FactoryMind-Delivery` (the delivery ID, also `id` in the body; use it to deduplicate) and `X-FactoryMind-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` keyed with the signing secret. Verify the raw bytes before parsing and reject old timestamps:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+function verify(secret, header, rawBody, toleranceSeconds = 300) {
+  const parts = Object.fromEntries(
+    header.split(',').map((part) => part.split('='))
+  );
+  const expected = createHmac('sha256', secret)
+    .update(`${parts.t}.${rawBody}`)
+    .digest();
+  const given = Buffer.from(parts.v1 ?? '', 'hex');
+  return (
+    Math.abs(Date.now() / 1000 - Number(parts.t)) <= toleranceSeconds &&
+    given.length === expected.length &&
+    timingSafeEqual(given, expected)
+  );
+}
+```
+
+Any 2xx response is a success; redirects are not followed. Each attempt has one 10-second deadline covering name resolution, connecting and the response status line. Otherwise the delivery is retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 6 hours (six attempts), then marked `failed`. Five consecutive failed deliveries disable the webhook (audited as `webhook.disabled`); disabling fails its queued deliveries, and enabling it again resets the count. At most 500 deliveries queue per webhook; later events are recorded as failed. POST `/test` sends a `webhook.test` event immediately (10 per 10 minutes), and `redeliver` queues a finished delivery again under a new ID (30 per 10 minutes). Finished deliveries are pruned with other history by `npm run db:prune`.
+
+Targets must be public: URLs need `https://`, port 443 or 1024 and above, no credentials, and no IP literal or host name for loopback, private, link-local, shared, documentation, multicast or reserved ranges (including cloud metadata addresses and `.local`/`.internal` names). Every address a host resolves to is checked again at each attempt and the connection uses that vetted address, so DNS changes cannot redirect deliveries into the server's network. Delivery runs inside the application process in batches of 20 that take at most two deliveries per webhook, so one slow receiver cannot hold up the others. It starts after each queued event, resumes pending work when the server starts, and wakes for retries. Run one application instance per database so deliveries are not attempted twice.

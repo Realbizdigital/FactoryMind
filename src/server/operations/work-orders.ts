@@ -9,7 +9,7 @@ import {
 import { ApiError, notFound } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
-import { getAsset } from './assets';
+import { getAsset, SUBTREE_IDS } from './assets';
 export type WorkOrder = {
   id: string;
   assetId: string | null;
@@ -22,10 +22,14 @@ export type WorkOrder = {
   startedAt: string | null;
   completedAt: string | null;
   scheduleId: string | null;
+  checklist: { total: number; done: number; requiredOpen: number };
   version: number;
   createdAt: string;
   updatedAt: string;
 };
+/** Work-order columns plus checklist progress, for queries over `work_orders w`. */
+const ORDER_COLUMNS =
+  'w.*, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id) AS checklist_total, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.done_at IS NOT NULL) AS checklist_done, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.required = 1 AND c.done_at IS NULL) AS checklist_required_open';
 function order(row: Record<string, unknown>): WorkOrder {
   return {
     id: String(row.id),
@@ -42,6 +46,11 @@ function order(row: Record<string, unknown>): WorkOrder {
     startedAt: row.started_at === null ? null : String(row.started_at),
     completedAt: row.completed_at === null ? null : String(row.completed_at),
     scheduleId: row.schedule_id === null ? null : String(row.schedule_id),
+    checklist: {
+      total: Number(row.checklist_total ?? 0),
+      done: Number(row.checklist_done ?? 0),
+      requiredOpen: Number(row.checklist_required_open ?? 0),
+    },
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -49,7 +58,11 @@ function order(row: Record<string, unknown>): WorkOrder {
 }
 export function getOrder(db: DatabaseSync, userId: string, id: string) {
   const row = db
-    .prepare('SELECT * FROM work_orders WHERE id = ? AND user_id = ?')
+    .prepare(
+      'SELECT ' +
+        ORDER_COLUMNS +
+        ' FROM work_orders w WHERE id = ? AND user_id = ?'
+    )
     .get(id, userId);
   if (!row) throw notFound();
   return order(row);
@@ -61,10 +74,15 @@ export function listOrders(
 ) {
   const where = ['user_id = ?'];
   const args: SQLInputValue[] = [userId];
+  const subtree = filters.includeDescendants === 'true';
+  if (subtree && filters.assetId) {
+    where.push(`asset_id IN (${SUBTREE_IDS})`);
+    args.push(filters.assetId, userId, userId);
+  }
   for (const [column, value] of [
     ['status', filters.status],
     ['priority', filters.priority],
-    ['asset_id', filters.assetId],
+    ['asset_id', subtree ? undefined : filters.assetId],
     ['maintenance_type', filters.maintenanceType],
   ] as const) {
     if (value) {
@@ -84,7 +102,9 @@ export function listOrders(
   return {
     items: db
       .prepare(
-        'SELECT * FROM work_orders WHERE ' +
+        'SELECT ' +
+          ORDER_COLUMNS +
+          ' FROM work_orders w WHERE ' +
           clause +
           ' ORDER BY ' +
           ordering +
@@ -191,6 +211,16 @@ export function patchOrder(
         'INVALID_TRANSITION',
         'This work order status transition is not allowed.'
       );
+    if (
+      input.status === 'completed' &&
+      old.status !== 'completed' &&
+      old.checklist.requiredOpen > 0
+    )
+      throw new ApiError(
+        409,
+        'CHECKLIST_INCOMPLETE',
+        `${old.checklist.requiredOpen} required checklist item${old.checklist.requiredOpen === 1 ? ' is' : 's are'} not done.`
+      );
     const dueAt =
       input.dueAt === undefined
         ? old.dueAt
@@ -240,6 +270,8 @@ export function patchOrder(
       { version: old.version + 1, status: input.status ?? old.status },
       now
     );
+    if (input.status === 'completed' && old.status !== 'completed')
+      audit(db, userId, 'work_order.completed', id, {}, now);
     return getOrder(db, userId, id);
   });
 }

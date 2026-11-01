@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { IntegrationTokens } from './integration-tokens';
+import { Webhooks } from './webhooks';
 import { apiRequest, ACCOUNT_EVENT, type AccountUser } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -152,6 +153,7 @@ export function AccountPanel() {
             </CardContent>
           </Card>
           <IntegrationTokens />
+          <Webhooks />
           <Card>
             <CardHeader>
               <CardTitle>Change password</CardTitle>

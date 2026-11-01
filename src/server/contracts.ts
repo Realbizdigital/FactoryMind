@@ -83,7 +83,12 @@ export const assetSchema = z
     status: z
       .enum(['active', 'maintenance', 'offline', 'retired'])
       .default('active'),
+    /** Place the asset under another asset (site > line > machine > component). */
+    parentId: idSchema.nullable().optional(),
   })
+  .strict();
+export const assetFiltersSchema = paginationSchema
+  .extend({ parentId: idSchema.optional() })
   .strict();
 export const assetPatchSchema = assetSchema
   .partial()
@@ -182,8 +187,14 @@ export const orderFiltersSchema = paginationSchema
     status: z
       .enum(['open', 'in_progress', 'completed', 'cancelled'])
       .optional(),
+    /** With assetId, also list orders for every asset below it. */
+    includeDescendants: z.enum(['true', 'false']).optional(),
   })
-  .strict();
+  .strict()
+  .refine((data) => !data.includeDescendants || data.assetId, {
+    message: 'includeDescendants requires assetId.',
+    path: ['includeDescendants'],
+  });
 export type ReportFilters = z.infer<typeof reportFiltersSchema>;
 export type AssetInput = z.infer<typeof assetSchema>;
 export type OrderInput = z.infer<typeof orderSchema>;
@@ -271,6 +282,13 @@ const leadBeforeInterval = (data: {
   data.leadDays === undefined ||
   data.intervalDays === undefined ||
   data.leadDays < data.intervalDays;
+export const checklistItemSchema = z
+  .object({
+    description: z.string().trim().min(1).max(200),
+    required: z.boolean().default(true),
+  })
+  .strict();
+export const checklistTemplateSchema = z.array(checklistItemSchema).max(50);
 export const scheduleSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -282,6 +300,7 @@ export const scheduleSchema = z
     leadDays: z.number().int().min(0).max(365).default(0),
     firstDueAt: z.string().datetime({ offset: true }),
     active: z.boolean().default(true),
+    checklist: checklistTemplateSchema.default([]),
   })
   .strict()
   .refine(leadBeforeInterval, {
@@ -299,6 +318,7 @@ export const schedulePatchSchema = z
     leadDays: z.number().int().min(0).max(365).optional(),
     nextDueAt: z.string().datetime({ offset: true }).optional(),
     active: z.boolean().optional(),
+    checklist: checklistTemplateSchema.optional(),
     version: z.number().int().positive(),
   })
   .strict()
@@ -377,3 +397,102 @@ export const oeeFiltersSchema = z
   })
   .strict();
 export type ProductionRunInput = z.infer<typeof productionRunSchema>;
+const quantity = z.number().finite().positive().max(1e9);
+const money = z.number().finite().min(0).max(1e9);
+export const partSchema = z
+  .object({
+    sku: z.string().trim().min(1).max(64),
+    name: z.string().trim().min(1).max(120),
+    unit: z.string().trim().min(1).max(16).default('each'),
+    unitCost: money.default(0),
+    initialQuantity: z.number().finite().min(0).max(1e9).default(0),
+    reorderPoint: z.number().finite().min(0).max(1e9).default(0),
+    reorderQuantity: z.number().finite().min(0).max(1e9).default(0),
+    location: z.string().trim().max(120).default(''),
+  })
+  .strict();
+export const partPatchSchema = z
+  .object({
+    sku: z.string().trim().min(1).max(64).optional(),
+    name: z.string().trim().min(1).max(120).optional(),
+    unit: z.string().trim().min(1).max(16).optional(),
+    unitCost: money.optional(),
+    reorderPoint: z.number().finite().min(0).max(1e9).optional(),
+    reorderQuantity: z.number().finite().min(0).max(1e9).optional(),
+    location: z.string().trim().max(120).optional(),
+    active: z.boolean().optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const partFiltersSchema = paginationSchema
+  .extend({
+    search: z.string().trim().max(120).optional(),
+    lowStock: z.enum(['true', 'false']).optional(),
+    active: z.enum(['true', 'false']).optional(),
+  })
+  .strict();
+export const stockMovementSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('receive'),
+      quantity,
+      unitCost: money.optional(),
+      note: z.string().trim().max(500).default(''),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('adjust'),
+      quantity: z
+        .number()
+        .finite()
+        .min(-1e9)
+        .max(1e9)
+        .refine((value) => value !== 0, 'Adjust by a nonzero quantity.'),
+      note: z.string().trim().min(1).max(500),
+    })
+    .strict(),
+]);
+export type PartInput = z.infer<typeof partSchema>;
+export type StockMovement = z.infer<typeof stockMovementSchema>;
+export const orderPartSchema = z
+  .object({
+    partId: idSchema,
+    quantity: z.number().finite().positive().max(1e9),
+    kind: z.enum(['issue', 'return']).default('issue'),
+    note: z.string().trim().max(500).default(''),
+  })
+  .strict();
+export const laborSchema = z
+  .object({
+    technician: z.string().trim().min(1).max(80),
+    hours: z.number().finite().positive().max(24),
+    hourlyRate: z.number().finite().min(0).max(1e6).default(0),
+    performedAt: z.string().datetime({ offset: true }).optional(),
+    note: z.string().trim().max(500).default(''),
+  })
+  .strict();
+export const maintenanceCostFiltersSchema = z
+  .object({
+    assetId: idSchema.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+export const checklistPatchSchema = z
+  .object({
+    done: z.boolean().optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.done !== undefined || data.note !== undefined,
+    'Provide done or note.'
+  );

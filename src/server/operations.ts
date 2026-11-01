@@ -7,3 +7,7 @@ export * from './operations/alert-evaluation';
 export * from './operations/reliability';
 export * from './operations/schedules';
 export * from './operations/production';
+export * from './operations/inventory';
+export * from './operations/costs';
+export * from './operations/checklists';
+export * from './operations/webhooks';

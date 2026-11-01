@@ -24,28 +24,59 @@ const report = {
   createdAt: '2026-01-01',
   updatedAt: '2026-01-01',
 };
+const empty = { items: [], total: 0, limit: 100, offset: 0 };
+const snapshot = {
+  summary: {
+    maintenance: {
+      overdue: 2,
+      critical: 1,
+      dueNext24Hours: 3,
+      unscheduled: 0,
+    },
+    assetStatus: { active: 0, maintenance: 0, offline: 0, retired: 0 },
+    telemetryHealth: { windowHours: 24, assetsWithoutRecentSamples: 0 },
+    alerts: { open: 4, acknowledged: 1, critical: 2 },
+    inventory: { belowReorderPoint: 3, stockValue: 1200 },
+    assets: 0,
+    openWorkOrders: 0,
+    reports: 1,
+    reportsAwaitingReview: 1,
+    samplesReceivedLast24Hours: 0,
+  },
+  assets: empty,
+  workOrders: empty,
+  reports: { ...empty, items: [report], total: 1 },
+  audit: { ...empty, limit: 20 },
+  alertRules: empty,
+  alerts: empty,
+  maintenanceSchedules: {
+    ...empty,
+    items: [
+      {
+        id: 'schedule-one',
+        assetId: null,
+        title: 'Weekly check',
+        description: '',
+        priority: 'low',
+        maintenanceType: 'inspection',
+        intervalDays: 7,
+        leadDays: 0,
+        nextDueAt: '2026-11-01T00:00:00.000Z',
+        active: true,
+        lastGeneratedAt: null,
+        version: 1,
+        createdAt: '2026-10-01T00:00:00.000Z',
+        updatedAt: '2026-10-01T00:00:00.000Z',
+      },
+    ],
+    total: 1,
+  },
+  parts: empty,
+};
 beforeEach(() => {
   localStorage.clear();
   vi.mocked(apiRequest).mockImplementation(async (path) => {
-    if (path.startsWith('/summary'))
-      return {
-        maintenance: {
-          overdue: 2,
-          critical: 1,
-          dueNext24Hours: 3,
-          unscheduled: 0,
-        },
-        assetStatus: { active: 0, maintenance: 0, offline: 0, retired: 0 },
-        telemetryHealth: { windowHours: 24, assetsWithoutRecentSamples: 0 },
-        alerts: { open: 4, acknowledged: 1, critical: 2 },
-        assets: 0,
-        openWorkOrders: 0,
-        reports: 1,
-        reportsAwaitingReview: 1,
-        samplesReceivedLast24Hours: 0,
-      } as never;
-    if (path.startsWith('/reports?'))
-      return { items: [report], total: 1 } as never;
+    if (path === '/account/workspace') return snapshot as never;
     if (path === '/maintenance-schedules/run')
       return {
         generated: [],
@@ -53,29 +84,7 @@ beforeEach(() => {
         skippedRetiredAssets: 0,
         limited: false,
       } as never;
-    if (path.startsWith('/maintenance-schedules?'))
-      return {
-        items: [
-          {
-            id: 'schedule-one',
-            assetId: null,
-            title: 'Weekly check',
-            description: '',
-            priority: 'low',
-            maintenanceType: 'inspection',
-            intervalDays: 7,
-            leadDays: 0,
-            nextDueAt: '2026-11-01T00:00:00.000Z',
-            active: true,
-            lastGeneratedAt: null,
-            version: 1,
-            createdAt: '2026-10-01T00:00:00.000Z',
-            updatedAt: '2026-10-01T00:00:00.000Z',
-          },
-        ],
-        total: 1,
-      } as never;
-    return { items: [], total: 0 } as never;
+    return empty as never;
   });
 });
 afterEach(() => {
@@ -98,10 +107,17 @@ it('renders account totals and refreshes resources on demand', async () => {
   expect(
     screen.getByText('Unacknowledged alerts').parentElement
   ).toHaveTextContent('4');
+  expect(screen.getByText('Parts to reorder').parentElement).toHaveTextContent(
+    '3'
+  );
   const before = vi.mocked(apiRequest).mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Refresh workspace' }));
+  // The whole workspace refreshes with one request against the account budget.
   await waitFor(() =>
-    expect(vi.mocked(apiRequest).mock.calls.length).toBe(before + 8)
+    expect(vi.mocked(apiRequest).mock.calls.length).toBe(before + 1)
+  );
+  expect(vi.mocked(apiRequest).mock.calls.at(-1)?.[0]).toBe(
+    '/account/workspace'
   );
 });
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {

@@ -25,6 +25,7 @@ afterEach(() => {
 });
 const asset: Asset = {
   id: 'asset-one',
+  parentId: null,
   name: 'Motor one',
   equipmentType: 'Motor',
   location: '',
@@ -54,6 +55,7 @@ it('registers entered asset fields and submits the current version for status ed
           name: 'New motor',
           equipmentType: 'Motor',
           location: '',
+          parentId: null,
         }),
       })
     )
@@ -65,6 +67,88 @@ it('registers entered asset fields and submits the current version for status ed
     method: 'PATCH',
     body: JSON.stringify({ status: 'maintenance', version: 3 }),
   });
+});
+it('nests assets, offers only valid parents and moves an asset', async () => {
+  vi.mocked(apiRequest).mockResolvedValue({});
+  const site = { ...asset, id: 'site', name: 'Site', version: 1 };
+  const line = { ...asset, id: 'line', name: 'Line', parentId: 'site' };
+  const press = { ...asset, id: 'press', name: 'Press', parentId: 'line' };
+  const orphan = {
+    ...asset,
+    id: 'orphan',
+    name: 'Orphan',
+    parentId: 'unloaded',
+  };
+  render(
+    <AssetsSection
+      assets={[press, orphan, line, site]}
+      busy={false}
+      perform={perform}
+    />
+  );
+  const tree = screen.getByRole('list', { name: 'Asset tree' });
+  // Top level holds the site and the asset whose parent is not loaded.
+  expect(
+    Array.from(tree.children).map((item) => item.textContent?.split(' (')[0])
+  ).toEqual(['Orphan', 'Site']);
+  expect(
+    screen.getByRole('list', { name: 'Assets under Line' })
+  ).toHaveTextContent('Press');
+  const siteParent = screen.getByLabelText('Parent for Site');
+  // A site cannot move under itself or anything below it.
+  expect(
+    Array.from((siteParent as HTMLSelectElement).options).map(
+      (option) => option.text
+    )
+  ).toEqual(['Top level', 'Under Orphan']);
+  expect(
+    Array.from(
+      (screen.getByLabelText('Parent for Orphan') as HTMLSelectElement).options
+    ).map((option) => option.text)
+  ).toEqual([
+    'Top level',
+    'Current parent (not loaded)',
+    'Under Line',
+    'Under Press',
+    'Under Site',
+  ]);
+  fireEvent.change(screen.getByLabelText('Parent for Press'), {
+    target: { value: 'site' },
+  });
+  expect(apiRequest).toHaveBeenCalledWith('/assets/press', {
+    method: 'PATCH',
+    body: JSON.stringify({ parentId: 'site', version: 3 }),
+  });
+  fireEvent.change(screen.getByLabelText('Parent for Line'), {
+    target: { value: '' },
+  });
+  expect(apiRequest).toHaveBeenCalledWith('/assets/line', {
+    method: 'PATCH',
+    body: JSON.stringify({ parentId: null, version: 3 }),
+  });
+  fireEvent.change(screen.getByLabelText('Asset name'), {
+    target: { value: 'Robot' },
+  });
+  fireEvent.change(screen.getByLabelText('Equipment type'), {
+    target: { value: 'Robot' },
+  });
+  fireEvent.change(screen.getByLabelText('Parent asset'), {
+    target: { value: 'line' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Register asset' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(
+      '/assets',
+      expect.objectContaining({
+        body: JSON.stringify({
+          name: 'Robot',
+          equipmentType: 'Robot',
+          location: '',
+          parentId: 'line',
+        }),
+      })
+    )
+  );
 });
 it('creates a work order and exposes only valid transitions', async () => {
   vi.mocked(apiRequest).mockResolvedValue({});
