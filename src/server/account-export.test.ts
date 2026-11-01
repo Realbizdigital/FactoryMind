@@ -39,6 +39,12 @@ it('downloads every owned record and nothing from other accounts', async () => {
     intervalDays: 30,
     firstDueAt: new Date(fixture.now() + 86400000).toISOString(),
   });
+  await post('/parts', {
+    sku: 'REF-1',
+    name: 'Refractory brick',
+    initialQuantity: 50,
+    unitCost: 2,
+  });
   await post('/assets/' + asset.id + '/telemetry', {
     samples: [
       {
@@ -78,6 +84,11 @@ it('downloads every owned record and nothing from other accounts', async () => {
   expect(document.maintenanceSchedules[0].title).toBe('Inspect burners');
   expect(document.telemetry.items[0].readings).toEqual({ temperature: 1200 });
   expect(document.apiTokens[0].name).toBe('Collector');
+  expect(document.parts[0]).toMatchObject({ sku: 'REF-1', onHand: 50 });
+  expect(document.partTransactions).toMatchObject({
+    truncated: false,
+    items: [{ kind: 'receive', quantity: 50, balanceAfter: 50 }],
+  });
   expect(text).not.toContain(minted.secret);
   expect(text).not.toContain('password_hash');
   expect(text).not.toContain('token_hash');

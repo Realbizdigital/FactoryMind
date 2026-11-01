@@ -283,3 +283,37 @@ it('enforces production run invariants in the schema itself', async () => {
     /CHECK/
   );
 });
+
+it('enforces inventory invariants in the schema itself', () => {
+  const stamp = '2026-10-27T08:00:00.000Z';
+  const part = (sku: string, onHand = 0) =>
+    fixture.db
+      .prepare(
+        "INSERT INTO parts VALUES (?, ?, ?, 'Part', 'each', 1, ?, 0, 0, '', 1, 1, ?, ?)"
+      )
+      .run(crypto.randomUUID(), fixture.alice.id, sku, onHand, stamp, stamp);
+  expect(() => part('A-1')).not.toThrow();
+  expect(() => part('a-1')).toThrow(/UNIQUE/);
+  expect(() => part('B-1', -1)).toThrow(/CHECK/);
+  const id = String(
+    fixture.db.prepare("SELECT id FROM parts WHERE sku = 'A-1'").get()!.id
+  );
+  const movement = (quantity: number, balance: number, kind = 'receive') =>
+    fixture.db
+      .prepare(
+        "INSERT INTO part_transactions VALUES (?, ?, ?, NULL, ?, ?, 1, ?, '', ?)"
+      )
+      .run(
+        crypto.randomUUID(),
+        fixture.alice.id,
+        id,
+        kind,
+        quantity,
+        balance,
+        stamp
+      );
+  expect(() => movement(1, 1)).not.toThrow();
+  expect(() => movement(0, 1)).toThrow(/CHECK/);
+  expect(() => movement(-2, -1)).toThrow(/CHECK/);
+  expect(() => movement(1, 1, 'gift')).toThrow(/CHECK/);
+});

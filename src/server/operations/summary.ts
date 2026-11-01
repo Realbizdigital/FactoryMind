@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { inventorySummary } from './inventory';
 export function dashboardSummary(
   db: DatabaseSync,
   userId: string,
@@ -80,6 +81,7 @@ export function dashboardSummary(
         userId
       ),
     },
+    inventory: inventorySummary(db, userId),
     assets: count(
       'SELECT count(*) AS total FROM assets WHERE user_id = ?',
       userId

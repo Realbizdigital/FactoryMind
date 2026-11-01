@@ -71,6 +71,16 @@ CREATE INDEX production_runs_owner_start ON production_runs(user_id, started_at 
 CREATE INDEX production_runs_asset_start ON production_runs(user_id, asset_id, started_at);
 `,
   },
+  {
+    version: 7,
+    sql: `
+CREATE TABLE parts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), sku TEXT NOT NULL COLLATE NOCASE, name TEXT NOT NULL, unit TEXT NOT NULL, unit_cost REAL NOT NULL CHECK(unit_cost >= 0), on_hand REAL NOT NULL CHECK(on_hand >= 0), reorder_point REAL NOT NULL CHECK(reorder_point >= 0), reorder_quantity REAL NOT NULL CHECK(reorder_quantity >= 0), location TEXT NOT NULL, active INTEGER NOT NULL CHECK(active IN (0,1)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, sku)) STRICT;
+CREATE INDEX parts_owner_name ON parts(user_id, name, id);
+CREATE TABLE part_transactions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), part_id TEXT NOT NULL REFERENCES parts(id), work_order_id TEXT REFERENCES work_orders(id), kind TEXT NOT NULL CHECK(kind IN ('receive','adjust','issue','return')), quantity REAL NOT NULL CHECK(quantity != 0), unit_cost REAL NOT NULL CHECK(unit_cost >= 0), balance_after REAL NOT NULL CHECK(balance_after >= 0), note TEXT NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX part_transactions_part ON part_transactions(user_id, part_id, created_at DESC, id DESC);
+CREATE INDEX part_transactions_order ON part_transactions(user_id, work_order_id, part_id);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

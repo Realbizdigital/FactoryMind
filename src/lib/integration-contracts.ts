@@ -15,6 +15,8 @@ export const integrationScopes = [
   'alerts:write',
   'production:read',
   'production:write',
+  'inventory:read',
+  'inventory:write',
 ] as const;
 export type IntegrationScope = (typeof integrationScopes)[number];
 export const tokenCreateSchema = z
