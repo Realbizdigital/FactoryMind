@@ -402,6 +402,8 @@ export const scheduleFiltersSchema = paginationSchema
   .strict();
 export type ScheduleInput = z.infer<typeof scheduleSchema>;
 const meterValue = z.number().finite().min(0).max(1e12);
+/** At least 0.001 so that adding an interval always moves a counter of up to 1e12. */
+const meterInterval = z.number().finite().min(0.001).max(1e12);
 /** Maintenance due every `interval` units of a telemetry counter (run hours, cycles...). */
 export const meterPlanSchema = z
   .object({
@@ -411,7 +413,7 @@ export const meterPlanSchema = z
     priority: priorityLevel.default('medium'),
     maintenanceType: plannedType.default('preventive'),
     metric: z.string().trim().min(1).max(64),
-    interval: meterValue.refine((value) => value > 0, 'Must be above zero.'),
+    interval: meterInterval,
     lead: meterValue.default(0),
     /** Counter value of the first service; default the latest reading plus one interval. */
     nextDue: meterValue.optional(),
@@ -429,9 +431,7 @@ export const meterPlanPatchSchema = z
     description: z.string().max(4000).optional(),
     priority: priorityLevel.optional(),
     maintenanceType: plannedType.optional(),
-    interval: meterValue
-      .refine((value) => value > 0, 'Must be above zero.')
-      .optional(),
+    interval: meterInterval.optional(),
     lead: meterValue.optional(),
     nextDue: meterValue.optional(),
     active: z.boolean().optional(),

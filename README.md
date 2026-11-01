@@ -310,7 +310,7 @@ The command changes nothing unless every value opens. At startup the server logs
 npm run db:verify-audit
 ```
 
-Prints one line per account with `verified`, the number of events checked, the first broken link if any, and the head hash, then a summary; it exits unsuccessfully when any chain is broken. Keep the head hashes from scheduled runs outside the database to detect a rebuilt chain or removed newest events.
+Prints one line per account with `verified`, the number of events checked, the first broken link if any, and the head hash, then a summary; it exits unsuccessfully when any chain is broken. Each prune appends an `audit.pruned` event that names the new anchor, and verification fails with `unattested_anchor` when the anchor does not match it. Keep the head hashes from scheduled runs outside the database, and compare `audit.pruned` events with your prune schedule, to detect a rebuilt chain, removed newest events or a forged prune record.
 
 ### Two-factor lockout recovery
 
@@ -539,7 +539,7 @@ This is a functioning account backend, not a complete enterprise identity servic
 - Use one durable SQLite host. High write volume, multiple hosts, shared organizations or advanced recovery need a separate database/deployment design.
 - No SSO, verification email, password recovery, administrator console, service-account tokens, organization hierarchy beyond one workspace per owner, email or chat notifications (webhooks are signed HTTP only), distributed queue, socket streaming or industrial connector is implemented.
 - Metric names/units are caller-defined. Numeric validation does not establish calibration, provenance or trusted sensor identity.
-- Audit rows are hash-chained per account, so edits, insertions and deletions of past events show up in `npm run db:verify-audit`, but they share the database: someone with write access can rebuild a whole chain or drop the newest events unless the head hash is kept elsewhere. They are not a compliance-grade immutable ledger.
+- Audit rows are hash-chained per account, so edits, insertions and deletions of past events show up in `npm run db:verify-audit`, but they share the database: someone with write access can rebuild a whole chain, drop the newest events or append a forged prune record unless the head hash is kept elsewhere and prune events are reviewed. They are not a compliance-grade immutable ledger.
 - Dependency advisories change over time. Run the blocking audit and review the latest CI result before deployment.
 - Host filesystem access can reveal the database/environment; secure the deployment boundary and backup copies.
 

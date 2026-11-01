@@ -138,6 +138,26 @@ describe('failure catalogue', () => {
     expect(
       (await data(fixture.request('/work-orders/' + order.id))).failure
     ).toMatchObject({ causeCode: 'SEAL-DRY' });
+    // Re-saving the report, as the form does, keeps it and records the rest.
+    const resaved = await data(
+      send(
+        '/work-orders/' + order.id,
+        {
+          problemCode: null,
+          causeCode: 'seal-dry',
+          remedyCode: 'REPLACE',
+          downtimeMinutes: 30,
+          version: order.version,
+        },
+        'PATCH'
+      )
+    );
+    expect(resaved.failure).toEqual({
+      problemCode: null,
+      causeCode: 'SEAL-DRY',
+      remedyCode: 'REPLACE',
+      downtimeMinutes: 30,
+    });
   });
 
   it('records, keeps and clears the failure report through PATCH', async () => {

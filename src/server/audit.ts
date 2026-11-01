@@ -127,22 +127,44 @@ function chainHead(db: DatabaseSync, userId: string) {
 
 export type ChainProblem = {
   seq: number;
-  reason: 'missing' | 'altered' | 'relinked';
+  reason: 'missing' | 'altered' | 'relinked' | 'unattested_anchor';
 };
-/**
- * Recompute an account's chain from its anchor. Reports the first event that is missing
- * (a gap in the sequence), altered (its content no longer matches its hash) or relinked
- * (it no longer points at its predecessor), and the head to compare with a copy kept
- * outside the database: truncating the newest events is only visible that way.
- */
-export function verifyAuditChain(db: DatabaseSync, userId: string) {
-  const anchor = db
+export type ChainReport = {
+  verified: boolean;
+  checked: number;
+  anchor: { seq: number; hash: string } | null;
+  head: { seq: number; hash: string } | null;
+  problem: ChainProblem | null;
+  unchainedEvents: number;
+};
+/** The event every prune appends to the chain, naming the anchor it left behind. */
+export const PRUNE_EVENT = 'audit.pruned';
+
+function anchorOf(db: DatabaseSync, userId: string) {
+  const row = db
     .prepare('SELECT seq, hash FROM audit_anchors WHERE user_id = ?')
     .get(userId);
-  let expected = anchor ? Number(anchor.seq) + 1 : 1;
-  let previous = anchor ? String(anchor.hash) : GENESIS_HASH;
+  return row ? { seq: Number(row.seq), hash: String(row.hash) } : null;
+}
+
+/**
+ * Recompute an account's chain from its anchor, pausing (yielding) after each page. Reports
+ * the first event that is missing (a gap in the sequence), altered (its content no longer
+ * matches its hash) or relinked (it no longer points at its predecessor), and an anchor
+ * that no `audit.pruned` event in the chain vouches for: moving the anchor and deleting
+ * the events before it is not mistaken for retention. Returns the head to compare with a
+ * copy kept outside the database: truncating the newest events is only visible that way.
+ */
+function* walkChain(
+  db: DatabaseSync,
+  userId: string
+): Generator<undefined, ChainReport> {
+  const anchor = anchorOf(db, userId);
+  let expected = anchor ? anchor.seq + 1 : 1;
+  let previous = anchor ? anchor.hash : GENESIS_HASH;
   let checked = 0;
   let problem: ChainProblem | null = null;
+  let attested: { seq: number; hash: string } | null = null;
   const page = db.prepare(
     'SELECT * FROM audit_events WHERE user_id = ? AND seq IS NOT NULL AND seq >= ? ORDER BY seq LIMIT 5000'
   );
@@ -159,12 +181,13 @@ export function verifyAuditChain(db: DatabaseSync, userId: string) {
         problem = { seq, reason: 'relinked' };
         break scan;
       }
+      const metadataJson = String(row.metadata_json);
       const hash = linkHash(previous, {
         seq,
         userId,
         event: String(row.event),
         resourceId: row.resource_id === null ? null : String(row.resource_id),
-        metadataJson: String(row.metadata_json),
+        metadataJson,
         createdAt: String(row.created_at),
         actorId: row.actor_id === null ? null : String(row.actor_id),
       });
@@ -172,11 +195,26 @@ export function verifyAuditChain(db: DatabaseSync, userId: string) {
         problem = { seq, reason: 'altered' };
         break scan;
       }
+      if (String(row.event) === PRUNE_EVENT) {
+        const metadata = JSON.parse(metadataJson);
+        attested = {
+          seq: Number(metadata.throughSeq),
+          hash: String(metadata.anchorHash),
+        };
+      }
       previous = hash;
       expected += 1;
       checked += 1;
     }
+    yield;
   }
+  // The newest prune record must name the anchor in use.
+  if (
+    !problem &&
+    anchor &&
+    (attested?.seq !== anchor.seq || attested.hash !== anchor.hash)
+  )
+    problem = { seq: anchor.seq, reason: 'unattested_anchor' };
   const unchained = Number(
     db
       .prepare(
@@ -187,11 +225,44 @@ export function verifyAuditChain(db: DatabaseSync, userId: string) {
   return {
     verified: problem === null,
     checked,
-    anchor: anchor
-      ? { seq: Number(anchor.seq), hash: String(anchor.hash) }
-      : null,
+    anchor,
     head: problem ? null : { seq: expected - 1, hash: previous },
     problem,
     unchainedEvents: unchained,
   };
+}
+
+/** Verify an account's chain in one go (command-line tools and tests). */
+export function verifyAuditChain(db: DatabaseSync, userId: string) {
+  const walk = walkChain(db, userId);
+  for (;;) {
+    const step = walk.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * Verify without holding the event loop: the server yields between pages of 5000 events,
+ * so a long chain does not stall other requests. A prune that runs meanwhile can remove
+ * rows ahead of the walk; when the anchor moved during a failed run, it runs once more.
+ */
+export async function verifyAuditChainInBackground(
+  db: DatabaseSync,
+  userId: string
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    const before = anchorOf(db, userId);
+    const walk = walkChain(db, userId);
+    let step = walk.next();
+    while (!step.done) {
+      await new Promise((resolve) => setImmediate(resolve));
+      step = walk.next();
+    }
+    if (
+      step.value.verified ||
+      attempt > 0 ||
+      anchorOf(db, userId)?.seq === before?.seq
+    )
+      return step.value;
+  }
 }
