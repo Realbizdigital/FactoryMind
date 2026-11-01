@@ -75,7 +75,7 @@ Browser and server reports are separate destinations. Existing local history is 
 
 ## Published private releases
 
-Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). The v0.3.0 container is `ghcr.io/realbizdigital/factorymind:v0.3.0`; repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
+Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). Each release tag publishes `ghcr.io/realbizdigital/factorymind:<tag>` (for example `v0.6.0`); repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
 
 Release assets include the database CLI, its license and `SHA256SUMS`. Download them into the same directory and verify with `sha256sum --check SHA256SUMS` before use. Release CI pulls the uploaded image by digest and checks its version/source labels. This publishes software artifacts; running a production host, configuring HTTPS and protecting persistent data remain operator responsibilities.
 
@@ -286,6 +286,15 @@ Backup uses SQLite VACUUM INTO to produce a consistent copy including committed 
 
 These are backup/integrity tools, not automatic disaster recovery or encrypted backup hosting.
 
+### Two-factor lockout recovery
+
+```sh
+# The person lost their authenticator and every recovery code
+npm run db:reset-mfa -- person@example.com
+```
+
+This turns two-factor authentication off for that account, deletes its recovery codes and signs out all its sessions; the person signs in with their password and enrols again. It is audited as `mfa.reset_by_operator`. Confirm the person's identity out of band first: whoever can run this command can remove the second factor from any account.
+
 ### Retention maintenance
 
 ```sh
@@ -297,7 +306,7 @@ npm run db:prune
 npm run db:prune -- 180
 ```
 
-Pruning permanently removes selected old telemetry/audit rows, old telemetry batch replay markers and resolved alerts older than the window. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
+Pruning permanently removes selected old telemetry/audit rows, old telemetry batch replay markers, resolved alerts and finished webhook deliveries older than the window. Back up first and verify the policy. Reports, accounts, assets and work orders are not pruned. No scheduler is installed; run maintenance through your controlled operations mechanism. Account caps prevent indefinite growth between runs.
 
 ## Request limits
 

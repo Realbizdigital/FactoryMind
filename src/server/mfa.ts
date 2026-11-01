@@ -419,3 +419,30 @@ export function revokeSession(
     };
   });
 }
+
+/**
+ * Operator recovery for an account that lost both its authenticator and its recovery
+ * codes: turns the second factor off and signs out every session, so the person signs in
+ * with their password and enrols again. Run from the database CLI, never over HTTP.
+ */
+export function operatorResetMfa(
+  db: DatabaseSync,
+  email: string,
+  now = Date.now()
+) {
+  return transaction(db, () => {
+    const row = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    if (!row) throw new Error('No account uses that email address.');
+    const id = String(row.id);
+    const wasEnabled = mfaEnabled(db, id);
+    db.prepare(
+      'UPDATE users SET totp_secret = NULL, totp_pending_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE id = ?'
+    ).run(id);
+    db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(id);
+    const signedOut = Number(
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id).changes
+    );
+    audit(db, id, 'mfa.reset_by_operator', id, { wasEnabled, signedOut }, now);
+    return { status: 'reset', wasEnabled, signedOut };
+  });
+}

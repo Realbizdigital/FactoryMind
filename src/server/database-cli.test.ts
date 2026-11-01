@@ -64,3 +64,34 @@ it('refuses unsupported commands and invalid retention windows', async () => {
     stderr: expect.stringContaining('Retention days'),
   });
 }, 20000);
+it('lets an operator reset two-factor authentication for a locked-out account', async () => {
+  const db = openDatabase(path.join(directory, 'test.sqlite'));
+  db.prepare(
+    "INSERT INTO users (id, email, name, password_hash, created_at, totp_secret, totp_enabled_at) VALUES ('u1', 'locked@example.test', 'Locked', 'hash', '2026-01-01', 'JBSWY3DPEHPK3PXP', '2026-01-01')"
+  ).run();
+  db.prepare(
+    "INSERT INTO sessions (token_hash, user_id, created_ms, expires_ms, id) VALUES ('h1', 'u1', 0, 9999999999999, 's1')"
+  ).run();
+  db.close();
+  expect(
+    JSON.parse((await command('reset-mfa', 'LOCKED@example.test')).stdout)
+  ).toEqual({ status: 'reset', wasEnabled: true, signedOut: 1 });
+  const check = openDatabase(path.join(directory, 'test.sqlite'));
+  expect(
+    check.prepare('SELECT totp_secret, totp_enabled_at FROM users').get()
+  ).toEqual({ totp_secret: null, totp_enabled_at: null });
+  expect(
+    check
+      .prepare(
+        "SELECT event FROM audit_events WHERE event = 'mfa.reset_by_operator'"
+      )
+      .all()
+  ).toHaveLength(1);
+  check.close();
+  await expect(command('reset-mfa', 'nobody@example.test')).rejects.toThrow(
+    /No account uses that email address/
+  );
+  await expect(command('reset-mfa')).rejects.toThrow(
+    /Provide the account email/
+  );
+}, 30000);
