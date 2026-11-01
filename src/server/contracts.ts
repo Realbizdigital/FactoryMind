@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { analysisDraftSchema, recordSchema } from '@/lib/analysis-history';
 import { IMPORT_CSV_LIMIT } from '@/lib/csv';
+import type { ConfidenceLevel } from '@/lib/reliability-growth';
 export const idSchema = z.string().uuid();
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 export const passwordSchema = z.string().min(12).max(128);
@@ -240,6 +241,27 @@ export const weibullFiltersSchema = z
       path: ['correctiveCost'],
     }
   );
+export const growthFiltersSchema = z
+  .object({
+    assetId: idSchema.optional(),
+    /** Pool every asset of this equipment type on one operating-time axis. */
+    equipmentType: z.string().trim().min(1).max(100).optional(),
+    problemCode: failureCodeValue.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    /** Two-sided level of the interval for β; one minus it is the test's significance. */
+    confidence: z
+      .enum(['0.8', '0.9', '0.95', '0.99'])
+      .default('0.9')
+      .transform((value) => Number(value) as ConfidenceLevel),
+    horizonDays: z.coerce.number().int().min(1).max(366).default(30),
+  })
+  .strict()
+  .refine((data) => !(data.assetId && data.equipmentType), {
+    message:
+      'Choose assetId, equipmentType or neither for the whole workspace.',
+    path: ['assetId'],
+  });
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
