@@ -57,7 +57,7 @@ export type MaintenanceCostReport = {
   byType: (CostTotals & { maintenanceType: string })[];
 };
 
-function labor(row: Record<string, unknown>): LaborEntry {
+export function laborRow(row: Record<string, unknown>): LaborEntry {
   const hours = Number(row.hours);
   const hourlyRate = Number(row.hourly_rate);
   return {
@@ -261,7 +261,7 @@ export function orderCosts(
       'SELECT * FROM labor_entries WHERE user_id = ? AND work_order_id = ? ORDER BY performed_at, created_at, id'
     )
     .all(userId, orderId)
-    .map(labor);
+    .map(laborRow);
   return {
     workOrderId: orderId,
     parts,

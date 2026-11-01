@@ -45,6 +45,16 @@ it('downloads every owned record and nothing from other accounts', async () => {
     initialQuantity: 50,
     unitCost: 2,
   });
+  const order = (await (await fixture.request('/work-orders')).json()).data
+    .items[0];
+  await post('/work-orders/' + order.id + '/labor', {
+    technician: 'Ana',
+    hours: 1.5,
+    hourlyRate: 30,
+  });
+  await post('/work-orders/' + order.id + '/checklist', {
+    description: 'Cool kiln below 50 C',
+  });
   await post('/assets/' + asset.id + '/telemetry', {
     samples: [
       {
@@ -88,6 +98,22 @@ it('downloads every owned record and nothing from other accounts', async () => {
   expect(document.partTransactions).toMatchObject({
     truncated: false,
     items: [{ kind: 'receive', quantity: 50, balanceAfter: 50 }],
+  });
+  expect(document.laborEntries).toMatchObject({
+    truncated: false,
+    items: [{ workOrderId: order.id, technician: 'Ana', hours: 1.5 }],
+  });
+  expect(document.checklistItems).toMatchObject({
+    truncated: false,
+    items: [
+      {
+        workOrderId: order.id,
+        position: 1,
+        description: 'Cool kiln below 50 C',
+        required: true,
+        doneAt: null,
+      },
+    ],
   });
   expect(text).not.toContain(minted.secret);
   expect(text).not.toContain('password_hash');

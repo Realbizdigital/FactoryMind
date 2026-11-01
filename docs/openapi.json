@@ -8582,6 +8582,113 @@
                       },
                       "required": ["truncated", "items"],
                       "additionalProperties": false
+                    },
+                    "productionRuns": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProductionRun"
+                      }
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Part"
+                      }
+                    },
+                    "partTransactions": {
+                      "type": "object",
+                      "properties": {
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "maxItems": 20000,
+                          "items": {
+                            "$ref": "#/components/schemas/PartTransaction"
+                          }
+                        }
+                      },
+                      "required": ["truncated", "items"],
+                      "additionalProperties": false
+                    },
+                    "laborEntries": {
+                      "type": "object",
+                      "properties": {
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "maxItems": 20000,
+                          "items": {
+                            "$ref": "#/components/schemas/LaborEntry"
+                          }
+                        }
+                      },
+                      "required": ["truncated", "items"],
+                      "additionalProperties": false
+                    },
+                    "checklistItems": {
+                      "type": "object",
+                      "properties": {
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "items": {
+                          "type": "array",
+                          "maxItems": 20000,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "workOrderId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "position": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "description": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "required": {
+                                "type": "boolean"
+                              },
+                              "done": {
+                                "type": "boolean"
+                              },
+                              "doneAt": {
+                                "type": ["string", "null"],
+                                "format": "date-time",
+                                "description": "First time the step was ticked; kept when ticked again."
+                              },
+                              "note": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "workOrderId",
+                              "id",
+                              "position",
+                              "description",
+                              "required",
+                              "done",
+                              "doneAt",
+                              "note"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["truncated", "items"],
+                      "additionalProperties": false
                     }
                   }
                 }
