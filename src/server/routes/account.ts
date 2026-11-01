@@ -1,6 +1,7 @@
 import { exportAccount } from '../account-export';
 import { ApiError } from '../errors';
 import { json } from '../http';
+import { securityPosture } from '../security-posture';
 import { workspaceSnapshot } from '../workspace-snapshot';
 import type { Route } from '../routing';
 
@@ -42,6 +43,17 @@ export const accountRoutes: Route[] = [
         team: 'member',
         handle: ({ db, user, role, now, requestId }) =>
           json(workspaceSnapshot(db, user.id, now, role), requestId),
+      },
+    },
+  },
+  {
+    pattern: 'account/security-posture',
+    operations: {
+      GET: {
+        access: 'session',
+        team: 'admin',
+        handle: ({ db, user, role, now, requestId }) =>
+          json(securityPosture(db, user.id, role, now), requestId),
       },
     },
   },

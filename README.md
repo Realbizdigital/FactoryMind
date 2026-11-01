@@ -56,6 +56,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Maintenance cost        | Parts and labor booked to work orders; cost by order, asset and maintenance type                                                                      | Recorded costs and rates; not an accounting system           |
 | Accounts                | Invited registration, hashed passwords, TOTP two-factor authentication with recovery codes, session list and remote sign-out, password change         | No verification email, recovery email or SSO                 |
 | Teams                   | Shared workspaces with admin, planner, technician and viewer roles; one-time invitations; per-member audit attribution; optional mandatory two-factor | One workspace per owner account; no SSO or SCIM provisioning |
+| Security posture        | Ranked findings with fixes for owners and admins: two-factor coverage, token, webhook, secret and invitation hygiene; score and grade                 | Point-in-time and read-only; no alerts or enforcement        |
 | Operations              | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics                                                                   | Single-host persistent SQLite, not horizontal scaling        |
 | Data portability        | Account JSON export of every owned record (bounded telemetry and audit history)                                                                       | Export only; no import of the export format                  |
 
@@ -181,6 +182,10 @@ Only summaries and metrics are retained. Clearing site storage, changing browser
 7. Use the attention cards to identify overdue/critical work, upcoming deadlines, unscheduled maintenance and assets without telemetry recorded in the past 24 hours. Cards cover the entire account, even when the list only shows its newest 100 records. See [maintenance filters and indicator definitions](docs/API.md#maintenance-attention-and-telemetry-freshness).
 
 UI lists show the newest 100 resources; recent telemetry shows 10 samples. The API provides further pages. Server CSV export includes all matching account reports up to the 5000-report account cap.
+
+### Security posture
+
+Owners and admins see a **Security posture** panel on the account page: a score out of 100, a grade from A to F and the findings ranked by severity, each saying what was found and how to fix it. It covers two-factor authentication for the owner and members, unused, broad and expiring API tokens, webhooks disabled by failures or with old or unreadable signing secrets, secrets stored without encryption, lingering and admin invitations, the owner's session count and audit events from before the hash chain. Select **Refresh security posture** after fixing something. Some fixes belong to the server operator, such as setting the encryption key or pruning old audit history; those findings say so. The report never contains secrets and names the owner's API tokens and webhooks only to the owner. See the [checks and scoring](docs/API.md#security-posture).
 
 ### Capacity formulas
 

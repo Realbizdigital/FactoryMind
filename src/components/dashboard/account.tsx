@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { IntegrationTokens } from './integration-tokens';
 import { Webhooks } from './webhooks';
 import { SecuritySettings } from './security-settings';
+import { SecurityPosture } from './security-posture';
 import {
   TeamManagement,
   WorkspaceSwitcher,
@@ -186,6 +187,11 @@ export function AccountPanel() {
             </CardContent>
           </Card>
           <WorkspaceSwitcher active={workspace} />
+          {(!workspace ||
+            workspace.role === 'owner' ||
+            workspace.role === 'admin') && (
+            <SecurityPosture key={workspace?.ownerId ?? user.id} />
+          )}
           {workspace &&
             (workspace.role === 'owner' || workspace.role === 'admin') && (
               <TeamManagement key={workspace.ownerId} active={workspace} />

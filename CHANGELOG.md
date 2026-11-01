@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Security
+
+- Add a workspace security posture report: GET /account/security-posture, for owners and admins in a browser session, reviews two-factor coverage of the owner and members, unused, broad and expiring API tokens, webhooks disabled by failures or with old or unreadable signing secrets, secrets stored without encryption, lingering and admin invitations, an owner at the session limit and audit events from before the hash chain. Findings are ranked by severity with the exact fix, scored out of 100 with per-severity caps and graded A to F; the account page shows them with a refresh button. Read-only with bounded queries; it never returns secrets, token values or hashes, and admins get counts rather than the owner's token and webhook names. No migration.
+
 ## 0.7.0 - 2026-11-01
 
 Reliability engineering and evidence. Maintenance teams can code what failed and why, rank failure modes, service equipment by usage instead of the calendar, prove the audit trail is intact and keep server-readable secrets encrypted on disk.

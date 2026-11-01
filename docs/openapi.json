@@ -18919,6 +18919,154 @@
         "x-workspace-roles": ["admin", "planner"],
         "description": "Allowed 20 times per workspace per hour."
       }
+    },
+    "/api/v1/account/security-posture": {
+      "get": {
+        "operationId": "get_account_security_posture",
+        "summary": "Ranked security findings for this workspace, with a score and grade",
+        "tags": ["Accounts"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PostureReport"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "Session only, for the owner and admins. Read-only: computed on each request from the workspace two-factor settings, API tokens, webhooks, stored secrets, invitations, the owner's sessions and the audit chain. Never returns secrets, token values or hashes.",
+        "x-workspace-access": "admin"
+      }
     }
   },
   "components": {
@@ -24415,6 +24563,114 @@
           "problem",
           "unchainedEvents"
         ],
+        "additionalProperties": false
+      },
+      "PostureFinding": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "owner-mfa-off",
+              "members-mfa-off",
+              "team-mfa-optional",
+              "tokens-unused",
+              "tokens-broad",
+              "tokens-expiring",
+              "webhooks-disabled",
+              "webhook-secrets-stale",
+              "webhook-secrets-unreadable",
+              "secrets-unencrypted",
+              "invitations-stale",
+              "invitations-admin",
+              "owner-sessions-many",
+              "audit-unchained"
+            ],
+            "description": "Stable identifier of the check that raised the finding."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "high", "medium", "low"]
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "What was found. Names the owner's API tokens and webhooks only when the owner asks; members are named for admins too."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many members, tokens, webhooks, secrets, invitations, sessions or events are affected."
+          },
+          "remediation": {
+            "type": "string",
+            "description": "Who fixes it and how."
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "title",
+          "detail",
+          "count",
+          "remediation"
+        ],
+        "additionalProperties": false
+      },
+      "PostureReport": {
+        "type": "object",
+        "properties": {
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "100 less each finding: critical 40 (at most 80 in total), high 20 (40), medium 10 (30), low 3 (10)."
+          },
+          "grade": {
+            "type": "string",
+            "enum": ["A", "B", "C", "D", "F"],
+            "description": "A from 90, B from 75, C from 60, D from 40, otherwise F."
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "findings": {
+            "type": "array",
+            "maxItems": 14,
+            "items": {
+              "$ref": "#/components/schemas/PostureFinding"
+            },
+            "description": "Ranked by severity, then by count, largest first."
+          },
+          "passed": {
+            "type": "array",
+            "maxItems": 14,
+            "items": {
+              "type": "string",
+              "enum": [
+                "owner-mfa-off",
+                "members-mfa-off",
+                "team-mfa-optional",
+                "tokens-unused",
+                "tokens-broad",
+                "tokens-expiring",
+                "webhooks-disabled",
+                "webhook-secrets-stale",
+                "webhook-secrets-unreadable",
+                "secrets-unencrypted",
+                "invitations-stale",
+                "invitations-admin",
+                "owner-sessions-many",
+                "audit-unchained"
+              ]
+            },
+            "description": "Checks that found nothing, in report order."
+          }
+        },
+        "required": ["score", "grade", "checkedAt", "findings", "passed"],
         "additionalProperties": false
       }
     }

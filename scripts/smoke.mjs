@@ -544,6 +544,7 @@ try {
     body: { title: 'Member inspection' },
   });
   assert.equal(memberOrder.response.status, 201);
+  const memberCookie = cookie;
   cookie = ownerCookie;
   const attributed = await request('/audit?limit=5');
   assert.ok(
@@ -553,6 +554,20 @@ try {
         item.actorName === 'Team member fixture'
     )
   );
+  // The owner sees what to fix in the shared workspace; a technician may not look.
+  const posture = await request('/account/security-posture');
+  assert.equal(posture.response.status, 200);
+  assert.ok(posture.data.score >= 0 && posture.data.score <= 100);
+  const raised = posture.data.findings.map((finding) => finding.id);
+  assert.ok(raised.includes('owner-mfa-off'));
+  assert.ok(raised.includes('team-mfa-optional'));
+  assert.ok(!JSON.stringify(posture.data).includes('whsec_'));
+  cookie = memberCookie;
+  assert.equal(
+    (await request('/account/security-posture')).error.code,
+    'ROLE_FORBIDDEN'
+  );
+  cookie = ownerCookie;
   // Two-factor sign-in on a second account, without disturbing the first session.
   const firstCookie = cookie;
   const guarded = `smoke-mfa-${randomUUID()}@example.test`;
@@ -610,7 +625,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, audit chain, webhooks, team roles and attribution, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, audit chain, webhooks, team roles and attribution, security posture, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

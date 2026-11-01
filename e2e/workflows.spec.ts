@@ -268,6 +268,13 @@ test('account workspace registers assets, stores telemetry and manages work orde
     page.getByRole('list', { name: 'Pending invitations' })
   ).toContainText('viewer invitation');
   await page.getByRole('button', { name: 'Forget displayed code' }).click();
+  await page.getByRole('button', { name: 'Refresh security posture' }).click();
+  await expect(page.getByText('Security posture checked again.')).toBeVisible();
+  const findings = page.getByRole('list', { name: 'Security findings' });
+  await expect(findings).toContainText(
+    'The workspace owner has no two-factor authentication'
+  );
+  await expect(page.getByText(/^Score \d+ of 100$/)).toBeVisible();
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
