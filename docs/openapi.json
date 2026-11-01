@@ -18042,6 +18042,243 @@
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
+    "/api/v1/reliability/weibull": {
+      "get": {
+        "operationId": "get_reliability_weibull",
+        "summary": "Weibull life analysis and the cheapest age-replacement interval",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Analyse one owned asset. Give exactly one of assetId and equipmentType."
+          },
+          {
+            "in": "query",
+            "name": "equipmentType",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "description": "Pool every asset of this equipment type as identical items."
+          },
+          {
+            "in": "query",
+            "name": "problemCode",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{2,20}$"
+            },
+            "required": false,
+            "description": "Analyse one failure mode; failures of other modes end lives as suspensions."
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: until minus 1096 days; range up to 3653 days."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "preventiveCost",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000
+            },
+            "required": false,
+            "description": "Cost of a planned replacement. Give both costs or neither."
+          },
+          {
+            "in": "query",
+            "name": "correctiveCost",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000
+            },
+            "required": false,
+            "description": "Cost of a failure, including lost output. Give both costs or neither."
+          },
+          {
+            "in": "query",
+            "name": "ages",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+(\\.\\d+)?(,\\d+(\\.\\d+)?){0,5}$",
+              "default": "168,720,2160,8760"
+            },
+            "required": false,
+            "description": "Up to six comma-separated ages in hours (above 0, at most 1000000) for survival percentages."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WeibullAnalysis"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Fits a two-parameter Weibull distribution to lives traced from completed work orders: a failure is a completed order that is corrective or has a problem code, a completed preventive order ends a life as a suspension, and so does the time from the last renewal to until. Reports median-rank regression and maximum likelihood fits, the headline fit (likelihood from 10 failures), MTTF, B10 life, survival, the failure pattern and, with both costs, the age-replacement interval of least cost. At most 20,000 orders are read.",
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
     "/api/v1/meter-plans": {
       "get": {
         "operationId": "get_meter_plans",
@@ -24209,6 +24446,269 @@
           }
         },
         "required": ["by", "window", "totals", "vitalFew", "rows", "truncated"],
+        "additionalProperties": false
+      },
+      "WeibullAnalysis": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "assetId": {
+                "type": ["string", "null"],
+                "format": "uuid"
+              },
+              "equipmentType": {
+                "type": ["string", "null"]
+              },
+              "problemCode": {
+                "type": ["string", "null"]
+              },
+              "assets": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Assets registered by until."
+              }
+            },
+            "required": ["assetId", "equipmentType", "problemCode", "assets"],
+            "additionalProperties": false
+          },
+          "window": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Where lives are traced from: the oldest order read when truncated."
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["since", "until"],
+            "additionalProperties": false
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "failures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "suspensions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "excluded": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Orders with no life of their own: reported while earlier work was unfinished or before the window."
+              },
+              "ordersRead": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "More than 20,000 orders matched; the oldest were left out."
+              }
+            },
+            "required": [
+              "failures",
+              "suspensions",
+              "excluded",
+              "ordersRead",
+              "truncated"
+            ],
+            "additionalProperties": false
+          },
+          "status": {
+            "type": "string",
+            "enum": ["fitted", "insufficient-data"],
+            "description": "A fit needs at least 3 failures with distinct lives."
+          },
+          "regression": {
+            "type": ["object", "null"],
+            "properties": {
+              "beta": {
+                "type": "number",
+                "description": "Shape."
+              },
+              "eta": {
+                "type": "number",
+                "description": "Scale in hours."
+              },
+              "rSquared": {
+                "type": "number",
+                "description": "Of the probability plot."
+              }
+            },
+            "required": ["beta", "eta", "rSquared"],
+            "additionalProperties": false,
+            "description": "Median-rank regression of X on Y with Bernard's ranks and Johnson's adjustment for suspensions."
+          },
+          "likelihood": {
+            "type": ["object", "null"],
+            "properties": {
+              "beta": {
+                "type": "number",
+                "description": "Shape."
+              },
+              "eta": {
+                "type": "number",
+                "description": "Scale in hours."
+              },
+              "logLikelihood": {
+                "type": "number"
+              }
+            },
+            "required": ["beta", "eta", "logLikelihood"],
+            "additionalProperties": false,
+            "description": "Maximum likelihood with right censoring; null when the shape falls outside 0.01-100."
+          },
+          "headline": {
+            "type": ["object", "null"],
+            "properties": {
+              "beta": {
+                "type": "number",
+                "description": "Shape."
+              },
+              "eta": {
+                "type": "number",
+                "description": "Scale in hours."
+              },
+              "method": {
+                "type": "string",
+                "enum": ["median-rank-regression", "maximum-likelihood"]
+              }
+            },
+            "required": ["beta", "eta", "method"],
+            "additionalProperties": false
+          },
+          "derived": {
+            "type": ["object", "null"],
+            "properties": {
+              "mttfHours": {
+                "type": "number"
+              },
+              "b10Hours": {
+                "type": "number",
+                "description": "Age by which 10% have failed."
+              },
+              "survival": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hours": {
+                      "type": "number"
+                    },
+                    "percent": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["hours", "percent"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["mttfHours", "b10Hours", "survival"],
+            "additionalProperties": false
+          },
+          "pattern": {
+            "type": ["string", "null"],
+            "enum": ["infant-mortality", "random", "wear-out", null],
+            "description": "Beta below 0.95, 0.95-1.05, above 1.05."
+          },
+          "interpretation": {
+            "type": "string"
+          },
+          "interval": {
+            "type": ["object", "null"],
+            "properties": {
+              "recommended": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": ["string", "null"],
+                "description": "Why no interval is recommended: beta of 1 or less, a failure no dearer than a planned replacement, or a saving under 1%."
+              },
+              "hours": {
+                "type": ["number", "null"],
+                "description": "Replacement age in hours in service."
+              },
+              "days": {
+                "type": ["number", "null"]
+              },
+              "costRate": {
+                "type": ["number", "null"],
+                "description": "Cost per hour when replacing at that age or at failure."
+              },
+              "runToFailureCostRate": {
+                "type": "number",
+                "description": "correctiveCost divided by MTTF."
+              },
+              "savingPercent": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": [
+              "recommended",
+              "reason",
+              "hours",
+              "days",
+              "costRate",
+              "runToFailureCostRate",
+              "savingPercent"
+            ],
+            "additionalProperties": false,
+            "description": "Null without both costs or without a fit."
+          },
+          "plot": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hours": {
+                      "type": "number"
+                    },
+                    "unreliability": {
+                      "type": "number",
+                      "description": "Median rank."
+                    }
+                  },
+                  "required": ["hours", "unreliability"],
+                  "additionalProperties": false
+                }
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": ["points", "truncated"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "scope",
+          "window",
+          "data",
+          "status",
+          "regression",
+          "likelihood",
+          "headline",
+          "derived",
+          "pattern",
+          "interpretation",
+          "interval",
+          "plot"
+        ],
         "additionalProperties": false
       },
       "MeterPlanCreate": {

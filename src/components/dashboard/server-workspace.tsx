@@ -14,6 +14,7 @@ import { InventorySection } from './workspace/inventory';
 import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import { FailureParetoSection } from './workspace/failure-pareto';
 import { MeterPlansSection } from './workspace/meter-plans';
+import { WeibullSection } from './workspace/weibull';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -275,6 +276,12 @@ export function ServerWorkspace() {
           <ReliabilitySection assets={assets} />
           <MaintenanceCostsSection assets={assets} />
           <FailureParetoSection assets={assets} />
+          <WeibullSection
+            assets={assets}
+            failureCodes={failureCodes}
+            busy={busy}
+            perform={perform}
+          />
           <InventorySection parts={parts} busy={busy} perform={perform} />
           <ProductionSection assets={assets} busy={busy} perform={perform} />
           <OeeReportSection assets={assets} />

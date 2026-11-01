@@ -360,6 +360,14 @@ test('usage-based plans open work from telemetry and coded failures reach the Pa
   const pareto = page.getByRole('table', { name: 'Failures by failure mode' });
   await expect(pareto).toContainText('LEAK - Leak');
   await expect(pareto).toContainText('100% (cumulative 100%)');
+  // One failure is too few for a life distribution; the panel says so.
+  await page
+    .getByLabel('Weibull scope')
+    .selectOption({ label: 'Browser compressor' });
+  await page.getByRole('button', { name: 'Analyse life data' }).click();
+  await expect(
+    page.getByText(/^1 failure with a measurable life found/)
+  ).toBeVisible();
   const audit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

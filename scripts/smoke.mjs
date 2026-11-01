@@ -425,6 +425,37 @@ try {
   assert.equal(serviced[0].meterDue, 100);
   const pareto = await request('/reliability/pareto');
   assert.equal(pareto.response.status, 200);
+  // Two failures are too few for a Weibull fit, however close together they fall.
+  const pump = await request('/assets', {
+    method: 'POST',
+    body: { name: 'Smoke pump', equipmentType: 'Smoke pump' },
+  });
+  for (let index = 0; index < 2; index += 1) {
+    const failure = await request('/work-orders', {
+      method: 'POST',
+      body: {
+        title: 'Smoke pump failure',
+        assetId: pump.data.id,
+        maintenanceType: 'corrective',
+      },
+    });
+    for (const [status, version] of [
+      ['in_progress', 1],
+      ['completed', 2],
+    ])
+      await request(`/work-orders/${failure.data.id}`, {
+        method: 'PATCH',
+        body: { status, version },
+      });
+  }
+  const life = await request(
+    `/reliability/weibull?assetId=${pump.data.id}&preventiveCost=100&correctiveCost=1000`
+  );
+  assert.equal(life.response.status, 200);
+  assert.equal(life.data.status, 'insufficient-data');
+  assert.equal(life.data.data.failures + life.data.data.excluded, 2);
+  assert.equal(life.data.headline, null);
+  assert.equal(life.data.interval, null);
   const chain = await request('/audit/verify');
   assert.equal(chain.data.verified, true);
   assert.ok(chain.data.checked > 10);
@@ -625,7 +656,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, audit chain, webhooks, team roles and attribution, security posture, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

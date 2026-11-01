@@ -404,6 +404,24 @@ export const operationRoutes: Route[] = [
     },
   },
   {
+    pattern: 'reliability/weibull',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.weibullAnalysis(
+              context.db,
+              context.user.id,
+              search(context, contract.weibullFiltersSchema),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
     pattern: 'failure-codes',
     operations: {
       GET: {

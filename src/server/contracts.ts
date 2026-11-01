@@ -202,6 +202,43 @@ export const paretoFiltersSchema = z
     assetId: idSchema.optional(),
   })
   .strict();
+const replacementCost = z.coerce.number().finite().positive().max(1e9);
+export const weibullFiltersSchema = z
+  .object({
+    assetId: idSchema.optional(),
+    /** Pool every asset of this equipment type, assumed to be identical items. */
+    equipmentType: z.string().trim().min(1).max(100).optional(),
+    problemCode: failureCodeValue.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    preventiveCost: replacementCost.optional(),
+    correctiveCost: replacementCost.optional(),
+    /** Comma-separated ages in hours at which to report survival. */
+    ages: z
+      .string()
+      .max(120)
+      .regex(/^\d+(\.\d+)?(,\d+(\.\d+)?){0,5}$/, 'Use up to six ages in hours.')
+      .transform((value) => value.split(',').map(Number))
+      .refine(
+        (ages) => ages.every((age) => age > 0 && age <= 1e6),
+        'Each age must be above 0 and at most 1,000,000 hours.'
+      )
+      .optional(),
+  })
+  .strict()
+  .refine((data) => !data.assetId !== !data.equipmentType, {
+    message: 'Choose either assetId or equipmentType.',
+    path: ['assetId'],
+  })
+  .refine(
+    (data) =>
+      (data.preventiveCost === undefined) ===
+      (data.correctiveCost === undefined),
+    {
+      message: 'Give both costs to optimise a replacement interval.',
+      path: ['correctiveCost'],
+    }
+  );
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Reliability
+
+- Add Weibull life analysis: GET /reliability/weibull fits failure lives traced from completed work orders for one asset, or all assets of one equipment type, optionally for one problem code (other modes become suspensions). Preventive replacements and the time since the last renewal are suspensions; repair time is excluded. It returns median-rank regression (Bernard ranks, Johnson's adjustment) and censored maximum likelihood fits, the likelihood fit as headline from 10 failures, MTTF, B10 life, survival at chosen ages, the infant-mortality, random or wear-out pattern with a plain-language reading, a probability plot of up to 200 points and, given planned and failure costs, the age-replacement interval of least cost with its saving. Fewer than 3 distinct failures is reported as insufficient data; windows default to three years (at most ten) and at most 20,000 orders are read. The server workspace gains a panel with an accessible probability plot that can turn the interval into a preventive schedule. No migration.
+
 ### Security
 
 - Add a workspace security posture report: GET /account/security-posture, for owners and admins in a browser session, reviews two-factor coverage of the owner and members, unused, broad and expiring API tokens, webhooks disabled by failures or with old or unreadable signing secrets, secrets stored without encryption, lingering and admin invitations, an owner at the session limit and audit events from before the hash chain. Findings are ranked by severity with the exact fix, scored out of 100 with per-severity caps and graded A to F; the account page shows them with a refresh button. Read-only with bounded queries; it never returns secrets, token values or hashes, and admins get counts rather than the owner's token and webhook names. No migration.

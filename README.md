@@ -49,6 +49,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Asset hierarchy         | Site-to-component trees up to six levels; subtree status totals and backlog filters                                                                   | No drawings, BOMs or location maps                           |
 | Checklists              | Ordered steps per work order; required steps gate completion; schedule templates                                                                      | Single-account sign-off; no electronic signatures            |
 | Failure analysis        | ISO 14224-style problem, cause and remedy codes with downtime on work orders; Pareto of failure modes, causes and bad-actor assets with cost          | No fault trees or root-cause workflows                       |
+| Life data analysis      | Weibull fits of failure lives by asset, equipment type or failure mode; wear-out, random or infant-mortality verdict; cheapest replacement age        | Lives are time in service between orders, not runtime        |
 | Webhooks                | Signed HTTPS events for alerts, work orders and reorder points; retries, delivery log, SSRF protection                                                | Single-instance delivery; no Slack/Teams formatting          |
 | Alerts                  | Threshold rules on telemetry, deduplicated alert lifecycle, optional work orders                                                                      | Evaluated on ingestion; no notifications or safety system    |
 | Production/OEE          | Recorded runs, measured OEE with A/P/Q, time-loss breakdown and downtime Pareto                                                                       | Entered or integrated counts; not read from machines         |
@@ -182,6 +183,10 @@ Only summaries and metrics are retained. Clearing site storage, changing browser
 7. Use the attention cards to identify overdue/critical work, upcoming deadlines, unscheduled maintenance and assets without telemetry recorded in the past 24 hours. Cards cover the entire account, even when the list only shows its newest 100 records. See [maintenance filters and indicator definitions](docs/API.md#maintenance-attention-and-telemetry-freshness).
 
 UI lists show the newest 100 resources; recent telemetry shows 10 samples. The API provides further pages. Server CSV export includes all matching account reports up to the 5000-report account cap.
+
+### Weibull life analysis
+
+The **Weibull life analysis** panel in the server workspace tells whether an asset, a pooled equipment type or one failure mode is wearing out, failing at random or suffering infant mortality. Choose the scope, optionally a problem code and the window, then select **Analyse life data**. Lives run between completed corrective orders (or orders with a problem code) and preventive replacements, each assumed to restore the asset as good as new; preventive replacements and the time since the last repair count as suspensions. The panel shows the shape β, scale η, the probability plot and its R², MTTF and B10 life, with a plain-language reading: β above 1 means wear-out, where time-based replacement can pay off; near 1 or below, it does not. Enter the cost of a planned replacement and of a failure (repair, lost output and secondary damage) to get the replacement age with the lowest cost per hour, the saving against running to failure and, for a single asset, a button that creates a preventive schedule at that interval in whole days. At least 3 failures are needed and 10 before the maximum likelihood estimate becomes the headline. See the [method and its limits](docs/API.md#weibull-life-analysis).
 
 ### Security posture
 
