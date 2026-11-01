@@ -32,7 +32,10 @@ for (const [network, prefix] of [
 ] as const)
   blocked.addSubnet(network, prefix, 'ipv4');
 for (const [network, prefix] of [
-  ['::', 127],
+  // Unspecified, loopback and the deprecated IPv4-compatible form (::a.b.c.d).
+  ['::', 96],
+  // IPv4-translated addresses (::ffff:0:a.b.c.d).
+  ['::ffff:0:0:0', 96],
   ['64:ff9b::', 96],
   ['64:ff9b:1::', 48],
   ['100::', 64],
@@ -41,6 +44,7 @@ for (const [network, prefix] of [
   ['2002::', 16],
   ['fc00::', 7],
   ['fe80::', 10],
+  ['fec0::', 10],
   ['ff00::', 8],
 ] as const)
   blocked.addSubnet(network, prefix, 'ipv6');
@@ -129,6 +133,13 @@ export function createWebhookTransport({
         reject(new Error('The webhook host is not a public address.'));
         return;
       }
+      let settled = false;
+      const finish = (outcome: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        outcome();
+      };
       const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
       const outgoing = send(
         target,
@@ -165,14 +176,18 @@ export function createWebhookTransport({
         },
         (response) => {
           response.resume();
-          resolvePromise({ status: response.statusCode ?? 0 });
+          finish(() => resolvePromise({ status: response.statusCode ?? 0 }));
           outgoing.destroy();
         }
       );
-      outgoing.setTimeout(timeoutMs, () =>
-        outgoing.destroy(new Error(`No response within ${timeoutMs} ms.`))
-      );
-      outgoing.on('error', reject);
+      // One deadline for the whole exchange: name resolution, connecting, TLS and the
+      // status line. A socket idle timeout would not cover slow lookups or trickled bytes.
+      const deadline = setTimeout(() => {
+        const error = new Error(`No response within ${timeoutMs} ms.`);
+        finish(() => reject(error));
+        outgoing.destroy(error);
+      }, timeoutMs);
+      outgoing.on('error', (error) => finish(() => reject(error)));
       outgoing.end(body);
     });
 }
