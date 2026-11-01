@@ -30,6 +30,7 @@ const asset: Asset = {
   equipmentType: 'Motor',
   location: '',
   status: 'active',
+  criticality: null,
   version: 3,
   createdAt: '2026-01-01',
   updatedAt: '2026-01-01',

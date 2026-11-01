@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { analysisDraftSchema, recordSchema } from '@/lib/analysis-history';
 import { isIsoWeek } from '@/lib/iso-week';
+import { riskClasses } from '@/lib/criticality';
 export const idSchema = z.string().uuid();
 const distinct = <T>(values: T[]) => new Set(values).size === values.length;
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
@@ -508,6 +509,23 @@ export const permitFiltersSchema = paginationSchema
     workOrderId: idSchema.optional(),
   })
   .strict();
+/** 1 (negligible consequence, rare) to 5 (catastrophic, almost certain). */
+const criticalityScore = z.number().int().min(1).max(5);
+/** Replaces an asset's criticality assessment; risk and class are derived from the scores. */
+export const criticalityAssessmentSchema = z
+  .object({
+    safety: criticalityScore,
+    environment: criticalityScore,
+    production: criticalityScore,
+    cost: criticalityScore,
+    likelihood: criticalityScore,
+    /** The basis for the scores, such as the failure the assessors had in mind. */
+    note: z.string().trim().max(1000).default(''),
+    /** The version read with the assessment: 0 for an asset never assessed. */
+    version: z.number().int().min(0),
+  })
+  .strict();
+export const riskClassSchema = z.enum(riskClasses);
 export const isolationSteps = ['applied', 'verified', 'removed'] as const;
 export const isolationStepSchema = z
   .object({

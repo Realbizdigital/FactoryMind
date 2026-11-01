@@ -25553,6 +25553,17 @@
           "parentId": {
             "type": ["string", "null"],
             "format": "uuid"
+          },
+          "criticality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetCriticality"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the asset is first assessed."
           }
         },
         "required": [
@@ -25564,7 +25575,105 @@
           "version",
           "createdAt",
           "updatedAt",
-          "parentId"
+          "parentId",
+          "criticality"
+        ],
+        "additionalProperties": false
+      },
+      "AssetCriticality": {
+        "type": "object",
+        "description": "An asset's latest criticality assessment. Risk is the worst consequence score times the likelihood; class A is a risk of 15 and above, B 8 to 14 and C below 8.",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "safety": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for people: 1 negligible to 5 catastrophic."
+          },
+          "environment": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for the environment: 1 negligible to 5 catastrophic."
+          },
+          "production": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for production: 1 negligible to 5 catastrophic."
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence in repair and other cost: 1 negligible to 5 catastrophic."
+          },
+          "likelihood": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Likelihood of a failure: 1 rare to 5 almost certain."
+          },
+          "consequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "The worst of the four consequence scores."
+          },
+          "riskScore": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "description": "consequence × likelihood."
+          },
+          "riskClass": {
+            "type": "string",
+            "enum": ["A", "B", "C"]
+          },
+          "defaultPriority": {
+            "type": "string",
+            "enum": ["high", "medium", "low"],
+            "description": "The priority new work orders and accepted work requests on the asset take when none is given: A high, B medium, C low."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The basis for the scores."
+          },
+          "assessedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assessedByName": {
+            "type": "string",
+            "description": "The account that recorded the assessment."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Counts reassessments."
+          }
+        },
+        "required": [
+          "assetId",
+          "safety",
+          "environment",
+          "production",
+          "cost",
+          "likelihood",
+          "consequence",
+          "riskScore",
+          "riskClass",
+          "defaultPriority",
+          "note",
+          "assessedAt",
+          "assessedByName",
+          "version"
         ],
         "additionalProperties": false
       },

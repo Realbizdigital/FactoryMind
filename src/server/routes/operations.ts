@@ -82,13 +82,7 @@ export const operationRoutes: Route[] = [
               context.requestId
             );
           return json(
-            operations.listAssets(
-              context.db,
-              context.user.id,
-              filters.limit,
-              filters.offset,
-              filters.parentId
-            ),
+            operations.listAssets(context.db, context.user.id, filters),
             context.requestId
           );
         },

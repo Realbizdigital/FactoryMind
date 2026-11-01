@@ -289,6 +289,13 @@ WHEN EXISTS (SELECT 1 FROM permits m WHERE m.asset_id = OLD.asset_id AND m.user_
 BEGIN SELECT RAISE(ABORT, 'An isolation procedure does not change while a permit on its asset is in force.'); END;
 `,
   },
+  {
+    version: 24,
+    sql: `
+CREATE TABLE asset_criticality (asset_id TEXT PRIMARY KEY REFERENCES assets(id), user_id TEXT NOT NULL REFERENCES users(id), safety INTEGER NOT NULL CHECK(safety BETWEEN 1 AND 5), environment INTEGER NOT NULL CHECK(environment BETWEEN 1 AND 5), production INTEGER NOT NULL CHECK(production BETWEEN 1 AND 5), cost INTEGER NOT NULL CHECK(cost BETWEEN 1 AND 5), likelihood INTEGER NOT NULL CHECK(likelihood BETWEEN 1 AND 5), risk_score INTEGER NOT NULL GENERATED ALWAYS AS (max(safety, environment, production, cost) * likelihood) STORED, risk_class TEXT NOT NULL GENERATED ALWAYS AS (CASE WHEN risk_score >= 15 THEN 'A' WHEN risk_score >= 8 THEN 'B' ELSE 'C' END) STORED, note TEXT NOT NULL CHECK(length(note) <= 1000), assessed_by TEXT NOT NULL REFERENCES users(id), assessed_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX asset_criticality_class ON asset_criticality(user_id, risk_class);
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

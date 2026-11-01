@@ -29,7 +29,7 @@ export function workspaceSnapshot(
       role,
     },
     summary: operations.dashboardSummary(db, userId, now),
-    assets: operations.listAssets(db, userId, 100, 0),
+    assets: operations.listAssets(db, userId, { limit: 100, offset: 0 }),
     workOrders: operations.listOrders(
       db,
       userId,
