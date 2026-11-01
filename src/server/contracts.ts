@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { analysisDraftSchema, recordSchema } from '@/lib/analysis-history';
 import { IMPORT_CSV_LIMIT } from '@/lib/csv';
 import type { ConfidenceLevel } from '@/lib/reliability-growth';
-import { DEMAND_PERIODS, MINIMUM_PERIODS } from '@/lib/stock-optimisation';
+import {
+  DEMAND_PERIODS,
+  MINIMUM_PERIODS,
+  type DemandPeriod,
+} from '@/lib/stock-optimisation';
 export const idSchema = z.string().uuid();
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 export const passwordSchema = z.string().min(12).max(128);
@@ -788,43 +792,82 @@ export const reorderDraftSchema = z
       .optional(),
   })
   .strict();
+/**
+ * Parameters of a stock optimisation: the query coerces them from text, and an apply
+ * sends back the numbers its report returned.
+ */
+const optimisationParameters = (number: () => z.ZodNumber) => ({
+  period: z.enum(['week', 'month']),
+  periods: number().int().min(MINIMUM_PERIODS).max(DEMAND_PERIODS.week.maximum),
+  leadTimeDays: number().int().min(1).max(365),
+  /** Cycle service level: the chance that a replenishment arrives before stock runs out. */
+  serviceLevel: number().min(0.8).max(0.999),
+  /** The cost of placing one order, in the currency of unit costs. */
+  orderingCost: number().positive().max(1e6),
+  /** The yearly cost of holding a part, as a fraction of its unit cost. */
+  holdingRate: number().min(0.01).max(1),
+});
+/** At most about three years of history: 156 weeks or 36 months. */
+const withinHistory = (data: { period: DemandPeriod; periods?: number }) =>
+  data.periods === undefined ||
+  data.periods <= DEMAND_PERIODS[data.period].maximum;
+const historyLimit = {
+  message: `Analyse at most ${DEMAND_PERIODS.week.maximum} weeks or ${DEMAND_PERIODS.month.maximum} months.`,
+  path: ['periods'],
+};
+const query = optimisationParameters(() => z.coerce.number());
 export const optimisationFiltersSchema = paginationSchema
   .extend({
-    period: z.enum(['week', 'month']).default('month'),
+    period: query.period.default('month'),
     /** Default: 52 weeks or 12 months, about a year. */
-    periods: z.coerce
-      .number()
-      .int()
-      .min(MINIMUM_PERIODS)
-      .max(DEMAND_PERIODS.week.maximum)
-      .optional(),
+    periods: query.periods.optional(),
     until: z.string().datetime({ offset: true }).optional(),
-    leadTimeDays: z.coerce.number().int().min(1).max(365).default(14),
-    /** Cycle service level: the chance that a replenishment arrives before stock runs out. */
-    serviceLevel: z.coerce.number().min(0.8).max(0.999).default(0.95),
-    /** The cost of placing one order, in the currency of unit costs. */
-    orderingCost: z.coerce.number().positive().max(1e6).default(50),
-    /** The yearly cost of holding a part, as a fraction of its unit cost. */
-    holdingRate: z.coerce.number().min(0.01).max(1).default(0.25),
+    leadTimeDays: query.leadTimeDays.default(14),
+    serviceLevel: query.serviceLevel.default(0.95),
+    orderingCost: query.orderingCost.default(50),
+    holdingRate: query.holdingRate.default(0.25),
     abc: z.enum(['A', 'B', 'C']).optional(),
     xyz: z.enum(['X', 'Y', 'Z']).optional(),
     /** Only parts whose recommendation would change a setting, or only the others. */
     changed: z.enum(['true', 'false']).optional(),
   })
   .strict()
-  .refine(
-    (data) =>
-      data.periods === undefined ||
-      data.periods <= DEMAND_PERIODS[data.period].maximum,
-    {
-      message: `Analyse at most ${DEMAND_PERIODS.week.maximum} weeks or ${DEMAND_PERIODS.month.maximum} months.`,
-      path: ['periods'],
-    }
-  )
+  .refine(withinHistory, historyLimit)
   .transform(({ periods, ...data }) => ({
     ...data,
     periods: periods ?? DEMAND_PERIODS[data.period].default,
   }));
+export const optimisationApplySchema = z
+  .object({
+    /** The report's parameters, so the recommendations are worked out again as shown. */
+    parameters: z
+      .object({
+        ...optimisationParameters(() => z.number()),
+        until: z.string().datetime({ offset: true }),
+      })
+      .strict()
+      .refine(withinHistory, historyLimit),
+    settings: z
+      .array(z.enum(['reorderPoint', 'reorderQuantity']))
+      .min(1)
+      .max(2)
+      .refine(distinct, 'List each setting once.')
+      .default(['reorderPoint', 'reorderQuantity']),
+    /** The parts to change, at the versions the analysis read. */
+    parts: z
+      .array(
+        z
+          .object({ partId: idSchema, version: z.number().int().positive() })
+          .strict()
+      )
+      .min(1)
+      .max(200)
+      .refine(
+        (parts) => distinct(parts.map((part) => part.partId)),
+        'List each part once.'
+      ),
+  })
+  .strict();
 export type PurchaseOrderInput = z.infer<typeof purchaseOrderSchema>;
 export const orderPartSchema = z
   .object({

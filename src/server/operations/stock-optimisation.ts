@@ -14,9 +14,21 @@ import {
   type DemandPeriod,
   type XyzClass,
 } from '@/lib/stock-optimisation';
-import type { optimisationFiltersSchema } from '../contracts';
+import { audit } from '../audit';
+import type {
+  optimisationApplySchema,
+  optimisationFiltersSchema,
+} from '../contracts';
+import { transaction } from '../database';
 import { ApiError } from '../errors';
-import { activeParts, reorderState, type Part } from './inventory';
+import {
+  activeParts,
+  announceReorder,
+  getPart,
+  reorderState,
+  writePart,
+  type Part,
+} from './inventory';
 
 const DAY = 86400000;
 
@@ -105,6 +117,18 @@ export type StockOptimisation = {
   total: number;
   limit: number;
   offset: number;
+};
+
+export type AppliedOptimisation = {
+  /** Parts whose settings changed, with the settings they had before. */
+  changed: {
+    previous: { reorderPoint: number; reorderQuantity: number };
+    part: Part;
+  }[];
+  /** Parts whose settings already were the recommended ones. */
+  unchanged: { partId: string; sku: string }[];
+  /** Changed parts that now need ordering. */
+  reorderNeeded: number;
 };
 
 type Filters = z.infer<typeof optimisationFiltersSchema>;
@@ -413,4 +437,92 @@ export function stockOptimisation(
     limit: filters.limit,
     offset: filters.offset,
   };
+}
+
+/**
+ * Write the recommendations of a reviewed analysis to the chosen parts in one
+ * transaction, all or nothing. The client sends back the report's parameters and each
+ * recommendation is worked out again from them. A part's version moves with every stock
+ * movement and every change to its settings, so a part still at the version the analysis
+ * read has the same history and gets the same recommendation; any other version is
+ * refused. Only the chosen settings are written, and a part without a unit cost keeps
+ * its reorder quantity. Each change is audited as part.updated with source optimisation,
+ * and a part that the new settings make need ordering is announced as
+ * part.reorder_needed, so it reaches the reorder suggestions, purchase-order drafts and
+ * webhooks like any other.
+ */
+export function applyStockOptimisation(
+  db: DatabaseSync,
+  userId: string,
+  input: z.infer<typeof optimisationApplySchema>,
+  now = Date.now()
+): AppliedOptimisation {
+  const { parameters, settings } = input;
+  const window = optimisationWindow(parameters, now);
+  return transaction(db, () => {
+    const changed: AppliedOptimisation['changed'] = [];
+    const unchanged: AppliedOptimisation['unchanged'] = [];
+    for (const chosen of input.parts) {
+      const before = getPart(db, userId, chosen.partId);
+      if (before.version !== chosen.version)
+        throw new ApiError(
+          409,
+          'VERSION_CONFLICT',
+          `${before.sku} changed after the analysis. Analyse again before applying.`
+        );
+      if (!before.active)
+        throw new ApiError(
+          409,
+          'PART_INACTIVE',
+          `Reactivate ${before.sku} before applying a recommendation to it.`
+        );
+      const { recommended, note } = analysePart(
+        before,
+        demandHistory(db, userId, window, before.id).get(before.id),
+        parameters,
+        window
+      );
+      if (!recommended) throw new ApiError(409, 'NO_RECOMMENDATION', note!);
+      const next = {
+        reorderPoint: settings.includes('reorderPoint')
+          ? recommended.reorderPoint
+          : before.reorderPoint,
+        reorderQuantity: settings.includes('reorderQuantity')
+          ? (recommended.reorderQuantity ?? before.reorderQuantity)
+          : before.reorderQuantity,
+      };
+      if (
+        next.reorderPoint === before.reorderPoint &&
+        next.reorderQuantity === before.reorderQuantity
+      ) {
+        unchanged.push({ partId: before.id, sku: before.sku });
+        continue;
+      }
+      writePart(db, userId, before, { ...before, ...next }, now, {
+        source: 'optimisation',
+      });
+      announceReorder(db, userId, before, now);
+      changed.push({
+        previous: {
+          reorderPoint: before.reorderPoint,
+          reorderQuantity: before.reorderQuantity,
+        },
+        part: getPart(db, userId, before.id),
+      });
+    }
+    if (changed.length)
+      audit(
+        db,
+        userId,
+        'inventory.optimisation_applied',
+        null,
+        { changed: changed.length, unchanged: unchanged.length, ...parameters },
+        now
+      );
+    return {
+      changed,
+      unchanged,
+      reorderNeeded: changed.filter((entry) => entry.part.reorderNeeded).length,
+    };
+  });
 }
