@@ -422,6 +422,24 @@ export const operationRoutes: Route[] = [
     },
   },
   {
+    pattern: 'reliability/growth',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.reliabilityGrowth(
+              context.db,
+              context.user.id,
+              search(context, contract.growthFiltersSchema),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
     pattern: 'failure-codes',
     operations: {
       GET: {

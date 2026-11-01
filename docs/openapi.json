@@ -18353,6 +18353,233 @@
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
+    "/api/v1/reliability/growth": {
+      "get": {
+        "operationId": "get_reliability_growth",
+        "summary": "Crow-AMSAA reliability growth: are failures becoming rarer?",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Analyse one owned asset. Give at most one of assetId and equipmentType; neither analyses the whole workspace."
+          },
+          {
+            "in": "query",
+            "name": "equipmentType",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "description": "Pool every asset of this equipment type on one operating-time axis."
+          },
+          {
+            "in": "query",
+            "name": "problemCode",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{2,20}$"
+            },
+            "required": false,
+            "description": "Count only failures of this mode."
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: until minus 3653 days, the whole recorded history; range up to 3653 days."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "confidence",
+            "schema": {
+              "type": "string",
+              "enum": ["0.8", "0.9", "0.95", "0.99"],
+              "default": "0.9"
+            },
+            "required": false,
+            "description": "Two-sided level of the interval for beta; one minus it is the significance of the goodness-of-fit test."
+          },
+          {
+            "in": "query",
+            "name": "horizonDays",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 366,
+              "default": 30
+            },
+            "required": false,
+            "description": "Days of service ahead for the projected failures."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReliabilityGrowth"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Fits the Crow-AMSAA model N(t) = lambda t^beta to cumulative failures over cumulative operating hours of one asset, an equipment type or the whole workspace, by time-terminated maximum likelihood. Failures and service are traced from completed work orders exactly as in the Weibull analysis, and the service of every asset in scope is summed on one time axis. Returns beta with an exact confidence interval and the trend it shows (improving, steady or deteriorating), the Cramer-von Mises goodness of fit, the instantaneous and cumulative MTBF, the failures expected over the next horizonDays and, when two power laws fit markedly better, the change point and both segments. At most 20,000 orders are read.",
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
     "/api/v1/meter-plans": {
       "get": {
         "operationId": "get_meter_plans",
@@ -27460,6 +27687,347 @@
           "pattern",
           "interpretation",
           "interval",
+          "plot"
+        ],
+        "additionalProperties": false
+      },
+      "ReliabilityGrowth": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "assetId": {
+                "type": ["string", "null"],
+                "format": "uuid"
+              },
+              "equipmentType": {
+                "type": ["string", "null"]
+              },
+              "problemCode": {
+                "type": ["string", "null"]
+              },
+              "assets": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Assets registered by until."
+              }
+            },
+            "required": ["assetId", "equipmentType", "problemCode", "assets"],
+            "additionalProperties": false
+          },
+          "window": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Where service is traced from: the oldest order read when truncated."
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["since", "until"],
+            "additionalProperties": false
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "failures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "excluded": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Orders with no service of their own: reported while earlier work was unfinished or before the window."
+              },
+              "ordersRead": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "More than 20,000 orders matched; the oldest were left out."
+              },
+              "operatingHours": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Service hours summed over the assets in scope: the end T of the time axis."
+              },
+              "assetsInService": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Assets in scope that are not retired; they set the operating hours of the projection."
+              }
+            },
+            "required": [
+              "failures",
+              "excluded",
+              "ordersRead",
+              "truncated",
+              "operatingHours",
+              "assetsInService"
+            ],
+            "additionalProperties": false
+          },
+          "status": {
+            "type": "string",
+            "enum": ["fitted", "insufficient-data"],
+            "description": "A fit needs at least 3 failures and a shape between 0.1 and 20; interpretation says why otherwise."
+          },
+          "confidence": {
+            "type": "number",
+            "enum": [0.8, 0.9, 0.95, 0.99]
+          },
+          "fit": {
+            "type": ["object", "null"],
+            "properties": {
+              "beta": {
+                "type": "number",
+                "description": "Maximum likelihood shape; below 1 means failures are becoming rarer."
+              },
+              "betaUnbiased": {
+                "type": "number",
+                "description": "(n - 1)/n times beta, used by the goodness-of-fit test."
+              },
+              "lambda": {
+                "type": "number",
+                "description": "Scale of N(t) = lambda t^beta, with t in operating hours."
+              },
+              "betaLower": {
+                "type": "number"
+              },
+              "betaUpper": {
+                "type": "number",
+                "description": "Exact bounds from the chi-square distribution of 2n beta / beta-hat."
+              },
+              "trend": {
+                "type": "string",
+                "enum": ["improving", "steady", "deteriorating"],
+                "description": "The interval for beta lies below 1, includes 1, or lies above 1."
+              }
+            },
+            "required": [
+              "beta",
+              "betaUnbiased",
+              "lambda",
+              "betaLower",
+              "betaUpper",
+              "trend"
+            ],
+            "additionalProperties": false,
+            "description": "Time-terminated maximum likelihood fit of the whole history."
+          },
+          "goodnessOfFit": {
+            "type": ["object", "null"],
+            "properties": {
+              "statistic": {
+                "type": "number",
+                "description": "Crow's Cramer-von Mises statistic."
+              },
+              "criticalValue": {
+                "type": "number"
+              },
+              "significance": {
+                "type": "number",
+                "enum": [0.2, 0.1, 0.05, 0.01]
+              },
+              "rejected": {
+                "type": "boolean",
+                "description": "A single power law does not fit at this significance."
+              }
+            },
+            "required": [
+              "statistic",
+              "criticalValue",
+              "significance",
+              "rejected"
+            ],
+            "additionalProperties": false
+          },
+          "changePoint": {
+            "type": ["object", "null"],
+            "properties": {
+              "operatingHours": {
+                "type": "number",
+                "description": "Where the first segment ends: at a failure."
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When that failure was reported."
+              },
+              "likelihoodRatio": {
+                "type": "number",
+                "description": "Twice the log-likelihood gained over one power law; above both 16 and 3 ln n."
+              },
+              "segments": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fromHours": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "toHours": {
+                      "type": "number"
+                    },
+                    "failures": {
+                      "type": "integer",
+                      "minimum": 5
+                    },
+                    "beta": {
+                      "type": "number"
+                    },
+                    "lambda": {
+                      "type": "number"
+                    },
+                    "betaLower": {
+                      "type": "number"
+                    },
+                    "betaUpper": {
+                      "type": "number",
+                      "description": "Approximate bounds, normal in ln beta from the observed information."
+                    },
+                    "trend": {
+                      "type": "string",
+                      "enum": ["improving", "steady", "deteriorating"],
+                      "description": "The interval for beta lies below 1, includes 1, or lies above 1."
+                    }
+                  },
+                  "required": [
+                    "fromHours",
+                    "toHours",
+                    "failures",
+                    "beta",
+                    "lambda",
+                    "betaLower",
+                    "betaUpper",
+                    "trend"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["operatingHours", "at", "likelihoodRatio", "segments"],
+            "additionalProperties": false,
+            "description": "The split into two power laws that fits markedly better than one, or null."
+          },
+          "current": {
+            "type": ["object", "null"],
+            "properties": {
+              "basis": {
+                "type": "string",
+                "enum": ["whole-history", "latest-segment"],
+                "description": "latest-segment when the history splits at a change point."
+              },
+              "mtbfHours": {
+                "type": "number",
+                "description": "Instantaneous MTBF at the end of the history."
+              },
+              "cumulativeMtbfHours": {
+                "type": "number",
+                "description": "Operating hours per failure over the whole history."
+              }
+            },
+            "required": ["basis", "mtbfHours", "cumulativeMtbfHours"],
+            "additionalProperties": false
+          },
+          "projection": {
+            "type": ["object", "null"],
+            "properties": {
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 366
+              },
+              "operatingHours": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Assets in service times days times 24."
+              },
+              "expectedFailures": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": ["days", "operatingHours", "expectedFailures"],
+            "additionalProperties": false
+          },
+          "interpretation": {
+            "type": "string"
+          },
+          "plot": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hours": {
+                      "type": "number",
+                      "description": "Cumulative operating hours."
+                    },
+                    "failures": {
+                      "type": "number",
+                      "description": "Cumulative failures."
+                    }
+                  },
+                  "required": ["hours", "failures"],
+                  "additionalProperties": false
+                }
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "curves": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "hours": {
+                        "type": "number",
+                        "description": "Cumulative operating hours."
+                      },
+                      "failures": {
+                        "type": "number",
+                        "description": "Cumulative failures."
+                      }
+                    },
+                    "required": ["hours", "failures"],
+                    "additionalProperties": false
+                  }
+                },
+                "description": "The whole-history fit, then the two segments when the history splits."
+              }
+            },
+            "required": ["points", "truncated", "curves"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "scope",
+          "window",
+          "data",
+          "status",
+          "confidence",
+          "fit",
+          "goodnessOfFit",
+          "changePoint",
+          "current",
+          "projection",
+          "interpretation",
           "plot"
         ],
         "additionalProperties": false
