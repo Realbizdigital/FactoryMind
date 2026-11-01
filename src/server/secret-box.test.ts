@@ -150,6 +150,38 @@ describe('encryption at rest', () => {
     await dispatchWebhooks(fixture.db, fixture.now());
   });
 
+  it('keeps recovery codes working when the seed cannot be opened', async () => {
+    useKeyRing(ring(hex()));
+    const setup = (
+      await (await send('/auth/mfa/setup', { password: PASSWORD })).json()
+    ).data;
+    const seed = base32Decode(setup.secret);
+    const enabled = (
+      await (
+        await send('/auth/mfa/enable', {
+          code: totpCode(seed, currentStep(fixture.now())),
+        })
+      ).json()
+    ).data;
+    fixture.advance(30000);
+    // The operator restarts without the key.
+    useKeyRing(ring());
+    const login = (code?: string) =>
+      fixture.request('/auth/login', {
+        method: 'POST',
+        cookie: '',
+        body: { email: fixture.alice.email, password: PASSWORD, code },
+      });
+    const required = await login();
+    expect((await required.json()).error.code).toBe('MFA_REQUIRED');
+    const status = await fixture.request('/auth/mfa');
+    expect((await status.json()).data.enabled).toBe(true);
+    const refused = await login(totpCode(seed, currentStep(fixture.now())));
+    expect(refused.status).toBe(503);
+    expect((await refused.json()).error.code).toBe('MFA_UNAVAILABLE');
+    expect((await login(enabled.recoveryCodes[0])).status).toBe(200);
+  });
+
   it('seals existing plain secrets and re-keys during rotation', async () => {
     await send('/auth/mfa/setup', { password: PASSWORD });
     const plain = stored('SELECT totp_pending_secret AS value FROM users');
