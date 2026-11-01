@@ -4,8 +4,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { databasePath } from '../src/server/config';
 import { getDatabase, migrations, pruneDatabase } from '../src/server/database';
-config({ path: '.env.local' });
-config();
+config({ path: '.env.local', quiet: true });
+config({ quiet: true });
 const command = process.argv[2] || 'migrate';
 try {
   if (!['migrate', 'integrity', 'backup', 'prune'].includes(command))
