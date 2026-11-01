@@ -727,13 +727,81 @@ try {
     [linked.data.id]
   );
   assert.equal(queue.data.technician.openEstimatedHours, 1.5);
+  // A schedule's craft and estimate reach the order it opens, and levelling fits that
+  // planned work and the assigned order into the member's 32 hours this week.
+  const panelCheck = await request('/maintenance-schedules', {
+    method: 'POST',
+    body: {
+      title: 'Smoke panel check',
+      intervalDays: 30,
+      firstDueAt: new Date().toISOString(),
+      craft: 'Electrical',
+      estimatedHours: 2,
+    },
+  });
+  assert.equal(panelCheck.data.craft, 'Electrical');
+  const generated = (
+    await request('/maintenance-schedules/run', { method: 'POST' })
+  ).data.generated.find((item) => item.scheduleId === panelCheck.data.id);
+  assert.equal(
+    (await request(`/work-orders/${generated.workOrderId}`)).data
+      .estimatedHours,
+    2
+  );
+  const before = await request('/planning/capacity?weeks=2');
+  const electrical = (report) =>
+    report.crafts.find((row) => row.craft === 'Electrical');
+  assert.equal(electrical(before.data).load[0].availableHours, 32);
+  assert.ok(before.data.backlog.estimatedHours >= 3.5);
+  const level = (body) =>
+    request('/planning/schedule/level', { method: 'POST', body });
+  const proposal = await level({ weeks: 2 });
+  assert.equal(proposal.data.applied, false);
+  assert.deepEqual(
+    proposal.data.changes
+      .map((change) => change.workOrderId)
+      .filter((workOrderId) =>
+        [linked.data.id, generated.workOrderId].includes(workOrderId)
+      )
+      .sort(),
+    [linked.data.id, generated.workOrderId].sort()
+  );
+  const applied = await level({
+    weeks: 2,
+    apply: true,
+    planId: proposal.data.planId,
+  });
+  assert.equal(applied.data.applied, true);
+  assert.equal(
+    (await request(`/work-orders/${linked.data.id}`)).data.scheduledWeek,
+    applied.data.weeks[0]
+  );
+  assert.equal(
+    electrical((await request('/planning/capacity?weeks=2')).data).load[0]
+      .plannedHours,
+    3.5
+  );
+  // Once applied, the same proposal no longer matches the schedule.
+  assert.equal(
+    (await level({ weeks: 2, apply: true, planId: proposal.data.planId })).error
+      .code,
+    'VERSION_CONFLICT'
+  );
   cookie = ownerCookie;
   assert.equal((await request('/my-work')).data.technician, null);
+  const recent = (await request('/audit?limit=20')).data.items;
   assert.ok(
-    (await request('/audit?limit=10')).data.items.some(
+    recent.some(
       (item) =>
         item.event === 'work_order.assigned' &&
         item.resourceId === linked.data.id &&
+        item.actorName === 'Team member fixture'
+    )
+  );
+  assert.ok(
+    recent.some(
+      (item) =>
+        item.event === 'work_schedule.levelled' &&
         item.actorName === 'Team member fixture'
     )
   );
@@ -794,7 +862,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, capacity planning and schedule levelling, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

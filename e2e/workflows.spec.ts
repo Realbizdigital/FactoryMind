@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
+import { addWeeks, isoWeekOf } from '../src/lib/iso-week';
 test('offline planning validates input, saves locally and remains usable on a narrow screen', async ({
   page,
 }) => {
@@ -482,6 +483,52 @@ test('usage-based plans open work from telemetry and coded failures reach the Pa
   await expect(
     page.getByText(
       '1 open work order assigned to you, 2 h estimated. Most urgent first.'
+    )
+  ).toBeVisible();
+  // Two orders overload this week's 32 mechanical hours; levelling moves the less
+  // urgent one to next week.
+  const week = isoWeekOf(Date.now());
+  await assignment
+    .getByLabel('Scheduled week for Compressor short cycling')
+    .fill(week);
+  await assignment.getByRole('button', { name: 'Save assignment' }).click();
+  await expect(page.getByRole('status')).toContainText('Assignment saved.');
+  await page
+    .getByLabel('Work order title', { exact: true })
+    .fill('Rebuild compressor head');
+  await page
+    .getByLabel('Craft needed', { exact: true })
+    .selectOption('Mechanical');
+  await page.getByLabel('Estimated hours', { exact: true }).fill('31');
+  await page.getByLabel('Scheduled week', { exact: true }).fill(week);
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(page.getByRole('status')).toContainText('Work order created.');
+  const board = page.getByRole('table', { name: 'Load by craft', exact: true });
+  await expect(
+    board
+      .getByRole('row', { name: /^Mechanical/ })
+      .getByRole('cell')
+      .first()
+  ).toHaveText('33 / 32 hover by 1 h');
+  await page.getByRole('button', { name: 'Preview levelling' }).click();
+  await expect(page.getByText('1 work order would move.')).toBeVisible();
+  await expect(
+    page.getByText(
+      `Rebuild compressor head (medium, 31 h): ${week} to ${addWeeks(week, 1)}`
+    )
+  ).toBeVisible();
+  const levelling = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(levelling.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Apply levelled schedule' }).click();
+  await expect(page.getByRole('status')).toContainText('1 work order moved.');
+  await expect(
+    board.getByRole('row', { name: /^Mechanical/ }).getByRole('cell')
+  ).toHaveText(['2 / 32 h', '31 / 32 h', '0 / 32 h', '0 / 32 h']);
+  await expect(
+    page.getByText(
+      `Assigned to Reliability fixture - Mechanical - 2 h estimated - week ${week}`
     )
   ).toBeVisible();
   await page
