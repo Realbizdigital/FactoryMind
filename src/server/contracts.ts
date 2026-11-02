@@ -111,8 +111,12 @@ export const assetSchema = z
     parentId: idSchema.nullable().optional(),
   })
   .strict();
+export const riskClassSchema = z.enum(riskClasses);
 export const assetFiltersSchema = paginationSchema
-  .extend({ parentId: idSchema.optional() })
+  .extend({
+    parentId: idSchema.optional(),
+    riskClass: riskClassSchema.optional(),
+  })
   .strict();
 export const assetPatchSchema = assetSchema
   .partial()
@@ -203,6 +207,8 @@ export const paretoFiltersSchema = z
     since: z.string().datetime({ offset: true }).optional(),
     until: z.string().datetime({ offset: true }).optional(),
     assetId: idSchema.optional(),
+    /** Only failures on assets of this criticality class. */
+    riskClass: riskClassSchema.optional(),
   })
   .strict();
 const replacementCost = z.coerce.number().finite().positive().max(1e9);
@@ -315,6 +321,8 @@ export const orderFiltersSchema = paginationSchema
     assigneeId: idSchema.optional(),
     craft: craftNameSchema.optional(),
     scheduledWeek: isoWeekSchema.optional(),
+    /** Only work on assets of this criticality class. */
+    riskClass: riskClassSchema.optional(),
   })
   .strict()
   .refine((data) => !data.includeDescendants || data.assetId, {
@@ -526,7 +534,6 @@ export const criticalityAssessmentSchema = z
     version: z.number().int().min(0),
   })
   .strict();
-export const riskClassSchema = z.enum(riskClasses);
 export const isolationSteps = ['applied', 'verified', 'removed'] as const;
 export const isolationStepSchema = z
   .object({

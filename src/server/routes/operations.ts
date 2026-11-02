@@ -62,25 +62,25 @@ export const operationRoutes: Route[] = [
           const filters = search(context, contract.assetFiltersSchema);
           const boundAsset = context.access?.credential.assetId;
           if (boundAsset && filters.parentId) refuseBoundTree(context);
-          if (boundAsset)
+          if (boundAsset) {
+            const own = operations.getAsset(
+              context.db,
+              context.user.id,
+              boundAsset
+            );
+            const listed =
+              !filters.riskClass ||
+              own.criticality?.riskClass === filters.riskClass;
             return json(
               {
-                items:
-                  filters.offset === 0
-                    ? [
-                        operations.getAsset(
-                          context.db,
-                          context.user.id,
-                          boundAsset
-                        ),
-                      ]
-                    : [],
-                total: 1,
+                items: listed && filters.offset === 0 ? [own] : [],
+                total: listed ? 1 : 0,
                 limit: filters.limit,
                 offset: filters.offset,
               },
               context.requestId
             );
+          }
           return json(
             operations.listAssets(context.db, context.user.id, filters),
             context.requestId

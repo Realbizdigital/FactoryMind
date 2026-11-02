@@ -2349,6 +2349,16 @@
             },
             "required": false,
             "description": "Only direct children of this asset. Asset-bound tokens receive 403 ASSET_BOUND_TOKEN."
+          },
+          {
+            "in": "query",
+            "name": "riskClass",
+            "schema": {
+              "type": "string",
+              "enum": ["A", "B", "C"]
+            },
+            "required": false,
+            "description": "Only assets of this criticality class."
           }
         ],
         "responses": {
@@ -3521,6 +3531,16 @@
             },
             "required": false,
             "description": "Orders planned for this week."
+          },
+          {
+            "in": "query",
+            "name": "riskClass",
+            "schema": {
+              "type": "string",
+              "enum": ["A", "B", "C"]
+            },
+            "required": false,
+            "description": "Only work on assets of this criticality class, as assessed now."
           }
         ],
         "responses": {
@@ -18149,6 +18169,16 @@
               "format": "uuid"
             },
             "required": false
+          },
+          {
+            "in": "query",
+            "name": "riskClass",
+            "schema": {
+              "type": "string",
+              "enum": ["A", "B", "C"]
+            },
+            "required": false,
+            "description": "Only failures on assets of this criticality class, as assessed now."
           }
         ],
         "responses": {
@@ -25009,6 +25039,339 @@
         },
         "x-workspace-roles": ["admin", "planner"]
       }
+    },
+    "/api/v1/assets/{id}/criticality": {
+      "patch": {
+        "operationId": "patch_assets__id__criticality",
+        "summary": "Assess an asset's criticality",
+        "tags": ["Assets"],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AssetCriticality"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Replaces the asset's assessment: five scores of 1-5 and a note. Risk is the worst consequence times the likelihood (1-25); class A is 15 and above, B 8 to 14, C below 8, and the class sets the default priority of new work on the asset (A high, B medium, C low). Audited as asset_criticality.assessed with the scores, risk, class and previous class. 409 VERSION_CONFLICT for a stale version (0 for an asset never assessed).",
+        "x-required-scope": "assets:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriticalityAssessment"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner"]
+      }
+    },
+    "/api/v1/reports/criticality": {
+      "get": {
+        "operationId": "get_reports_criticality",
+        "summary": "Risk matrix and assets by criticality class",
+        "tags": ["Assets"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CriticalityReport"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "assets:read",
+        "description": "Counts the workspace's assets in each cell of the 5x5 risk matrix and lists them by class, highest risk first, with those not yet assessed; at most 100 assets per group (truncated says when there are more). Retired assets are left out. Asset-bound tokens receive 404.",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
     }
   },
   "components": {
@@ -25628,7 +25991,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 25,
-            "description": "consequence × likelihood."
+            "description": "consequence \u00d7 likelihood."
           },
           "riskClass": {
             "type": "string",
@@ -25675,6 +26038,230 @@
           "assessedByName",
           "version"
         ],
+        "additionalProperties": false
+      },
+      "CriticalityAssessment": {
+        "type": "object",
+        "properties": {
+          "safety": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for people: 1 negligible to 5 catastrophic."
+          },
+          "environment": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for the environment: 1 negligible to 5 catastrophic."
+          },
+          "production": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for production: 1 negligible to 5 catastrophic."
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence in repair and other cost: 1 negligible to 5 catastrophic."
+          },
+          "likelihood": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Likelihood of a failure: 1 rare to 5 almost certain."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "default": "",
+            "description": "The basis for the scores; kept out of the audit log."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The version read with the assessment: 0 for an asset never assessed."
+          }
+        },
+        "required": [
+          "safety",
+          "environment",
+          "production",
+          "cost",
+          "likelihood",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "CriticalityReportAsset": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "equipmentType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "maintenance", "offline"]
+          },
+          "consequence": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 5
+          },
+          "likelihood": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 5
+          },
+          "riskScore": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 25
+          },
+          "assessedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "assetId",
+          "name",
+          "equipmentType",
+          "status",
+          "consequence",
+          "likelihood",
+          "riskScore",
+          "assessedAt"
+        ],
+        "additionalProperties": false,
+        "description": "Scores and time are null for an asset not yet assessed."
+      },
+      "CriticalityReport": {
+        "type": "object",
+        "properties": {
+          "matrix": {
+            "type": "array",
+            "minItems": 25,
+            "maxItems": 25,
+            "description": "Every cell, likelihood 5 down to 1 and consequence 1 up to 5 within each row, as the matrix is drawn.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "likelihood": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "consequence": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "riskScore": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 25
+                },
+                "riskClass": {
+                  "type": "string",
+                  "enum": ["A", "B", "C"]
+                },
+                "assets": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "likelihood",
+                "consequence",
+                "riskScore",
+                "riskClass",
+                "assets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "classes": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "A, B and C, each with its lowest risk and the default priority it sets.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "riskClass": {
+                  "type": "string",
+                  "enum": ["A", "B", "C"]
+                },
+                "minimumRisk": {
+                  "type": "integer",
+                  "enum": [15, 8, 1]
+                },
+                "defaultPriority": {
+                  "type": "string",
+                  "enum": ["high", "medium", "low"]
+                },
+                "assets": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Assets in the group."
+                },
+                "items": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "$ref": "#/components/schemas/CriticalityReportAsset"
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "riskClass",
+                "minimumRisk",
+                "defaultPriority",
+                "assets",
+                "items",
+                "truncated"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unassessed": {
+            "type": "object",
+            "properties": {
+              "assets": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Assets in the group."
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "$ref": "#/components/schemas/CriticalityReportAsset"
+                }
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": ["assets", "items", "truncated"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["matrix", "classes", "unassessed"],
         "additionalProperties": false
       },
       "TelemetrySample": {
@@ -25978,6 +26565,11 @@
               }
             ]
           },
+          "assetRiskClass": {
+            "type": ["string", "null"],
+            "enum": ["A", "B", "C", null],
+            "description": "The criticality class of the order's asset as assessed now; null without an assessed asset."
+          },
           "title": {
             "type": "string",
             "maxLength": 160,
@@ -26123,6 +26715,7 @@
         },
         "required": [
           "assetId",
+          "assetRiskClass",
           "title",
           "description",
           "priority",

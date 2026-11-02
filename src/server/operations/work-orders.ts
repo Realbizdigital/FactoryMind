@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { z } from 'zod';
+import type { RiskClass } from '@/lib/criticality';
 import {
   orderPatchSchema,
   orderFiltersSchema,
@@ -42,6 +43,8 @@ export type OrderPriority = NonNullable<OrderInput['priority']>;
 export type WorkOrder = {
   id: string;
   assetId: string | null;
+  /** The criticality class of the order's asset as it stands now. */
+  assetRiskClass: RiskClass | null;
   title: string;
   description: string;
   priority: string;
@@ -84,11 +87,15 @@ export type WorkOrder = {
 /** Work-order columns, checklist progress, assignment names and isolation, for queries over `work_orders w`. */
 const ORDER_COLUMNS =
   ORDER_ISOLATION_COLUMNS +
-  ', w.*, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id) AS checklist_total, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.done_at IS NOT NULL) AS checklist_done, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.required = 1 AND c.done_at IS NULL) AS checklist_required_open, (SELECT coalesce(t.name, u.name) FROM technicians t LEFT JOIN users u ON u.id = t.member_id WHERE t.id = w.assignee_id AND t.user_id = w.user_id) AS assignee_name, (SELECT c.name FROM crafts c WHERE c.id = w.craft_id AND c.user_id = w.user_id) AS craft_name';
+  ', w.*, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id) AS checklist_total, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.done_at IS NOT NULL) AS checklist_done, (SELECT count(*) FROM work_order_checklist c WHERE c.work_order_id = w.id AND c.required = 1 AND c.done_at IS NULL) AS checklist_required_open, (SELECT coalesce(t.name, u.name) FROM technicians t LEFT JOIN users u ON u.id = t.member_id WHERE t.id = w.assignee_id AND t.user_id = w.user_id) AS assignee_name, (SELECT c.name FROM crafts c WHERE c.id = w.craft_id AND c.user_id = w.user_id) AS craft_name, (SELECT k.risk_class FROM asset_criticality k WHERE k.asset_id = w.asset_id AND k.user_id = w.user_id) AS asset_risk_class';
 function order(row: Record<string, unknown>, now: number): WorkOrder {
   return {
     id: String(row.id),
     assetId: row.asset_id === null ? null : String(row.asset_id),
+    assetRiskClass:
+      row.asset_risk_class == null
+        ? null
+        : (String(row.asset_risk_class) as RiskClass),
     title: String(row.title),
     description: String(row.description),
     priority: String(row.priority),
@@ -179,6 +186,12 @@ export function listOrders(
       'craft_id IN (SELECT id FROM crafts WHERE user_id = ? AND name = ?)'
     );
     args.push(userId, filters.craft);
+  }
+  if (filters.riskClass) {
+    where.push(
+      'asset_id IN (SELECT asset_id FROM asset_criticality WHERE user_id = ? AND risk_class = ?)'
+    );
+    args.push(userId, filters.riskClass);
   }
   if (filters.dueBefore) {
     where.push('due_at < ?');
