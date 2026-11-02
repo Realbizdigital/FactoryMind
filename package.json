@@ -25,7 +25,8 @@
     "test:coverage-gate": "node scripts/check-coverage-gate.mjs",
     "test:artifact": "node scripts/check-artifact.mjs",
     "test:all": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run test:coverage-gate && npm run build && npm run test:artifact && npm run test:smoke",
-    "postbuild": "node scripts/build-database-cli.mjs"
+    "postbuild": "node scripts/build-database-cli.mjs",
+    "prepare": "node -e \"require('node:fs').existsSync('.git')&&require('node:child_process').spawnSync('git',['config','core.hooksPath','.githooks'])\""
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.6",

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuses commit messages that do not follow Conventional Commits (CONTRIBUTING.md).
+exec node scripts/check-commit-message.mjs "$1"

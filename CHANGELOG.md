@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Development
+
+- Adopt Conventional Commits for commit messages: an imperative `type(scope): description` subject of at most 72 characters, with types feat, fix, refactor, perf, test, docs, ci, build and chore and `!` for breaking changes, then a body that explains why. `scripts/check-commit-message.mjs` checks a message or a commit range without new dependencies, `npm ci` installs it as a `commit-msg` hook in Git checkouts (and leaves Docker builds and archives alone), and CI checks every commit of a pull request. See CONTRIBUTING.md for examples.
+
 ## 0.9.0 - 2026-11-02
 
 From running a maintenance department to planning, protecting and measuring it. Planners staff the work with crafts and technicians and level the weekly schedule against their hours, service-level targets put a clock on reactive work, permits to work hold work until its equipment is isolated, every asset carries a criticality class and a health index, managers review the standard KPIs on one scorecard, plants onboard from their spreadsheets and tune spare-parts stock, reliability and energy engineers get reliability growth and ISO 50006 energy performance analyses, security teams stream the audit chain to their SIEM, and integrations revalidate reads with ETags and protect writes with If-Match.
