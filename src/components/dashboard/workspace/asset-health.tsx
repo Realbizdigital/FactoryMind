@@ -9,6 +9,7 @@ import { apiRequest } from '@/lib/api-client';
 import type { AssetHealth, FleetHealth } from '@/server/operations';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ClassBadge } from './criticality';
 
 /** Assets the workspace card lists, worst first. */
 export const WORST_ASSETS_SHOWN = 5;
@@ -192,6 +193,9 @@ export function WorstAssetsCard({
               >
                 <HealthBadge score={item.score} band={item.band} />
                 <span className="font-medium">{item.asset.name}</span>
+                <ClassBadge
+                  riskClass={item.asset.criticality?.riskClass ?? null}
+                />
                 <span className="min-w-0 flex-1 break-words text-muted-foreground">
                   {item.mainDriver?.driver ?? 'Nothing calls for attention.'}{' '}
                   {trendText(item.trend)}
@@ -207,8 +211,9 @@ export function WorstAssetsCard({
           {health && (
             <p className="text-xs text-muted-foreground">
               As of {when(health.asOf)}. Health is calculated on request from
-              alerts, telemetry and work orders; show an asset&apos;s health in
-              the registry for its breakdown.
+              alerts, telemetry and work orders, and the class beside it is the
+              asset&apos;s criticality; show an asset&apos;s health in the
+              registry for its breakdown.
             </p>
           )}
         </div>

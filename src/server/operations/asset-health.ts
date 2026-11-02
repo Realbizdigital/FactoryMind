@@ -16,6 +16,7 @@ import {
   type HealthIndex,
   type HealthTrend,
 } from '@/lib/asset-health';
+import { isoWeekOf } from '@/lib/iso-week';
 import type { assetHealthFiltersSchema } from '../contracts';
 import { screenMetrics, type MetricScreen } from '../telemetry-anomalies';
 import {
@@ -72,6 +73,12 @@ type OrderEvidence = LifeOrder & {
   planned: boolean;
   due: number | null;
   opened: number;
+  /** The ISO week a planner scheduled the order for, such as 2026-W46. */
+  week: string | null;
+  /** Due times of the order's service-level clocks, and when its response came. */
+  responseDue: number | null;
+  responded: number | null;
+  resolutionDue: number | null;
   /** When the order was completed or cancelled; null while it is open. */
   closed: number | null;
 };
@@ -137,7 +144,7 @@ function orderEvidence(
 ) {
   const rows = db
     .prepare(
-      `SELECT asset_id, status, maintenance_type, problem_code, due_at, created_at, started_at, completed_at, updated_at FROM work_orders
+      `SELECT asset_id, status, maintenance_type, problem_code, due_at, created_at, started_at, completed_at, updated_at, scheduled_week, sla_response_due_at, sla_responded_at, sla_resolution_due_at FROM work_orders
        WHERE user_id = ? AND asset_id IN (SELECT value FROM json_each(?)) AND created_at <= ?
          AND (status IN ('open','in_progress') OR coalesce(completed_at, updated_at) > ? OR due_at > ?)
        ORDER BY created_at DESC, id DESC LIMIT ?`
@@ -163,6 +170,10 @@ function orderEvidence(
         row.maintenance_type === 'preventive' ||
         row.maintenance_type === 'inspection',
       due: parsed(row.due_at),
+      week: row.scheduled_week === null ? null : String(row.scheduled_week),
+      responseDue: parsed(row.sla_response_due_at),
+      responded: parsed(row.sla_responded_at),
+      resolutionDue: parsed(row.sla_resolution_due_at),
       opened: Date.parse(String(row.created_at)),
       closed:
         status === 'open' || status === 'in_progress'
@@ -247,6 +258,21 @@ function gather(
   };
 }
 
+/**
+ * Whether an order open at `at` is past a service-level target by then: its response
+ * was due and had not come in time, or its resolution was due. The stored due times are
+ * replayed rather than the recorded breaches, which are only written when a clock is
+ * next looked at.
+ */
+function breachedBy(order: OrderEvidence, at: number) {
+  const late = (due: number | null) => due !== null && due < at;
+  return (
+    (late(order.responseDue) &&
+      (order.responded === null || order.responded > order.responseDue!)) ||
+    late(order.resolutionDue)
+  );
+}
+
 function factsAt(asset: Asset, at: number, evidence: Evidence): HealthFacts {
   const alerts = (evidence.alerts.get(asset.id) ?? []).filter(
     (alert) =>
@@ -275,6 +301,7 @@ function factsAt(asset: Asset, at: number, evidence: Evidence): HealthFacts {
   const overdue = open
     .filter((order) => order.planned && order.due !== null && order.due < at)
     .map((order) => (at - order.due!) / DAY);
+  const week = isoWeekOf(at);
   const failureStart = at - FAILURE_WINDOW_DAYS * DAY;
   const events = orders
     .filter(
@@ -329,7 +356,13 @@ function factsAt(asset: Asset, at: number, evidence: Evidence): HealthFacts {
       overdue: overdue.length,
       mostOverdueDays: overdue.length ? Math.max(...overdue) : 0,
     },
-    backlog: { ages: open.map((order) => (at - order.opened) / DAY) },
+    backlog: {
+      ages: open.map((order) => (at - order.opened) / DAY),
+      breached: open.filter((order) => breachedBy(order, at)).length,
+      missedWeek: open.filter(
+        (order) => order.week !== null && order.week < week
+      ).length,
+    },
     freshness: {
       monitored: asset.status === 'active',
       hoursSinceLastReading:

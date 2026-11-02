@@ -2,7 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFixture } from '@/test/backend-fixtures';
+import { isoWeekOf } from '@/lib/iso-week';
 import {
+  assessCriticality,
   assetHealth,
   fleetHealth,
   rankAssets,
@@ -65,13 +67,19 @@ function order(
     dueDaysAgo?: number;
     updatedDaysAgo?: number;
     userId?: string;
+    /** The ISO week the order is scheduled for. */
+    week?: string;
+    /** Service-level clocks: when the response and resolution are due, and the response came. */
+    responseDueDaysAgo?: number;
+    respondedDaysAgo?: number;
+    resolutionDueDaysAgo?: number;
   }
 ) {
   const at = (days: number | undefined) =>
     days === undefined ? null : ago(days);
   fixture.db
     .prepare(
-      "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, started_at, completed_at, version, created_at, updated_at) VALUES (?, ?, ?, 'Seeded', '', 'medium', ?, ?, ?, ?, ?, 1, ?, ?)"
+      "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, started_at, completed_at, version, created_at, updated_at, scheduled_week, sla_response_due_at, sla_responded_at, sla_resolution_due_at) VALUES (?, ?, ?, 'Seeded', '', 'medium', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)"
     )
     .run(
       randomUUID(),
@@ -87,7 +95,11 @@ function order(
         options.updatedDaysAgo ??
           options.completedDaysAgo ??
           options.createdDaysAgo
-      )
+      ),
+      options.week ?? null,
+      at(options.responseDueDaysAgo),
+      at(options.respondedDaysAgo),
+      at(options.resolutionDueDaysAgo)
     );
 }
 
@@ -223,6 +235,54 @@ describe('one asset', () => {
       trend: { previousScore: 95, change: -35, direction: 'worsening' },
     });
     expect(health.asset).toMatchObject({ id: pump, name: 'Pump' });
+  });
+
+  it('charges open work past a service-level target or its scheduled week', () => {
+    const pump = asset('Pump');
+    const open = { type: 'corrective', status: 'open' };
+    const started = { type: 'corrective', status: 'in_progress' };
+    // Not started a day after its response was due.
+    order(pump, { ...open, createdDaysAgo: 2, responseDueDaysAgo: 1 });
+    // Started a day late: the response was missed even though work is under way.
+    order(pump, {
+      ...started,
+      createdDaysAgo: 3,
+      responseDueDaysAgo: 2,
+      respondedDaysAgo: 1,
+    });
+    // Started in time, with its resolution not due yet.
+    order(pump, {
+      ...started,
+      createdDaysAgo: 3,
+      responseDueDaysAgo: 2.5,
+      respondedDaysAgo: 2.9,
+      resolutionDueDaysAgo: -2,
+    });
+    order(pump, {
+      ...open,
+      createdDaysAgo: 5,
+      week: isoWeekOf(NOW - 14 * DAY),
+    });
+    order(pump, { ...open, createdDaysAgo: 1, week: isoWeekOf(NOW) });
+    const health = assetHealth(fixture.db, fixture.alice.id, pump, NOW);
+    // 25 x 14 / 30 for the ages, 2 x 20 for the breaches and 10 for the missed week.
+    expect(component(health, 'backlog')).toMatchObject({
+      value: 38,
+      driver:
+        '5 open work orders, the oldest opened 5 days ago; 2 past their service-level targets; 1 still open after its scheduled week.',
+    });
+    // Work completed late is history, not open work, so it charges nothing here.
+    order(pump, {
+      type: 'corrective',
+      status: 'completed',
+      createdDaysAgo: 4,
+      completedDaysAgo: 0.5,
+      resolutionDueDaysAgo: 3,
+    });
+    expect(
+      component(assetHealth(fixture.db, fixture.alice.id, pump, NOW), 'backlog')
+        .value
+    ).toBe(38);
   });
 
   it('screens recent readings and rates their freshness', () => {
@@ -371,6 +431,38 @@ describe('the fleet ranking', () => {
     expect(
       page({ limit: 2, offset: 1 }).items.map((item) => item.asset.name)
     ).toEqual(['Bravo', 'Alpha']);
+  });
+
+  it('shows each ranked asset with its criticality', () => {
+    const { charlie, bravo } = fleet();
+    assessCriticality(
+      fixture.db,
+      fixture.alice.id,
+      charlie,
+      {
+        safety: 5,
+        environment: 2,
+        production: 4,
+        cost: 3,
+        likelihood: 4,
+        note: '',
+        version: 0,
+      },
+      NOW
+    );
+    const items = page().items;
+    expect(
+      items.map((item) => [item.asset.name, item.asset.criticality?.riskClass])
+    ).toEqual([
+      ['Charlie', 'A'],
+      ['Bravo', undefined],
+      ['Alpha', undefined],
+      ['Line', undefined],
+      ['Site', undefined],
+    ]);
+    // Criticality is shown beside health; it does not change the score or the order.
+    expect(items[0].score).toBe(59);
+    expect(items.find((item) => item.asset.id === bravo)!.score).toBe(92);
   });
 
   it('filters by equipment type and by everything below an asset', () => {

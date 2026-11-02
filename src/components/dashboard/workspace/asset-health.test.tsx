@@ -179,8 +179,47 @@ describe('the worst assets card', () => {
     expect(rows[0]).toHaveTextContent(
       'Health 31 criticalPress5 open work orders. Worsening: -10 over 30 days (was 41).'
     );
+    expect(within(rows[0]).queryByText(/^Class /)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh health' }));
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('shows the criticality class beside the health of an assessed asset', () => {
+    const press = ranking.items[0];
+    const assessed: FleetHealth['items'][number] = {
+      ...press,
+      asset: {
+        ...press.asset,
+        criticality: {
+          assetId: 'Press',
+          safety: 5,
+          environment: 2,
+          production: 4,
+          cost: 3,
+          likelihood: 4,
+          consequence: 5,
+          riskScore: 20,
+          riskClass: 'A',
+          defaultPriority: 'high',
+          note: '',
+          assessedAt: '2026-10-01T00:00:00.000Z',
+          assessedByName: 'Alice',
+          version: 1,
+        },
+      },
+    };
+    render(
+      <WorstAssetsCard
+        health={{ ...ranking, items: [assessed, ...ranking.items.slice(1)] }}
+        busy={false}
+        onRefresh={() => {}}
+      />
+    );
+    const rows = within(
+      screen.getByRole('list', { name: 'Lowest health first' })
+    ).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Health 31 criticalPressClass A');
+    expect(within(rows[1]).queryByText(/^Class /)).not.toBeInTheDocument();
   });
 
   it('says when nothing calls for attention, nothing is ranked or a ranking is under way', () => {

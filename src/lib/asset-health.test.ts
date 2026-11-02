@@ -31,7 +31,7 @@ const healthy: HealthFacts = {
     daysSinceLastFailure: null,
   },
   preventive: { due: 4, onTime: 4, overdue: 0, mostOverdueDays: 0 },
-  backlog: { ages: [] },
+  backlog: { ages: [], breached: 0, missedWeek: 0 },
   freshness: { monitored: true, hoursSinceLastReading: 0.2 },
 };
 const facts = (changes: Partial<HealthFacts>): HealthFacts => ({
@@ -208,18 +208,44 @@ describe('components', () => {
   });
 
   it('charges each open order up to 25 points as it ages to 30 days', () => {
-    expect(scoreBacklog({ ages: [] })).toEqual({
+    expect(scoreBacklog({ ages: [], breached: 0, missedWeek: 0 })).toEqual({
       value: 100,
       driver: 'No open work orders.',
     });
-    expect(scoreBacklog({ ages: [45, 15, 0.5] })).toEqual({
+    expect(
+      scoreBacklog({ ages: [45, 15, 0.5], breached: 0, missedWeek: 0 })
+    ).toEqual({
       value: 62,
       driver: '3 open work orders, the oldest opened 45 days ago.',
     });
-    expect(scoreBacklog({ ages: [0.1] }).driver).toBe(
-      '1 open work order, the oldest opened today.'
+    expect(
+      scoreBacklog({ ages: [0.1], breached: 0, missedWeek: 0 }).driver
+    ).toBe('1 open work order, the oldest opened today.');
+    expect(
+      scoreBacklog({ ages: [30, 31, 60, 90, 1], breached: 0, missedWeek: 0 })
+        .value
+    ).toBe(0);
+  });
+
+  it('charges open work for missed service levels and scheduled weeks', () => {
+    // 2.5 + 0.8 for the ages, 20 for the breach and 10 for the missed week.
+    expect(scoreBacklog({ ages: [3, 1], breached: 1, missedWeek: 1 })).toEqual({
+      value: 67,
+      driver:
+        '2 open work orders, the oldest opened 3 days ago; 1 past its service-level target; 1 still open after its scheduled week.',
+    });
+    expect(
+      scoreBacklog({ ages: [0.5, 0.5, 0.5], breached: 3, missedWeek: 2 })
+    ).toEqual({
+      value: 19,
+      driver:
+        '3 open work orders, the oldest opened today; 3 past their service-level targets; 2 still open after their scheduled weeks.',
+    });
+    expect(
+      scoreBacklog({ ages: [10], breached: 0, missedWeek: 1 }).driver
+    ).toBe(
+      '1 open work order, the oldest opened 10 days ago; 1 still open after its scheduled week.'
     );
-    expect(scoreBacklog({ ages: [30, 31, 60, 90, 1] }).value).toBe(0);
   });
 
   it('scores telemetry fresh within an hour and stale at a day, only for active assets', () => {
@@ -256,7 +282,7 @@ describe('the index', () => {
       facts({
         anomalies: [],
         preventive: { due: 0, onTime: 0, overdue: 0, mostOverdueDays: 0 },
-        backlog: { ages: [30, 30] },
+        backlog: { ages: [30, 30], breached: 0, missedWeek: 0 },
         freshness: { monitored: true, hoursSinceLastReading: null },
       })
     );
@@ -304,7 +330,7 @@ describe('the index', () => {
     const held = healthIndex(
       facts({
         alerts: { ...healthy.alerts, critical: 1 },
-        backlog: { ages: [30, 30, 30, 30] },
+        backlog: { ages: [30, 30, 30, 30], breached: 0, missedWeek: 0 },
       })
     );
     expect(held.score).toBe(59);
@@ -321,7 +347,7 @@ describe('the index', () => {
     const worse = healthIndex(
       facts({
         alerts: { ...healthy.alerts, critical: 2 },
-        backlog: { ages: [40, 40, 40, 40] },
+        backlog: { ages: [40, 40, 40, 40], breached: 0, missedWeek: 0 },
         failures: {
           failures: 6,
           exposureHours: 365 * 24,

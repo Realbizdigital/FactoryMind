@@ -85,6 +85,10 @@ export const OVERDUE_ORDER_PENALTY = 15;
 /** Each open order costs up to this many points, in proportion to its age up to BACKLOG_FULL_AGE_DAYS. */
 export const BACKLOG_ORDER_PENALTY = 25;
 export const BACKLOG_FULL_AGE_DAYS = 30;
+/** Points more for each open order past a service-level target (response or resolution). */
+export const SLA_BREACH_PENALTY = 20;
+/** Points more for each open order still open after the week it was scheduled for. */
+export const MISSED_WEEK_PENALTY = 10;
 
 /** A reading within FRESH_HOURS scores 100, one STALE_HOURS old or older scores 0. */
 export const FRESH_HOURS = 1;
@@ -116,8 +120,11 @@ export type HealthFacts = {
     overdue: number;
     mostOverdueDays: number;
   };
-  /** Ages in days of the orders open on the asset. */
-  backlog: { ages: number[] };
+  /**
+   * Ages in days of the orders open on the asset, how many of them are past a
+   * service-level target and how many are still open after their scheduled week.
+   */
+  backlog: { ages: number[]; breached: number; missedWeek: number };
   /** Silence is expected unless the asset is active; null hours when it never reported. */
   freshness: { monitored: boolean; hoursSinceLastReading: number | null };
 };
@@ -257,17 +264,35 @@ export function scorePreventive(facts: HealthFacts['preventive']): Scored {
   };
 }
 
+/**
+ * Open work scores its age, and the commitments it has already missed: a service-level
+ * target, or the week a planner scheduled it for.
+ */
 export function scoreBacklog(facts: HealthFacts['backlog']): Scored {
   if (!facts.ages.length) return { value: 100, driver: 'No open work orders.' };
-  const penalty = facts.ages.reduce(
-    (sum, days) =>
-      sum + BACKLOG_ORDER_PENALTY * Math.min(1, days / BACKLOG_FULL_AGE_DAYS),
-    0
-  );
+  const penalty =
+    facts.ages.reduce(
+      (sum, days) =>
+        sum + BACKLOG_ORDER_PENALTY * Math.min(1, days / BACKLOG_FULL_AGE_DAYS),
+      0
+    ) +
+    SLA_BREACH_PENALTY * facts.breached +
+    MISSED_WEEK_PENALTY * facts.missedWeek;
   const oldest = Math.max(...facts.ages);
+  const parts = [
+    `${plural(facts.ages.length, 'open work order')}, the oldest opened ${age(oldest)}`,
+  ];
+  if (facts.breached)
+    parts.push(
+      `${facts.breached} past ${facts.breached === 1 ? 'its service-level target' : 'their service-level targets'}`
+    );
+  if (facts.missedWeek)
+    parts.push(
+      `${facts.missedWeek} still open after ${facts.missedWeek === 1 ? 'its scheduled week' : 'their scheduled weeks'}`
+    );
   return {
     value: Math.round(clamp(100 - penalty)),
-    driver: `${plural(facts.ages.length, 'open work order')}, the oldest opened ${age(oldest)}.`,
+    driver: parts.join('; ') + '.',
   };
 }
 
