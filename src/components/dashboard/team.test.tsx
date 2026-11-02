@@ -82,7 +82,10 @@ it('switches workspaces, joins with a code and leaves', async () => {
   ).toHaveTextContent(
     'This browser is working in your own workspace as owner.'
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Switch to Alice' }));
+  // The memberships load after the first render.
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Switch to Alice' })
+  );
   await waitFor(() =>
     expect(apiRequest).toHaveBeenCalledWith('/account/memberships/active', {
       method: 'POST',
