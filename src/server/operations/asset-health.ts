@@ -18,7 +18,11 @@ import {
 } from '@/lib/asset-health';
 import { isoWeekOf } from '@/lib/iso-week';
 import type { assetHealthFiltersSchema } from '../contracts';
-import { screenMetrics, type MetricScreen } from '../telemetry-anomalies';
+import {
+  ANOMALY_SAMPLE_LIMIT,
+  screenMetrics,
+  type MetricScreen,
+} from '../telemetry-anomalies';
 import {
   ASSET_COLUMNS,
   assetFromRow,
@@ -36,6 +40,17 @@ import { WORK_ORDER_LIMIT } from './work-orders';
 
 const HOUR = 3600000;
 const DAY = 86400000;
+
+/**
+ * Metrics screened per asset and window: twice what one sample may carry, so a sensor
+ * alternating two sets of readings is screened whole.
+ */
+export const HEALTH_METRIC_LIMIT = 128;
+/**
+ * Health reads, of one asset or the ranking, per minute for each session member or
+ * token: the ranking reads up to every asset's recent telemetry.
+ */
+export const ASSET_HEALTH_RATE = { maximum: 20, windowMs: 60000 };
 
 export type AssetHealth = HealthIndex & {
   asset: Asset;
@@ -183,10 +198,24 @@ function orderEvidence(
   });
 }
 
-/** Each metric's numeric readings in a JSON array of stored samples. */
-function numericSeries(samples: string) {
+/**
+ * Each metric's numeric readings in stored samples read newest first, each parsed as it is
+ * read. The series end at the first sample that would add more than HEALTH_METRIC_LIMIT
+ * metrics: samples naming ever new metrics would grow them without bound, and parsing
+ * never-seen names costs several times as much as names already met.
+ */
+function numericSeries(samples: Iterable<Record<string, unknown>>) {
   const series = new Map<string, number[]>();
-  for (const readings of JSON.parse(samples) as Record<string, unknown>[])
+  for (const sample of samples) {
+    const readings = JSON.parse(String(sample.readings_json)) as Record<
+      string,
+      unknown
+    >;
+    let added = 0;
+    for (const metric in readings)
+      if (typeof readings[metric] === 'number' && !series.has(metric))
+        added += 1;
+    if (series.size + added > HEALTH_METRIC_LIMIT) break;
     for (const metric in readings) {
       const value = readings[metric];
       if (typeof value !== 'number') continue;
@@ -194,29 +223,36 @@ function numericSeries(samples: string) {
       if (values) values.push(value);
       else series.set(metric, [value]);
     }
+  }
   return series;
 }
 
 /**
- * Screen every sample of each asset in the anomaly window that ends at `at`, bounded by
- * the account's telemetry limit. One row per asset carries its samples as a JSON array:
- * materializing a row per sample cost three times as much at that limit.
+ * Screen each asset's newest samples in the anomaly window that ends at `at`, at most
+ * ANOMALY_SAMPLE_LIMIT as the anomaly endpoint reads. One prepared statement runs per
+ * asset as an index range that stops at the limit, so no asset's window is read whole:
+ * one query ranking every asset's samples walked all of them, and concatenating them
+ * held them in memory at once.
  */
-function screens(db: DatabaseSync, userId: string, ids: string, at: number) {
-  const rows = db
-    .prepare(
-      "SELECT asset_id, '[' || group_concat(readings_json, ',') || ']' AS samples FROM telemetry WHERE user_id = ? AND asset_id IN (SELECT value FROM json_each(?)) AND recorded_at >= ? AND recorded_at <= ? GROUP BY asset_id"
-    )
-    .all(userId, ids, iso(at - ANOMALY_WINDOW_DAYS * DAY), iso(at));
-  return new Map(
-    rows.map((row) => [
-      String(row.asset_id),
-      screenMetrics(
-        numericSeries(String(row.samples)),
-        ANOMALY_MINIMUM_READINGS
-      ),
-    ])
+function screens(
+  db: DatabaseSync,
+  userId: string,
+  assets: Asset[],
+  at: number
+) {
+  const newest = db.prepare(
+    'SELECT readings_json FROM telemetry WHERE user_id = ? AND asset_id = ? AND recorded_at >= ? AND recorded_at <= ? ORDER BY recorded_at DESC, id DESC LIMIT ?'
   );
+  const since = iso(at - ANOMALY_WINDOW_DAYS * DAY);
+  const screened = new Map<string, MetricScreen[]>();
+  for (const asset of assets) {
+    const series = numericSeries(
+      newest.iterate(userId, asset.id, since, iso(at), ANOMALY_SAMPLE_LIMIT)
+    );
+    if (series.size)
+      screened.set(asset.id, screenMetrics(series, ANOMALY_MINIMUM_READINGS));
+  }
+  return screened;
 }
 
 /** Each asset's last reading recorded by `at`: one index seek per asset. */
@@ -238,7 +274,10 @@ function lastReadings(
   );
 }
 
-/** Everything the index reads for these assets at these instants, in six queries. */
+/**
+ * Everything the index reads for these assets at these instants, in six statements
+ * whatever the number of assets; the telemetry screen runs its statement once per asset.
+ */
 function gather(
   db: DatabaseSync,
   userId: string,
@@ -251,7 +290,9 @@ function gather(
   return {
     alerts: alertEvidence(db, userId, ids, first, last),
     orders: orderEvidence(db, userId, ids, first, last),
-    screens: new Map(instants.map((at) => [at, screens(db, userId, ids, at)])),
+    screens: new Map(
+      instants.map((at) => [at, screens(db, userId, assets, at)])
+    ),
     lastReadings: new Map(
       instants.map((at) => [at, lastReadings(db, userId, ids, at)])
     ),

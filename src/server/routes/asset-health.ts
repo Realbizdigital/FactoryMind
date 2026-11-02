@@ -2,7 +2,12 @@ import type { IntegrationScope } from '@/lib/integration-contracts';
 import * as contract from '../contracts';
 import { ApiError } from '../errors';
 import { json } from '../http';
-import { assetHealth, fleetHealth } from '../operations/asset-health';
+import {
+  ASSET_HEALTH_RATE,
+  assetHealth,
+  fleetHealth,
+} from '../operations/asset-health';
+import { consumeLimits } from '../rate-limit';
 import type { AuthenticatedContext, Route } from '../routing';
 import { search } from '../routing';
 
@@ -32,6 +37,16 @@ function requireHealthScopes(context: AuthenticatedContext) {
     );
 }
 
+/** Each session member and each token has its own budget, as for the audit stream. */
+function budgetHealth(context: AuthenticatedContext) {
+  consumeLimits(
+    context.db,
+    context.access?.credential.id ?? context.actor.id,
+    [{ scope: 'asset-health', ...ASSET_HEALTH_RATE }],
+    context.now
+  );
+}
+
 export const assetHealthRoutes: Route[] = [
   {
     pattern: 'assets/health',
@@ -41,13 +56,10 @@ export const assetHealthRoutes: Route[] = [
         access: 'assets:read',
         handle: (context) => {
           requireHealthScopes(context);
+          const filters = search(context, contract.assetHealthFiltersSchema);
+          budgetHealth(context);
           return json(
-            fleetHealth(
-              context.db,
-              context.user.id,
-              search(context, contract.assetHealthFiltersSchema),
-              context.now
-            ),
+            fleetHealth(context.db, context.user.id, filters, context.now),
             context.requestId
           );
         },
@@ -61,13 +73,10 @@ export const assetHealthRoutes: Route[] = [
         access: 'assets:read',
         handle: (context) => {
           requireHealthScopes(context);
+          const id = contract.idSchema.parse(context.params.id);
+          budgetHealth(context);
           return json(
-            assetHealth(
-              context.db,
-              context.user.id,
-              contract.idSchema.parse(context.params.id),
-              context.now
-            ),
+            assetHealth(context.db, context.user.id, id, context.now),
             context.requestId
           );
         },

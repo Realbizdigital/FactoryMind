@@ -5,12 +5,15 @@ import { backendFixture } from '@/test/backend-fixtures';
 import { isoWeekOf } from '@/lib/iso-week';
 import {
   assessCriticality,
+  ASSET_HEALTH_RATE,
   assetHealth,
   fleetHealth,
+  HEALTH_METRIC_LIMIT,
   rankAssets,
   rankedAssets,
   type AssetHealth,
 } from './operations';
+import { ANOMALY_SAMPLE_LIMIT } from './telemetry-anomalies';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
 let NOW: number;
@@ -25,6 +28,7 @@ afterEach(() => {
 
 const DAY = 86400000;
 const HOUR = 3600000;
+const MINUTE = 60000;
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 
 function asset(
@@ -140,18 +144,22 @@ function alert(
     );
 }
 
-/** One sample an hour, the newest `endHoursAgo` hours ago. */
+/**
+ * One sample every `every` milliseconds, an hour by default, the newest `endHoursAgo`
+ * hours ago.
+ */
 function samples(
   assetId: string,
   readings: Record<string, unknown>[],
-  endHoursAgo: number
+  endHoursAgo: number,
+  every = HOUR
 ) {
   const insert = fixture.db.prepare(
     'INSERT INTO telemetry (id, user_id, asset_id, recorded_at, received_at, readings_json) VALUES (?, ?, ?, ?, ?, ?)'
   );
   readings.forEach((reading, index) => {
     const at = new Date(
-      NOW - (endHoursAgo + readings.length - 1 - index) * HOUR
+      NOW - endHoursAgo * HOUR - (readings.length - 1 - index) * every
     ).toISOString();
     insert.run(
       randomUUID(),
@@ -310,6 +318,61 @@ describe('one asset', () => {
     });
     // Nothing had been reported 30 days ago, so both components were left out then.
     expect(health.trend).toMatchObject({ previousScore: 100 });
+  });
+
+  it('screens the newest samples of the window, as many as the anomaly endpoint reads', () => {
+    const fan = asset('Fan');
+    // The ten oldest samples, all spikes, fall beyond the limit.
+    const readings = Array.from(
+      { length: ANOMALY_SAMPLE_LIMIT + 10 },
+      (_, index) => ({ vibration: index < 10 ? 9 : 1 + (index % 5) / 10 })
+    );
+    samples(fan, readings, 0, MINUTE);
+    expect(
+      component(
+        assetHealth(fixture.db, fixture.alice.id, fan, NOW),
+        'anomalies'
+      )
+    ).toMatchObject({
+      value: 100,
+      driver: 'No unusual readings among 5,000 readings in the last 7 days.',
+    });
+  });
+
+  it('stops screening at an older sample that names more metrics than the limit', () => {
+    const press = asset('Press');
+    const set = (prefix: string) =>
+      Object.fromEntries(
+        Array.from({ length: HEALTH_METRIC_LIMIT / 2 }, (_, k) => [
+          prefix + k,
+          1,
+        ])
+      );
+    // A sensor alternating two full sets of readings is screened whole.
+    samples(
+      press,
+      Array.from({ length: 60 }, (_, index) => set(index % 2 ? 'a' : 'b')),
+      0,
+      MINUTE
+    );
+    // Older samples add one metric too many: neither it nor their other readings count.
+    samples(
+      press,
+      Array.from({ length: 30 }, (_, index) => ({
+        a0: 1,
+        spiky: index % 10 ? 1 : 50,
+      })),
+      1
+    );
+    expect(
+      component(
+        assetHealth(fixture.db, fixture.alice.id, press, NOW),
+        'anomalies'
+      )
+    ).toMatchObject({
+      value: 100,
+      driver: 'No unusual readings among 3,840 readings in the last 7 days.',
+    });
   });
 
   it('leaves freshness out for assets that are not active', () => {
@@ -678,6 +741,86 @@ describe('GET /assets/{id}/health and /assets/health', () => {
     });
     expect(broad.status).toBe(400);
   });
+
+  it(`answers ${ASSET_HEALTH_RATE.maximum} health reads a minute to each person and token`, async () => {
+    const pump = asset('Pump');
+    // A refused request spends nothing.
+    await body(fixture.request('/assets/health?limit=0'), 400);
+    for (let index = 0; index < ASSET_HEALTH_RATE.maximum; index += 1)
+      await body(
+        fixture.request(index % 2 ? '/assets/health' : `/assets/${pump}/health`)
+      );
+    const refused = await fixture.request(`/assets/${pump}/health`);
+    expect(refused.status).toBe(429);
+    expect((await refused.json()).error.code).toBe('RATE_LIMITED');
+    expect(Number(refused.headers.get('Retry-After'))).toBeGreaterThan(0);
+    // A token has a budget of its own.
+    await body(withToken(await token(READS), '/assets/health'));
+    fixture.advance(ASSET_HEALTH_RATE.windowMs);
+    await body(fixture.request('/assets/health'));
+  });
+
+  it('reads the account telemetry limit within a second and without holding it', async () => {
+    const insert = fixture.db.prepare(
+      'INSERT INTO telemetry (id, user_id, asset_id, recorded_at, received_at, readings_json) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    const record = (assetId: string, at: number, readings: string) => {
+      const time = new Date(at).toISOString();
+      insert.run(randomUUID(), fixture.alice.id, assetId, time, time, readings);
+    };
+    // The account's 100,000 samples, all in the last week: 60,000 of the widest readings
+    // a sample may carry, and 40,000 from sensors naming a new metric in every reading.
+    const wide = asset('Wide');
+    const longNames = JSON.stringify(
+      Object.fromEntries(
+        Array.from({ length: 64 }, (_, k) => [
+          ('reading ' + k).padEnd(64, '.'),
+          123456.789 + k,
+        ])
+      )
+    );
+    const churning = Array.from({ length: 20 }, (_, index) =>
+      asset('Churn ' + index)
+    );
+    fixture.db.exec('BEGIN');
+    for (let index = 0; index < 60000; index += 1)
+      record(wide, NOW - index * 10000, longNames);
+    // Written as text: building objects of never-seen keys took seconds.
+    for (let index = 0; index < 40000; index += 1) {
+      const pairs = Array.from(
+        { length: 64 },
+        (_, k) => `"${index}.${k}":${k}`
+      );
+      record(
+        churning[index % churning.length],
+        NOW - index * 15000,
+        `{${pairs.join(',')}}`
+      );
+    }
+    fixture.db.exec('COMMIT');
+    const measured = async (path: string) => {
+      const memory = process.memoryUsage().rss;
+      const started = performance.now();
+      const response = await body<AssetHealth>(fixture.request(path));
+      return {
+        data: response.data,
+        elapsed: performance.now() - started,
+        grown: process.memoryUsage().rss - memory,
+      };
+    };
+    const one = await measured(`/assets/${wide}/health`);
+    expect(component(one.data, 'anomalies').driver).toBe(
+      'No unusual readings among 320,000 readings in the last 7 days.'
+    );
+    const fleet = await measured('/assets/health?limit=100');
+    expect(fleet.data).toMatchObject({ total: 21 });
+    // Reading every sample, 100,000 wide ones on one asset took 3.6 s and 600 MB, and
+    // the ranking of assets churning names 13 s.
+    for (const { elapsed, grown } of [one, fleet]) {
+      expect(elapsed).toBeLessThan(1000);
+      expect(grown).toBeLessThan(100e6);
+    }
+  }, 60000);
 
   it('is open to every workspace role, viewers included', async () => {
     const pump = asset('Pump');
