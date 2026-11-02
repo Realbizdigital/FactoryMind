@@ -411,3 +411,185 @@ describe('the fleet ranking', () => {
     expect(statements).toBe(7);
   });
 });
+
+describe('GET /assets/{id}/health and /assets/health', () => {
+  const PASSWORD = 'Test-only-password-2026';
+  async function body<T = Record<string, never>>(
+    response: Response | Promise<Response>,
+    status = 200
+  ) {
+    const value = await response;
+    expect(value.status, await value.clone().text()).toBe(status);
+    return (await value.json()) as {
+      data: T;
+      error: { code: string; message: string };
+    };
+  }
+  async function token(scopes: string[], assetId?: string) {
+    const minted = await body<{ secret: string }>(
+      fixture.request('/auth/tokens', {
+        method: 'POST',
+        body: {
+          name: 'Health',
+          password: PASSWORD,
+          scopes,
+          expiresInDays: 1,
+          ...(assetId ? { assetId } : {}),
+        },
+      }),
+      201
+    );
+    return minted.data.secret;
+  }
+  const withToken = (secret: string, path: string) =>
+    fixture.request(path, {
+      cookie: '',
+      origin: '',
+      headers: { Authorization: 'Bearer ' + secret },
+    });
+  const READS = [
+    'assets:read',
+    'alerts:read',
+    'telemetry:read',
+    'work-orders:read',
+  ];
+
+  it('answers one asset and the ranking for the workspace and nobody else', async () => {
+    const pump = asset('Pump');
+    alert(pump, { severity: 'warning', openedDaysAgo: 1 });
+    asset('Fan');
+    const one = await body<AssetHealth>(
+      fixture.request(`/assets/${pump}/health`)
+    );
+    expect(one.data).toMatchObject({ score: 92, band: 'good' });
+    expect(one.data.components).toHaveLength(6);
+    const ranking = await body<{ items: { asset: { name: string } }[] }>(
+      fixture.request('/assets/health?limit=1')
+    );
+    expect(ranking.data).toMatchObject({ total: 2, limit: 1, offset: 0 });
+    expect(ranking.data.items.map((item) => item.asset.name)).toEqual(['Pump']);
+    expect(
+      (
+        await body(
+          fixture.request(`/assets/${pump}/health`, {
+            cookie: fixture.bob.cookie,
+          }),
+          404
+        )
+      ).error.code
+    ).toBe('NOT_FOUND');
+    expect(
+      (
+        await body<{ total: number }>(
+          fixture.request('/assets/health', { cookie: fixture.bob.cookie })
+        )
+      ).data.total
+    ).toBe(0);
+    expect(
+      (
+        await body(
+          fixture.request(`/assets/health?parentId=${pump}`, {
+            cookie: fixture.bob.cookie,
+          }),
+          404
+        )
+      ).error.code
+    ).toBe('NOT_FOUND');
+  });
+
+  it('validates identifiers and filters', async () => {
+    for (const path of [
+      '/assets/health?limit=101',
+      '/assets/health?offset=-1',
+      '/assets/health?parentId=line-1',
+      '/assets/health?equipmentType=',
+      '/assets/health?status=active',
+      '/assets/not-a-uuid/health',
+    ])
+      expect((await body(fixture.request(path), 400)).error.code, path).toBe(
+        'VALIDATION_ERROR'
+      );
+  });
+
+  it('needs the alert, telemetry and work-order read scopes on a token', async () => {
+    const pump = asset('Pump');
+    const narrow = await token(['assets:read']);
+    expect(
+      (await body(withToken(narrow, `/assets/${pump}/health`), 403)).error
+    ).toEqual({
+      code: 'INSUFFICIENT_SCOPE',
+      message:
+        'The health index also needs the alerts:read, telemetry:read, and work-orders:read scopes.',
+    });
+    const partial = await token([
+      'assets:read',
+      'alerts:read',
+      'telemetry:read',
+    ]);
+    expect(
+      (await body(withToken(partial, '/assets/health'), 403)).error.message
+    ).toBe('The health index also needs the work-orders:read scope.');
+    const refused = await withToken(
+      await token(['work-orders:read']),
+      '/assets/health'
+    );
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get('WWW-Authenticate')).toContain(
+      'insufficient_scope'
+    );
+    const full = await token(READS);
+    expect(
+      (await body<AssetHealth>(withToken(full, `/assets/${pump}/health`))).data
+        .score
+    ).toBe(100);
+    expect(
+      (await body<{ total: number }>(withToken(full, '/assets/health'))).data
+        .total
+    ).toBe(1);
+  });
+
+  it('keeps asset-bound tokens to their own asset', async () => {
+    const pump = asset('Pump');
+    const other = asset('Other');
+    const bound = await token(['assets:read', 'telemetry:read'], pump);
+    expect(
+      (await body(withToken(bound, `/assets/${pump}/health`), 403)).error.code
+    ).toBe('INSUFFICIENT_SCOPE');
+    expect(
+      (await body(withToken(bound, `/assets/${other}/health`), 404)).error.code
+    ).toBe('NOT_FOUND');
+    expect(
+      (await body(withToken(bound, '/assets/health'), 404)).error.code
+    ).toBe('NOT_FOUND');
+  });
+
+  it('is open to every workspace role, viewers included', async () => {
+    const pump = asset('Pump');
+    const invite = await body<{ code: string }>(
+      fixture.request('/account/team/invitations', {
+        method: 'POST',
+        body: { role: 'viewer', expiresInDays: 3 },
+      }),
+      201
+    );
+    await body(
+      fixture.request('/account/memberships/accept', {
+        method: 'POST',
+        cookie: fixture.bob.cookie,
+        body: { code: invite.data.code },
+      }),
+      201
+    );
+    await body(
+      fixture.request('/account/memberships/active', {
+        method: 'POST',
+        cookie: fixture.bob.cookie,
+        body: { workspaceId: fixture.alice.id },
+      })
+    );
+    const shared = await body<AssetHealth>(
+      fixture.request(`/assets/${pump}/health`, { cookie: fixture.bob.cookie })
+    );
+    expect(shared.data.asset.id).toBe(pump);
+  });
+});

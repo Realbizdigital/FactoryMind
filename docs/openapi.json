@@ -2763,6 +2763,224 @@
         "x-workspace-roles": ["admin", "planner"]
       }
     },
+    "/api/v1/assets/health": {
+      "get": {
+        "operationId": "get_assets_health",
+        "summary": "Rank assets by health, worst first",
+        "tags": ["Assets"],
+        "description": "Ranks every asset in service (retired assets are left out) by its health index, lowest score first, then by name, with the band, the trend and the component that costs the most points. bands counts every ranked asset. Six weighted components score 0-100 each: active alerts (25), unusual readings in the last 7 days (15), failure history over 365 days traced as for Weibull (20), preventive compliance over 90 days less overdue work (15), the age of open work (15) and telemetry freshness (10). Components without data are left out and their weight shared among the rest; an unacknowledged critical alert caps the index at 59. Bands: good from 80, watch from 60, poor from 40, critical below. The trend compares with the same calculation 30 days earlier, replayed from timestamps; changes under 5 points are steady. Integration tokens also need alerts:read, telemetry:read and work-orders:read (403 INSUFFICIENT_SCOPE naming what is missing). Nothing is stored. Evidence is read in batched queries whatever the number of assets. Asset-bound tokens are refused with 404.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "equipmentType",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "description": "Only assets of this equipment type (exact match)."
+          },
+          {
+            "in": "query",
+            "name": "parentId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Only assets below this one, at any depth; the asset itself is not ranked. 404 when missing or foreign."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AssetHealthPage"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "assets:read",
+        "x-additional-scopes": [
+          "alerts:read",
+          "telemetry:read",
+          "work-orders:read"
+        ],
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
     "/api/v1/assets/{id}": {
       "get": {
         "operationId": "get_assets__id_",
@@ -5106,12 +5324,12 @@
             "$ref": "#/components/responses/NotModified"
           }
         },
-        "x-workspace-access": "personal",
         "parameters": [
           {
             "$ref": "#/components/parameters/IfNoneMatch"
           }
-        ]
+        ],
+        "x-workspace-access": "personal"
       },
       "post": {
         "operationId": "createIntegrationToken",
@@ -13671,6 +13889,190 @@
         ],
         "description": "Asset-bound tokens receive 403 ASSET_BOUND_TOKEN because the tree reveals other assets.",
         "x-required-scope": "assets:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/assets/{id}/health": {
+      "get": {
+        "operationId": "get_assets__id__health",
+        "summary": "Read the health index of an asset",
+        "tags": ["Assets"],
+        "description": "The asset health index, a score from 0 to 100 that a maintenance manager scans first, with each component's value, weight, effective weight, contribution and a one-line driver. Six weighted components score 0-100 each: active alerts (25), unusual readings in the last 7 days (15), failure history over 365 days traced as for Weibull (20), preventive compliance over 90 days less overdue work (15), the age of open work (15) and telemetry freshness (10). Components without data are left out and their weight shared among the rest; an unacknowledged critical alert caps the index at 59. Bands: good from 80, watch from 60, poor from 40, critical below. The trend compares with the same calculation 30 days earlier, replayed from timestamps; changes under 5 points are steady. Integration tokens also need alerts:read, telemetry:read and work-orders:read (403 INSUFFICIENT_SCOPE naming what is missing). Nothing is stored.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AssetHealth"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "assets:read",
+        "x-additional-scopes": [
+          "alerts:read",
+          "telemetry:read",
+          "work-orders:read"
+        ],
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
@@ -29185,6 +29587,270 @@
           }
         },
         "required": ["workRequest", "workOrder"],
+        "additionalProperties": false
+      },
+      "AssetHealthComponent": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "alerts",
+              "anomalies",
+              "failures",
+              "preventive",
+              "backlog",
+              "freshness"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "applies": {
+            "type": "boolean",
+            "description": "False when the component has no data; its weight is then shared among the others."
+          },
+          "value": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The component score; null when it does not apply."
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Nominal weight; the six sum to 100."
+          },
+          "effectiveWeight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The weight after the shares of components that do not apply are given out; one decimal."
+          },
+          "contribution": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Points added to the index: value x effectiveWeight / 100, one decimal."
+          },
+          "driver": {
+            "type": "string",
+            "description": "One line explaining the value."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "applies",
+          "value",
+          "weight",
+          "effectiveWeight",
+          "contribution",
+          "driver"
+        ],
+        "additionalProperties": false
+      },
+      "AssetHealthTrend": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "previousScore": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "change": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "direction": {
+                "type": "string",
+                "enum": ["improving", "steady", "worsening"],
+                "description": "Steady when the change is under 5 points."
+              }
+            },
+            "required": ["previousScore", "change", "direction"],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Null for an asset registered after comparedWith."
+      },
+      "AssetHealth": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/Asset"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "comparedWith": {
+            "type": "string",
+            "format": "date-time",
+            "description": "30 days before asOf."
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "band": {
+            "type": "string",
+            "enum": ["good", "watch", "poor", "critical"]
+          },
+          "cappedBy": {
+            "type": ["string", "null"],
+            "description": "Why the score is below the sum of contributions, when an unacknowledged critical alert caps it."
+          },
+          "components": {
+            "type": "array",
+            "minItems": 6,
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/components/schemas/AssetHealthComponent"
+            }
+          },
+          "trend": {
+            "$ref": "#/components/schemas/AssetHealthTrend"
+          }
+        },
+        "required": [
+          "asset",
+          "asOf",
+          "comparedWith",
+          "score",
+          "band",
+          "cappedBy",
+          "components",
+          "trend"
+        ],
+        "additionalProperties": false
+      },
+      "AssetHealthPage": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "comparedWith": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bands": {
+            "type": "object",
+            "properties": {
+              "good": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "watch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "poor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "critical": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            },
+            "required": ["good", "watch", "poor", "critical"],
+            "additionalProperties": false
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "asset": {
+                  "$ref": "#/components/schemas/Asset"
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "band": {
+                  "type": "string",
+                  "enum": ["good", "watch", "poor", "critical"]
+                },
+                "trend": {
+                  "$ref": "#/components/schemas/AssetHealthTrend"
+                },
+                "mainDriver": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "enum": [
+                            "alerts",
+                            "anomalies",
+                            "failures",
+                            "preventive",
+                            "backlog",
+                            "freshness"
+                          ]
+                        },
+                        "driver": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["key", "driver"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The component costing the most points (the alerts when capped); null at 100."
+                }
+              },
+              "required": ["asset", "score", "band", "trend", "mainDriver"],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "asOf",
+          "comparedWith",
+          "bands",
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
         "additionalProperties": false
       }
     },

@@ -1,6 +1,7 @@
 import { compileRoutes, matchRoute } from '../routing';
 import { accountRoutes } from './account';
 import { alertRoutes } from './alerts';
+import { assetHealthRoutes } from './asset-health';
 import { authRoutes } from './auth';
 import { checklistRoutes } from './checklists';
 import { costRoutes } from './costs';
@@ -19,6 +20,7 @@ export const apiRoutes = compileRoutes([
   ...accountRoutes,
   ...reportRoutes,
   ...operationRoutes,
+  ...assetHealthRoutes,
   ...workRequestRoutes,
   ...alertRoutes,
   ...scheduleRoutes,
