@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Maintenance
+
+- Add a maintenance KPI scorecard: GET /reports/scorecard?period=month|quarter&at= (work-orders:read; tokens also need inventory:read and production:read) computes 14 KPIs for the UTC calendar month or quarter containing `at` (default now) and the period before it. A finished period is compared with the whole one before; a running one is reported to now and compared with the same elapsed span. The metrics follow SMRP definitions where they exist: planned and reactive work as shares of labor hours (reactive is corrective work begun within a day of being raised), PM compliance with an allowance of 10% of the schedule interval, schedule compliance by due date, backlog in weeks at the period's completion pace and its mean age, work-request response from report to decision, MTTR and MTBF as the reliability report computes them, OEE from production runs, maintenance cost with a breakdown by type and the ten costliest assets, inventory value, turns and stock-outs from the stock ledger. Each comes with its definition, value, previous value, change, trend, the figures behind it and a status against a documented target band, set on the value or, for repair time, failure interval, cost and stock value, on the change from the previous period. A printable Maintenance Scorecard page in the dashboard navigation shows them by group. A scorecard reads at most the account limits, about 1.5 s at 200,000 labor entries and ledger movements in a quarter, and each workspace can open 20 a minute. Planned and reactive work, schedule compliance and backlog gain precision once work orders carry assignments, estimated hours and scheduled weeks, and response and repair once priorities carry service-level targets. No migration.
+
 ## 0.8.0 - 2026-11-01
 
 From recording maintenance to running a maintenance department. Operators report problems into a triaged queue, reliability engineers see whether equipment wears out and what replacement interval is cheapest, planners order and receive spare parts against the reorder list, and owners see their workspace's security weaknesses ranked with the fix for each.
