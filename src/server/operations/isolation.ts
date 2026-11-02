@@ -12,7 +12,7 @@ import type {
 } from '../contracts';
 import { audit, currentActor } from '../audit';
 import { transaction } from '../database';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { getAsset } from './assets';
 
 /**
@@ -144,9 +144,8 @@ export function patchIsolationProcedure(
   return transaction(db, () => {
     const old = getIsolationProcedure(db, userId, assetId);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This isolation procedure changed. Reload before editing.'
       );
     const inForce = issuedOnAsset(db, userId, assetId);
@@ -450,9 +449,8 @@ function inForce(
 ) {
   const found = getPermit(db, userId, id);
   if (found.version !== version)
-    throw new ApiError(
-      409,
-      'VERSION_CONFLICT',
+    throw versionConflict(
+      found.version,
       'This permit changed. Reload before recording.'
     );
   if (found.status !== 'issued')

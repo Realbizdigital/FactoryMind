@@ -112,10 +112,13 @@ export async function entityTag(response: Response) {
     new Uint8Array(await response.clone().arrayBuffer());
   return `"${createHash('sha256').update(representation).digest('hex')}"`;
 }
-/** The version in `If-Match: W/"v<version>"`, the one form versioned records accept. */
-export function ifMatchVersion(ifMatch: string) {
-  const version = Number(/^W\/"v([1-9]\d{0,15})"$/.exec(ifMatch.trim())?.[1]);
-  if (!Number.isSafeInteger(version))
+/**
+ * The version in `If-Match: W/"v<version>"`, the one form versioned records accept. Only
+ * records that read as version 0 until first saved accept `lowest` 0.
+ */
+export function ifMatchVersion(ifMatch: string, lowest: 0 | 1 = 1) {
+  const version = Number(/^W\/"v(0|[1-9]\d{0,15})"$/.exec(ifMatch.trim())?.[1]);
+  if (!Number.isSafeInteger(version) || version < lowest)
     throw new ApiError(
       400,
       'INVALID_PRECONDITION',

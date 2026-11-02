@@ -41,16 +41,36 @@ async function refused(response: Promise<Response>, status: number) {
   expect(value.status, await value.clone().text()).toBe(status);
   return (await value.json()).error;
 }
-const version = async (path: string) =>
-  (await (await fixture.request(path)).json()).data.version;
+const read = async (path: string) =>
+  (await (await fixture.request(path)).json()).data;
+const version = async (path: string) => (await read(path)).version;
+const POINT = {
+  energyType: 'electrical',
+  location: 'MCC-3, bucket 12',
+  method: 'Open the breaker, fit a personal lock and tag',
+  verification: 'Press start at the local station; nothing moves',
+};
+const SCORES = {
+  safety: 4,
+  environment: 2,
+  production: 3,
+  cost: 3,
+  likelihood: 2,
+};
 
 /**
  * Every resource with an optimistic-concurrency version: how to create one, a valid
- * PATCH body without the version, and whether it can be deleted.
+ * PATCH body without the version, whether it can be deleted and, for a record without a
+ * GET of its own, where its version is read.
  */
 const versioned: Record<
   string,
-  { create: () => Promise<string>; patch: object; remove?: boolean }
+  {
+    create: () => Promise<string>;
+    patch: object;
+    remove?: boolean;
+    version?: (path: string) => Promise<number>;
+  }
 > = {
   'assets/:id': {
     create: () => created('/assets', { name: 'Press', equipmentType: 'Press' }),
@@ -141,7 +161,45 @@ const versioned: Record<
     patch: { name: 'Night pager' },
     remove: true,
   },
+  'crafts/:id': {
+    create: () => created('/crafts', { name: 'Hydraulics' }),
+    patch: { name: 'Hydraulic systems' },
+    version: async (path) =>
+      (await read('/crafts')).items.find(
+        (craft: { id: string }) => path === '/crafts/' + craft.id
+      ).version,
+  },
+  'technicians/:id': {
+    create: () => created('/technicians', { name: 'Ana Ruiz' }),
+    patch: { weeklyHours: 32 },
+  },
+  'sla/targets/:priority': {
+    create: async () => '/sla/targets/high',
+    patch: { responseHours: 4 },
+    version: async (path) =>
+      (await read('/sla/targets')).items.find(
+        (target: { priority: string }) =>
+          path === '/sla/targets/' + target.priority
+      ).version,
+  },
+  'assets/:id/isolation-procedure': {
+    create: async () =>
+      '/assets/' + (await asset()).id + '/isolation-procedure',
+    patch: { points: [POINT] },
+  },
+  'assets/:id/criticality': {
+    create: async () => '/assets/' + (await asset()).id + '/criticality',
+    patch: SCORES,
+    version: async (path) =>
+      (await read(path.replace(/\/criticality$/, ''))).criticality?.version ??
+      0,
+  },
 };
+const lowest = (pattern: string) =>
+  apiRoutes.find((route) => route.pattern === pattern)!.versioned ===
+  'from-zero'
+    ? 0
+    : 1;
 
 describe('conditional updates', () => {
   it('covers every versioned resource of the route table', () => {
@@ -155,32 +213,45 @@ describe('conditional updates', () => {
 
   it.each(Object.entries(versioned))(
     'updates and deletes %s with If-Match and refuses a stale tag',
-    async (_, resource) => {
+    async (pattern, resource) => {
       const path = await resource.create();
-      expect(await version(path)).toBe(1);
-      const updated = await send('PATCH', path, 'W/"v1"', resource.patch);
+      const current = () => (resource.version ?? version)(path);
+      // A record every parent has reads as version 0 until it is first saved.
+      const first = lowest(pattern);
+      expect(await current()).toBe(first);
+      const updated = await send(
+        'PATCH',
+        path,
+        `W/"v${first}"`,
+        resource.patch
+      );
       expect(updated.status, await updated.clone().text()).toBe(200);
-      expect((await updated.json()).data.version).toBe(2);
+      expect(await current()).toBe(first + 1);
       const stale = await refused(
-        send('PATCH', path, 'W/"v1"', resource.patch),
+        send('PATCH', path, `W/"v${first}"`, resource.patch),
         412
       );
       expect(stale).toMatchObject({
         code: 'PRECONDITION_FAILED',
-        currentVersion: 2,
+        currentVersion: first + 1,
       });
       const disagreeing = await refused(
-        send('PATCH', path, 'W/"v2"', { ...resource.patch, version: 1 }),
+        send('PATCH', path, `W/"v${first + 1}"`, {
+          ...resource.patch,
+          version: first,
+        }),
         400
       );
       expect(disagreeing.code).toBe('PRECONDITION_MISMATCH');
-      expect(await version(path), 'refused requests change nothing').toBe(2);
-      if (!resource.remove) return;
-      expect((await refused(send('DELETE', path, 'W/"v1"'), 412)).code).toBe(
-        'PRECONDITION_FAILED'
+      expect(await current(), 'refused requests change nothing').toBe(
+        first + 1
       );
+      if (!resource.remove) return;
+      expect(
+        (await refused(send('DELETE', path, `W/"v${first}"`), 412)).code
+      ).toBe('PRECONDITION_FAILED');
       // The tag replaces the body: DELETE needs neither a body nor a Content-Type.
-      const deleted = await send('DELETE', path, 'W/"v2"');
+      const deleted = await send('DELETE', path, `W/"v${first + 1}"`);
       expect(deleted.status).toBeLessThan(300);
       expect((await fixture.request(path)).status).toBe(404);
     }
@@ -211,6 +282,64 @@ describe('conditional updates', () => {
     expect((await refused(send('DELETE', path, null), 415)).code).toBe(
       'UNSUPPORTED_MEDIA_TYPE'
     );
+  });
+
+  it('takes W/"v0" only for a record that is not saved yet', async () => {
+    const targets = await versioned['sla/targets/:priority'].create();
+    // Without If-Match the conflict names version 0, the tag to save it with.
+    expect(
+      await refused(
+        send('PATCH', targets, null, { responseHours: 4, version: 3 }),
+        409
+      )
+    ).toMatchObject({ code: 'VERSION_CONFLICT', currentVersion: 0 });
+    expect(
+      await refused(send('PATCH', targets, 'W/"v1"', { responseHours: 4 }), 412)
+    ).toMatchObject({ code: 'PRECONDITION_FAILED', currentVersion: 0 });
+    const criticality = await versioned['assets/:id/criticality'].create();
+    expect((await send('PATCH', criticality, 'W/"v0"', SCORES)).status).toBe(
+      200
+    );
+    const craft = await versioned['crafts/:id'].create();
+    expect(
+      (
+        await refused(
+          send('PATCH', craft, 'W/"v0"', { name: 'Pneumatics' }),
+          400
+        )
+      ).code
+    ).toBe('INVALID_PRECONDITION');
+  });
+
+  it('keeps the body version on permit actions', async () => {
+    const procedure =
+      await versioned['assets/:id/isolation-procedure'].create();
+    await send('PATCH', procedure, 'W/"v0"', { points: [POINT] });
+    const order = await created('/work-orders', {
+      title: 'Replace die',
+      assetId: procedure.split('/')[2],
+    });
+    const permit = await created('/permits', {
+      workOrderId: order.split('/').pop(),
+    });
+    const applied = { position: 1, step: 'applied', by: 'Ana Ruiz' };
+    // A step or a close changes the permit, but targets a sub-resource of its own.
+    const tagged = await fixture.request(permit + '/steps', {
+      method: 'POST',
+      body: applied,
+      headers: { 'If-Match': 'W/"v1"' },
+    });
+    expect(tagged.status).toBe(400);
+    expect((await tagged.json()).error.code).toBe('INVALID_PRECONDITION');
+    const stale = await fixture.request(permit + '/steps', {
+      method: 'POST',
+      body: { ...applied, version: 2 },
+    });
+    expect(stale.status).toBe(409);
+    expect((await stale.json()).error).toMatchObject({
+      code: 'VERSION_CONFLICT',
+      currentVersion: 1,
+    });
   });
 
   it('rejects malformed tags and If-Match where nothing is versioned', async () => {

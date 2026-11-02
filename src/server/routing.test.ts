@@ -210,10 +210,21 @@ describe('API route table', () => {
         const conditional =
           Boolean(value.versioned) &&
           (method === 'PATCH' || method === 'DELETE');
+        // Records read as version 0 until first saved also take W/"v0".
         expect(
-          parameters.includes('#/components/parameters/IfMatch'),
+          parameters.filter((reference: string | undefined) =>
+            reference?.startsWith('#/components/parameters/IfMatch')
+          ),
           label
-        ).toBe(conditional);
+        ).toEqual(
+          conditional
+            ? [
+                value.versioned === 'from-zero'
+                  ? '#/components/parameters/IfMatchFromZero'
+                  : '#/components/parameters/IfMatch',
+              ]
+            : []
+        );
         expect(operation.responses['412']?.$ref, label).toBe(
           conditional ? '#/components/responses/PreconditionFailed' : undefined
         );
@@ -225,7 +236,9 @@ describe('API route table', () => {
           : undefined;
         if (conditional) {
           // If-Match may stand in for the body version, and for a DELETE's whole body.
-          expect(schema.properties.version, label).toBeDefined();
+          expect(schema.properties.version.minimum, label).toBe(
+            value.versioned === 'from-zero' ? 0 : 1
+          );
           expect(schema.required, label).not.toContain('version');
           expect(operation.requestBody.required, label).toBe(
             method === 'PATCH'

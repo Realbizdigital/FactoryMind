@@ -26,6 +26,7 @@ export const slaRoutes: Route[] = [
   },
   {
     pattern: 'sla/targets/:priority',
+    versioned: 'from-zero',
     operations: {
       PATCH: {
         access: 'assets:write',

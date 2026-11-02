@@ -72,9 +72,11 @@ export type Route = {
   /**
    * The record keeps an optimistic-concurrency `version`. Its PATCH and DELETE accept
    * `If-Match: W/"v<version>"` in place of the body's version, and a stale one fails
-   * with 412 PRECONDITION_FAILED instead of 409 VERSION_CONFLICT.
+   * with 412 PRECONDITION_FAILED instead of 409 VERSION_CONFLICT. `from-zero` marks a
+   * record every parent has, such as an asset's isolation procedure: it reads as version 0
+   * until first saved, so `W/"v0"` is the tag of the unsaved record.
    */
-  versioned?: boolean;
+  versioned?: true | 'from-zero';
   operations: Partial<Record<RouteMethod, RouteOperation>>;
 };
 
@@ -172,7 +174,10 @@ export async function conditional<C extends RouteContext>(
     throw invalidPrecondition(
       'If-Match applies to PATCH and DELETE of versioned records only.'
     );
-  const expectedVersion = ifMatchVersion(ifMatch);
+  const expectedVersion = ifMatchVersion(
+    ifMatch,
+    route.versioned === 'from-zero' ? 0 : 1
+  );
   try {
     return await run({ ...context, expectedVersion });
   } catch (error) {

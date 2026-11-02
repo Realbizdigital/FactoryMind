@@ -23311,6 +23311,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -23394,6 +23397,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -24049,6 +24055,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -24132,6 +24141,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -24946,6 +24958,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchFromZero"
           }
         ],
         "responses": {
@@ -25029,6 +25044,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -25504,6 +25522,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchFromZero"
           }
         ],
         "responses": {
@@ -25587,6 +25608,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -26614,6 +26638,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchFromZero"
           }
         ],
         "responses": {
@@ -26697,6 +26724,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -30201,8 +30231,8 @@
               },
               "currentVersion": {
                 "type": "integer",
-                "minimum": 1,
-                "description": "With 409 VERSION_CONFLICT and 412 PRECONDITION_FAILED: the record's stored version, to reconcile against before retrying."
+                "minimum": 0,
+                "description": "With 409 VERSION_CONFLICT on a record and 412 PRECONDITION_FAILED: the record's stored version, to reconcile against before retrying; 0 for SLA targets, an isolation procedure or a criticality assessment not saved yet."
               },
               "issues": {
                 "type": "array",
@@ -36435,7 +36465,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 25,
-            "description": "consequence \u00d7 likelihood."
+            "description": "consequence × likelihood."
           },
           "riskClass": {
             "type": "string",
@@ -36527,7 +36557,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "The version read with the assessment: 0 for an asset never assessed."
+            "description": "The version read with the assessment: 0 for an asset never assessed. Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
         "required": [
@@ -36535,8 +36565,7 @@
           "environment",
           "production",
           "cost",
-          "likelihood",
-          "version"
+          "likelihood"
         ],
         "additionalProperties": false
       },
@@ -36783,12 +36812,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "CraftList": {
         "type": "object",
@@ -36964,12 +36994,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "TechnicianPage": {
         "type": "object",
@@ -37731,12 +37762,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "The version read with the targets: 0 for a priority that never had any."
+            "description": "The version read with the targets: 0 for a priority that never had any. Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "SlaStats": {
         "type": "object",
@@ -38102,10 +38133,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "The version read with the procedure: 0 for an asset that never had one."
+            "description": "The version read with the procedure: 0 for an asset that never had one. Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["points", "version"],
+        "required": ["points"],
         "additionalProperties": false
       },
       "IsolationStep": {
@@ -40655,6 +40686,17 @@
         },
         "example": "W/\"v3\"",
         "description": "The version this change was based on, as the weak tag W/\"v<version>\" built from the record's `version`: an alternative to the `version` body field, which may then be left out (a DELETE then needs no body). When both are sent they must agree (400 PRECONDITION_MISMATCH). A stale version answers 412 PRECONDITION_FAILED. Any other form (a list, *, or the strong ETag of a read) is refused with 400 INVALID_PRECONDITION."
+      },
+      "IfMatchFromZero": {
+        "in": "header",
+        "name": "If-Match",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^W/\"v(0|[1-9][0-9]{0,15})\"$"
+        },
+        "example": "W/\"v0\"",
+        "description": "As If-Match on other versioned records, for a record every parent has (SLA targets, an asset's isolation procedure or criticality assessment). It reads as version 0 until first saved, so W/\"v0\" saves it only if nobody has yet."
       }
     },
     "headers": {

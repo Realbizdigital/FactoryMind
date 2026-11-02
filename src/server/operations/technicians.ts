@@ -10,7 +10,7 @@ import type {
 } from '../contracts';
 import { audit } from '../audit';
 import { transaction } from '../database';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 
 /**
  * Who does the maintenance work. Crafts are the trades a workspace plans by (mechanical,
@@ -199,9 +199,8 @@ export function patchCraft(
   return transaction(db, () => {
     const old = getCraft(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This craft changed. Reload before editing.'
       );
     if (input.name !== undefined)
@@ -463,9 +462,8 @@ export function patchTechnician(
   return transaction(db, () => {
     const old = getTechnician(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This technician changed. Reload before editing.'
       );
     if (input.name !== undefined) {
