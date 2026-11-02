@@ -589,7 +589,7 @@ The suite combines React components, deterministic planner/browser-storage cases
 
 Tests use isolated data and do not contact industrial hardware. Fixture emails/passwords are test-only. Do not run experiments against production data. Coverage includes server code, shared logic, dashboard components, API route handlers and the error boundary. Generated UI primitives, illustration metadata and tests are excluded; coverage does not establish industrial model validity. Inspect generated coverage output and assertions when changing boundaries.
 
-GitHub Actions runs install, lint, formatting, typecheck, tests and build on push/PR. A blocking audit checks all dependencies and fails on any reported vulnerability. Dependabot checks npm and Actions dependencies weekly. Passing functional checks does not establish a clean security audit.
+GitHub Actions runs install, lint, formatting, typecheck, tests and build on pushes to main and on pull requests (and on demand), so a branch with an open pull request is tested once. A blocking audit checks all dependencies and fails on any reported vulnerability. Dependabot checks npm and Actions dependencies weekly. Passing functional checks does not establish a clean security audit.
 
 ## Commands
 
