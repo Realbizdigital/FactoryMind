@@ -465,8 +465,9 @@ Limits are persisted in the database and shared by application processes using t
 | 30 audit stream pages/minute  | Per API token or signed-in person                                              |
 | 20 scorecards/minute          | Per person or API token                                                        |
 | 20 asset health reads/minute  | Per person or API token, one asset or the fleet ranking alike                  |
+| 20 audit verifications/hour   | Per person or API token, and 80/hour per workspace                             |
 
-A person's budget follows them into every workspace they act in, so members never spend the owner's budgets or each other's. Only applied imports and levellings, whose changes all land in one workspace's records and audit chain, also share a workspace ceiling, set at four callers' budgets so no one caller reaches it. Windows are fixed intervals. A 429 response includes Retry-After. Counters survive restarts; operators can prune expired windows with the retention command.
+A person's budget follows them into every workspace they act in, so members never spend the owner's budgets or each other's. Only applied imports and levellings, whose changes all land in one workspace's records and audit chain, and audit verifications, which each walk that chain whole, also share a workspace ceiling, set at four callers' budgets so no one caller reaches it. Windows are fixed intervals. A 429 response includes Retry-After. Counters survive restarts; operators can prune expired windows with the retention command.
 
 ## Validation and concurrency
 

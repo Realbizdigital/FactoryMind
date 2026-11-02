@@ -15,6 +15,7 @@ import {
   SCORECARD_RATE,
 } from './operations';
 import { assetSchema } from './contracts';
+import { AUDIT_VERIFY_RATE, AUDIT_VERIFY_WORKSPACE_RATE } from './audit';
 
 const PASSWORD = 'Test-only-password-2026';
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
@@ -84,10 +85,11 @@ async function limited(response: Promise<Response>) {
   expect(Number(value.headers.get('Retry-After'))).toBeGreaterThan(0);
 }
 
-describe('bulk writes', () => {
+describe('budgets with a workspace ceiling', () => {
   const writes = [
     {
       name: 'applied imports',
+      role: 'technician',
       scope: 'inventory:write',
       rate: IMPORT_APPLY_RATE,
       ceiling: IMPORT_APPLY_WORKSPACE_RATE,
@@ -97,6 +99,7 @@ describe('bulk writes', () => {
     },
     {
       name: 'applied levellings',
+      role: 'technician',
       scope: 'work-orders:write',
       rate: LEVEL_APPLY_RATE,
       ceiling: LEVEL_APPLY_WORKSPACE_RATE,
@@ -108,12 +111,21 @@ describe('bulk writes', () => {
           call('/planning/schedule/level', { weeks: 1, apply: true, planId });
       },
     },
+    {
+      // Planners hold audit:read, so they could use up the owner's verifications.
+      name: 'audit verifications',
+      role: 'planner',
+      scope: 'audit:read',
+      rate: AUDIT_VERIFY_RATE,
+      ceiling: AUDIT_VERIFY_WORKSPACE_RATE,
+      sender: async () => (call: Call) => call('/audit/verify'),
+    },
   ];
 
   it.each(writes)(
     'budgets $name per caller, under a workspace ceiling no one caller reaches',
-    async ({ scope, rate, ceiling, sender }) => {
-      await invite('technician');
+    async ({ role, scope, rate, ceiling, sender }) => {
+      await invite(role);
       const send = await sender();
       await spend(() => send(bob()), rate.maximum);
       await limited(send(bob()));

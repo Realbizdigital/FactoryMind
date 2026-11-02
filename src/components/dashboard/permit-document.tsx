@@ -23,10 +23,7 @@ function status(permit: Permit) {
     return permit.isolated
       ? 'In force, every point isolated'
       : 'In force, isolation not complete: do not start work';
-  const closed = `${permit.status === 'closed' ? 'Closed' : 'Cancelled'} by ${permit.closedByName} at ${when(permit.closedAt!)}`;
-  return permit.restored
-    ? closed
-    : `${closed}, with isolations not recorded as removed`;
+  return `${permit.status === 'closed' ? 'Closed' : 'Cancelled'} by ${permit.closedByName} at ${when(permit.closedAt!)}`;
 }
 
 /** A recorded step, or a blank for a name, signature and time written on paper. */

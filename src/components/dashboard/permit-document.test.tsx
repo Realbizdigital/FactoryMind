@@ -112,8 +112,8 @@ it('says how the permit ended', async () => {
       /^Closed by Bob at [^,]+, [^,]+$/,
     ],
     [
-      { status: 'cancelled', ...ended },
-      /^Cancelled by Bob at .*, with isolations not recorded as removed$/,
+      { status: 'cancelled', restored: true, ...ended },
+      /^Cancelled by Bob at [^,]+, [^,]+$/,
     ],
   ] as const) {
     vi.mocked(apiRequest).mockResolvedValueOnce({

@@ -269,6 +269,18 @@ export function verifyAuditChain(db: DatabaseSync, userId: string) {
 }
 
 /**
+ * Verifications per caller (an API token, or a signed-in person in any workspace) and hour.
+ * Each walks the workspace's whole chain, so it is budgeted apart from the API's
+ * per-request limit, and per caller so that no member can use up the owner's.
+ */
+export const AUDIT_VERIFY_RATE = { maximum: 20, windowMs: 3600000 };
+/**
+ * Verifications per workspace and hour from every caller together, since each one walks
+ * the same chain. Four callers' budgets, so no one member or token can reach it.
+ */
+export const AUDIT_VERIFY_WORKSPACE_RATE = { maximum: 80, windowMs: 3600000 };
+
+/**
  * Verify without holding the event loop: the server yields between pages of 5000 events,
  * so a long chain does not stall other requests. A prune that runs meanwhile can remove
  * rows ahead of the walk; when the anchor moved during a failed run, it runs once more.

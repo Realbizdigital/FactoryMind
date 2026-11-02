@@ -20705,7 +20705,7 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "description": "Allowed 20 times per workspace per hour. Workspace members get positions without hashes.",
+        "description": "Allowed 20 times an hour per API token or signed-in person, and 80 times an hour per workspace from all of them together. Workspace members get positions without hashes.",
         "x-workspace-roles": ["admin", "planner"]
       }
     },

@@ -304,11 +304,7 @@ export function permitSummary(order: Pick<WorkOrder, 'status' | 'isolation'>) {
           ? 'not isolated'
           : 'partly isolated'
     }`;
-  const ended =
-    permit &&
-    (permit.status === 'cancelled' && !permit.restored
-      ? `${permit.number} cancelled with isolations not recorded as removed`
-      : `${permit.number} ${permit.status}`);
+  const ended = permit && `${permit.number} ${permit.status}`;
   if (required && order.status === 'open')
     return ended
       ? `needed before work starts; ${ended}`
@@ -565,10 +561,7 @@ export function PermitPanel({
                 <time dateTime={permit.closedAt!}>
                   {when(permit.closedAt!)}
                 </time>
-                {permit.restored
-                  ? '.'
-                  : ', with isolations not recorded as removed.'}{' '}
-                <PrintLink permit={permit} />
+                . <PrintLink permit={permit} />
               </li>
             ))}
           </ul>

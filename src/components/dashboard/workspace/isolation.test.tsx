@@ -275,8 +275,10 @@ describe('permit panel', () => {
       })
     ).toBe('needed before work starts; PTW-000002 closed');
     expect(
-      summary('cancelled', { permit: { ...latest, status: 'cancelled' } })
-    ).toBe('PTW-000002 cancelled with isolations not recorded as removed');
+      summary('cancelled', {
+        permit: { ...latest, status: 'cancelled', restored: true },
+      })
+    ).toBe('PTW-000002 cancelled');
     expect(
       summary('completed', {
         required: false,
@@ -395,7 +397,7 @@ describe('permit panel', () => {
       restored: true,
     };
     const cancelled: Permit = {
-      ...permit,
+      ...restored,
       id: 'ptw-1',
       number: 'PTW-000001',
       status: 'cancelled',
@@ -407,9 +409,7 @@ describe('permit panel', () => {
       await screen.findByRole('list', {
         name: 'Earlier permits for Replace die',
       })
-    ).toHaveTextContent(
-      /PTW-000001 cancelled by Bob at .*, with isolations not recorded as removed\./
-    );
+    ).toHaveTextContent(/^PTW-000001 cancelled by Bob at [^,]+, [^,]+\. Print/);
     expect(
       screen.queryByLabelText('Name on the lock for Replace die')
     ).toBeNull();

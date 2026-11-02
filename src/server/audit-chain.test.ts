@@ -2,7 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFixture } from '@/test/backend-fixtures';
 import { pruneDatabase } from './database';
-import { audit, GENESIS_HASH, linkHash, verifyAuditChain } from './audit';
+import {
+  audit,
+  AUDIT_VERIFY_RATE,
+  GENESIS_HASH,
+  linkHash,
+  verifyAuditChain,
+} from './audit';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
 beforeEach(async () => {
@@ -203,9 +209,10 @@ describe('audit hash chain', () => {
     });
   });
 
-  it('limits verification requests per workspace', async () => {
+  it(`limits each caller to ${AUDIT_VERIFY_RATE.maximum} verifications an hour`, async () => {
     await events(1);
-    for (let index = 0; index < 20; index += 1) await verify();
+    for (let index = 0; index < AUDIT_VERIFY_RATE.maximum; index += 1)
+      await verify();
     expect((await fixture.request('/audit/verify')).status).toBe(429);
   });
 
