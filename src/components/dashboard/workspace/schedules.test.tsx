@@ -8,7 +8,7 @@ import {
 import { afterEach, expect, it, vi } from 'vitest';
 import { describeRun, parseChecklist, SchedulesSection } from './schedules';
 import { apiRequest } from '@/lib/api-client';
-import type { Asset, MaintenanceSchedule } from '@/server/operations';
+import type { Asset, Craft, MaintenanceSchedule } from '@/server/operations';
 import type { Perform } from './types';
 vi.mock('@/lib/api-client', () => ({ apiRequest: vi.fn() }));
 afterEach(() => {
@@ -16,6 +16,10 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 const asset = { id: 'press', name: 'Press 2' } as Asset;
+const crafts = [
+  { id: 'c1', name: 'Mechanical', active: true },
+  { id: 'c2', name: 'Rigging', active: false },
+] as Craft[];
 const schedule: MaintenanceSchedule = {
   id: 'schedule-one',
   assetId: 'press',
@@ -29,6 +33,8 @@ const schedule: MaintenanceSchedule = {
   active: true,
   lastGeneratedAt: null,
   checklist: [],
+  craft: null,
+  estimatedHours: null,
   version: 5,
   createdAt: '2026-10-01T00:00:00.000Z',
   updatedAt: '2026-10-01T00:00:00.000Z',
@@ -44,6 +50,7 @@ function view(schedules = [schedule]) {
     <SchedulesSection
       assets={[asset]}
       schedules={schedules}
+      crafts={crafts}
       busy={false}
       perform={perform}
     />
@@ -227,4 +234,74 @@ it('shows how many checklist steps a schedule carries', () => {
     },
   ]);
   expect(screen.getByText(/2 checklist steps\./)).toBeInTheDocument();
+});
+it('gives generated orders a craft and estimate, on new and existing schedules', async () => {
+  vi.mocked(apiRequest).mockResolvedValue({});
+  view([{ ...schedule, craft: 'Rigging', estimatedHours: 1.5 }]);
+  expect(
+    screen.getByText(/preventive every 30 days on Press 2/)
+  ).toHaveTextContent('Each order: Rigging - 1.5 h estimated.');
+  // Retired crafts are not offered for new schedules.
+  expect(
+    Array.from(
+      (screen.getByLabelText('Planned craft') as HTMLSelectElement).options
+    ).map((option) => option.text)
+  ).toEqual(['No particular craft', 'Mechanical']);
+  fireEvent.change(screen.getByLabelText('Planned task'), {
+    target: { value: 'Align shafts' },
+  });
+  fireEvent.change(screen.getByLabelText('Repeat every (days)'), {
+    target: { value: '90' },
+  });
+  fireEvent.change(screen.getByLabelText('First due (your timezone)'), {
+    target: { value: '2026-12-01T07:00' },
+  });
+  fireEvent.change(screen.getByLabelText('Planned craft'), {
+    target: { value: 'Mechanical' },
+  });
+  fireEvent.change(screen.getByLabelText('Planned hours per order'), {
+    target: { value: '3' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }));
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(1));
+  expect(
+    JSON.parse(String(vi.mocked(apiRequest).mock.calls[0][1]?.body))
+  ).toMatchObject({
+    title: 'Align shafts',
+    craft: 'Mechanical',
+    estimatedHours: 3,
+  });
+  // The schedule's retired craft stays selectable where it is set.
+  expect(
+    Array.from(
+      (
+        screen.getByLabelText(
+          'Planned craft of Grease press'
+        ) as HTMLSelectElement
+      ).options
+    ).map((option) => option.text)
+  ).toEqual(['No particular craft', 'Mechanical', 'Rigging (retired)']);
+  expect(screen.getByLabelText('Planned craft of Grease press')).toHaveValue(
+    'Rigging'
+  );
+  fireEvent.change(screen.getByLabelText('Planned hours of Grease press'), {
+    target: { value: '' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save planned work' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      '/maintenance-schedules/schedule-one',
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          craft: 'Rigging',
+          estimatedHours: null,
+          version: 5,
+        }),
+      }
+    )
+  );
+  expect(messages).toContain(
+    'Planned work saved. New work orders will use it.'
+  );
 });

@@ -62,11 +62,62 @@ it('returns every workspace list with the same content as the individual endpoin
     version: 1,
     reason: 'Not maintenance',
   });
+  await post('/crafts', { name: 'Mechanical' });
+  const own = await post('/technicians', {
+    memberId: fixture.alice.id,
+    crafts: ['Mechanical'],
+  });
+  await post('/technicians', { name: 'Hydra Services' });
+  await post('/work-orders', {
+    title: 'Tension belt',
+    assigneeId: own.id,
+    priority: 'high',
+    craft: 'Mechanical',
+    estimatedHours: 3,
+    scheduledWeek: '2026-W45',
+  });
   await post(
     '/assets',
     { name: 'Foreign', equipmentType: 'X' },
     fixture.bob.cookie
   );
+  await fixture.request(`/assets/${asset.id}/isolation-procedure`, {
+    method: 'PATCH',
+    body: {
+      points: [
+        {
+          energyType: 'electrical',
+          location: 'Main isolator',
+          method: 'Lock off',
+          verification: 'Try start',
+        },
+      ],
+      version: 0,
+    },
+  });
+  const isolated = await post('/work-orders', {
+    title: 'Change tooling',
+    assetId: asset.id,
+  });
+  const closed = await post('/permits', { workOrderId: isolated.id });
+  await post(`/permits/${closed.id}/close`, { version: 1 });
+  const inForce = await post('/permits', { workOrderId: isolated.id });
+  await fixture.request(`/assets/${asset.id}/criticality`, {
+    method: 'PATCH',
+    body: {
+      safety: 4,
+      environment: 1,
+      production: 4,
+      cost: 2,
+      likelihood: 2,
+      version: 0,
+    },
+  });
+  // No order here is critical, so no clock runs on the background dispatcher's time.
+  await fixture.request('/sla/targets/critical', {
+    method: 'PATCH',
+    body: { responseHours: 1, resolutionHours: 4, version: 0 },
+  });
   const response = await fixture.request('/account/workspace');
   expect(response.status).toBe(200);
   const snapshot = (await response.json()).data;
@@ -92,6 +143,32 @@ it('returns every workspace list with the same content as the individual endpoin
   );
   expect(snapshot.workRequests.total).toBe(2);
   expect(snapshot.workRequests.items[0].id).toBe(urgent.id);
+  expect(snapshot.crafts).toEqual(await single('/crafts'));
+  expect(snapshot.technicians).toEqual(await single('/technicians?limit=100'));
+  expect(snapshot.technicians.total).toBe(2);
+  expect(snapshot.myWork).toEqual(await single('/my-work?limit=100'));
+  expect(snapshot.myWork.items[0].title).toBe('Tension belt');
+  expect(snapshot.people).toEqual([
+    { userId: fixture.alice.id, name: 'alice' },
+  ]);
+  expect(snapshot.capacity).toEqual(await single('/planning/capacity'));
+  expect(snapshot.capacity.weeks).toHaveLength(4);
+  expect(snapshot.slaTargets).toEqual(await single('/sla/targets'));
+  expect(snapshot.slaTargets.items[0]).toMatchObject({
+    priority: 'critical',
+    responseHours: 1,
+  });
+  expect(snapshot.permits).toEqual(
+    await single('/permits?status=issued&limit=100')
+  );
+  expect(snapshot.permits.items.map((item: { id: string }) => item.id)).toEqual(
+    [inForce.id]
+  );
+  expect(snapshot.criticality).toEqual(await single('/reports/criticality'));
+  expect(snapshot.criticality.classes[1]).toMatchObject({
+    riskClass: 'B',
+    items: [{ assetId: asset.id, riskScore: 8 }],
+  });
   expect(snapshot.summary).toEqual(await single('/summary'));
   expect(snapshot.audit.limit).toBe(20);
   expect(
@@ -127,4 +204,55 @@ it('costs one request against the account budget and needs a browser session', a
   expect(
     (await fixture.request('/account/workspace', { cookie: '' })).status
   ).toBe(401);
+});
+
+it('gives each member their own work and only planners the people to link', async () => {
+  const join = async (role: string) => {
+    const invite = await post('/account/team/invitations', { role });
+    await post(
+      '/account/memberships/accept',
+      { code: invite.code },
+      fixture.bob.cookie
+    );
+    await post(
+      '/account/memberships/active',
+      { workspaceId: fixture.alice.id },
+      fixture.bob.cookie
+    );
+  };
+  // Carol has an account but is not a member, so she is nobody to link.
+  const carol = await fixture.seed('carol@example.test');
+  fixture.db
+    .prepare('UPDATE users SET name = ? WHERE id = ?')
+    .run('Zoe', fixture.alice.id);
+  await join('technician');
+  const bobs = await post('/technicians', { memberId: fixture.bob.id });
+  await post('/work-orders', { title: 'For Bob', assigneeId: bobs.id });
+  await post('/work-orders', { title: 'For nobody' });
+  const snapshot = async (cookie?: string) =>
+    (await (await fixture.request('/account/workspace', { cookie })).json())
+      .data;
+  const asTechnician = await snapshot(fixture.bob.cookie);
+  expect(asTechnician.myWork.technician.id).toBe(bobs.id);
+  expect(
+    asTechnician.myWork.items.map((item: { title: string }) => item.title)
+  ).toEqual(['For Bob']);
+  expect(asTechnician.people).toEqual([]);
+  const asOwner = await snapshot();
+  expect(asOwner.myWork).toMatchObject({ technician: null, items: [] });
+  expect(asOwner.people).toEqual([
+    { userId: fixture.bob.id, name: 'bob' },
+    { userId: fixture.alice.id, name: 'Zoe' },
+  ]);
+  await fixture.request(`/account/team/members/${fixture.bob.id}`, {
+    method: 'PATCH',
+    body: { role: 'planner' },
+  });
+  expect(
+    (await snapshot(fixture.bob.cookie)).people.map(
+      (person: { name: string }) => person.name
+    )
+  ).toEqual(['bob', 'Zoe']);
+  expect(JSON.stringify(asOwner.people)).not.toContain('@example.test');
+  expect(JSON.stringify(asOwner)).not.toContain(carol.id);
 });

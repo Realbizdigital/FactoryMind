@@ -200,9 +200,13 @@ describe('API route table', () => {
         expect(operation.responses['304']?.$ref, label).toBe(
           read ? '#/components/responses/NotModified' : undefined
         );
-        expect(Object.keys(operation.responses['200']?.headers ?? {})).toEqual(
-          read ? ['ETag', 'Cache-Control', 'Vary'] : []
-        );
+        // Beside the validators a read may carry its own headers, such as a stream cursor.
+        expect(
+          Object.keys(operation.responses['200']?.headers ?? {}).filter(
+            (name) => ['ETag', 'Cache-Control', 'Vary'].includes(name)
+          ),
+          label
+        ).toEqual(read ? ['ETag', 'Cache-Control', 'Vary'] : []);
         const conditional =
           Boolean(value.versioned) &&
           (method === 'PATCH' || method === 'DELETE');

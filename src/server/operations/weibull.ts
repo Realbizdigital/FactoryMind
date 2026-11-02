@@ -9,17 +9,12 @@ import {
   type FailurePattern,
   type FitMethod,
   type LifeAnalysis,
-  type LifeObservation,
   type ReplacementPlan,
 } from '@/lib/weibull';
 import type { weibullFiltersSchema } from '../contracts';
-import { ApiError } from '../errors';
-import { getAsset } from './assets';
+import { analysisWindow, traceServiceLives } from './service-lives';
 
 const HOUR = 3600000;
-const DAY = 86400000;
-/** Completed orders read at most; older ones are left out and flagged. */
-export const WEIBULL_ORDER_LIMIT = 20000;
 export const WEIBULL_PLOT_POINTS = 200;
 /** One week, 30 days, 90 days and a year of operation. */
 export const DEFAULT_SURVIVAL_AGES = [168, 720, 2160, 8760];
@@ -80,14 +75,6 @@ export type ReplacementAdvice = { runToFailureCostRate: number } & (
 );
 
 type Filters = z.infer<typeof weibullFiltersSchema>;
-type Scope = { column: 'id' | 'equipment_type'; value: string };
-export type ServiceAsset = { id: string; status: string; createdAt: number };
-export type LifeEvent = { stop: number; restart: number; failed: boolean };
-/**
- * A completed work order's row, of which `maintenance_type`, `problem_code`,
- * `created_at`, `started_at` and `completed_at` place it in an asset's life.
- */
-export type LifeOrder = Record<string, unknown>;
 
 const significant = (value: number, digits = 6) =>
   Number(value.toPrecision(digits));
@@ -95,138 +82,6 @@ const round = (value: number, places = 2) =>
   Math.round(value * 10 ** places) / 10 ** places;
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
-
-/** Assets in scope that were registered by the end of the window. */
-function scopeAssets(
-  db: DatabaseSync,
-  userId: string,
-  scope: Scope,
-  last: string
-): ServiceAsset[] {
-  return db
-    .prepare(
-      `SELECT id, status, created_at FROM assets WHERE user_id = ? AND ${scope.column} = ? AND created_at <= ?`
-    )
-    .all(userId, scope.value, last)
-    .map((row) => ({
-      id: String(row.id),
-      status: String(row.status),
-      createdAt: Date.parse(String(row.created_at)),
-    }));
-}
-
-/**
- * Whether a completed order ends a life: a failure in the Pareto sense (corrective, or
- * carrying a problem code) or a preventive replacement. Inspections and unclassified
- * orders without a problem code renew nothing.
- */
-export function endsLife(order: LifeOrder) {
-  return (
-    order.maintenance_type === 'corrective' ||
-    order.maintenance_type === 'preventive' ||
-    order.problem_code !== null
-  );
-}
-
-/**
- * The life a completed order ends. Unplanned work stops the item when it is reported,
- * planned work when it starts, and the item restarts when the order completes. With a
- * problem code, failures of other modes end lives as suspensions.
- */
-export function lifeEvent(order: LifeOrder, problemCode?: string): LifeEvent {
-  const failureLike =
-    order.maintenance_type === 'corrective' || order.problem_code !== null;
-  const planned =
-    order.maintenance_type === 'preventive' ||
-    order.maintenance_type === 'inspection';
-  return {
-    stop: Date.parse(
-      String(
-        planned ? (order.started_at ?? order.completed_at) : order.created_at
-      )
-    ),
-    restart: Date.parse(String(order.completed_at)),
-    failed: failureLike && (!problemCode || order.problem_code === problemCode),
-  };
-}
-
-/** Completed orders that end a life on the scoped assets (see `endsLife`), newest first. */
-function lifeEvents(
-  db: DatabaseSync,
-  userId: string,
-  scope: Scope,
-  problemCode: string | undefined,
-  first: string,
-  last: string
-) {
-  const rows = db
-    .prepare(
-      `SELECT id, asset_id, maintenance_type, problem_code, created_at, started_at, completed_at FROM work_orders
-       WHERE user_id = ? AND status = 'completed' AND completed_at >= ? AND completed_at <= ?
-         AND (maintenance_type IN ('corrective','preventive') OR problem_code IS NOT NULL)
-         AND asset_id IN (SELECT id FROM assets WHERE user_id = ? AND ${scope.column} = ? AND created_at <= ?)
-       ORDER BY completed_at DESC, id DESC LIMIT ?`
-    )
-    .all(
-      userId,
-      first,
-      last,
-      userId,
-      scope.value,
-      last,
-      WEIBULL_ORDER_LIMIT + 1
-    );
-  const truncated = rows.length > WEIBULL_ORDER_LIMIT;
-  const read = rows.slice(0, WEIBULL_ORDER_LIMIT);
-  const events = new Map<string, LifeEvent[]>();
-  for (const row of read) {
-    const assetId = String(row.asset_id);
-    const list = events.get(assetId) ?? [];
-    list.push(lifeEvent(row, problemCode));
-    events.set(assetId, list);
-  }
-  return {
-    events,
-    ordersRead: read.length,
-    truncated,
-    // Without the older orders, lives can only be traced from the oldest order read.
-    start: truncated
-      ? Date.parse(String(read.at(-1)!.completed_at))
-      : Date.parse(first),
-  };
-}
-
-/**
- * Lives in hours. Like MTBF, they assume an asset runs throughout its time in service;
- * they are not measured runtime. Each asset starts at the later of the window start and
- * its registration, every event renews it as good as new when its order completes, and
- * the time from the last renewal to the window end is a suspension unless the asset was
- * retired, since its retirement date is not recorded.
- */
-export function serviceLives(
-  assets: ServiceAsset[],
-  events: Map<string, LifeEvent[]>,
-  start: number,
-  until: number
-) {
-  const observations: LifeObservation[] = [];
-  for (const asset of assets) {
-    let renewed = Math.max(start, asset.createdAt);
-    const ordered = (events.get(asset.id) ?? []).sort(
-      (a, b) => a.stop - b.stop || a.restart - b.restart
-    );
-    for (const event of ordered) {
-      observations.push({
-        time: (event.stop - renewed) / HOUR,
-        failed: event.failed,
-      });
-      renewed = Math.max(renewed, event.restart);
-    }
-    if (asset.status !== 'retired' && until > renewed)
-      observations.push({ time: (until - renewed) / HOUR, failed: false });
-  }
-  return observations;
-}
 
 const patternText: Record<FailurePattern, (beta: string) => string> = {
   'infant-mortality': (beta) =>
@@ -335,32 +190,19 @@ export function weibullAnalysis(
   filters: Filters,
   now = Date.now()
 ): WeibullReport {
-  const until = filters.until ? Date.parse(filters.until) : now;
-  const since = filters.since ? Date.parse(filters.since) : until - 1096 * DAY;
-  if (since >= until || until - since > 3653 * DAY || until > now + 300000)
-    throw new ApiError(
-      400,
-      'INVALID_DATE_RANGE',
-      'Choose an ordered time range of up to ten years, ending no more than five minutes in the future.'
-    );
-  // A missing or foreign asset is 404 rather than an empty analysis.
-  if (filters.assetId) getAsset(db, userId, filters.assetId);
-  const scope: Scope = filters.assetId
-    ? { column: 'id', value: filters.assetId }
-    : { column: 'equipment_type', value: filters.equipmentType! };
-  const first = new Date(since).toISOString();
-  const last = new Date(until).toISOString();
-  const assets = scopeAssets(db, userId, scope, last);
-  const extracted = lifeEvents(
+  const window = analysisWindow(filters, now, 1096);
+  const history = traceServiceLives(
     db,
     userId,
-    scope,
+    filters,
     filters.problemCode,
-    first,
-    last
+    window
   );
   const analysis = analyzeLife(
-    serviceLives(assets, extracted.events, extracted.start, until)
+    history.lives.map((life) => ({
+      time: (life.end - life.start) / HOUR,
+      failed: life.failed,
+    }))
   );
   const fitted = analysis.status === 'fitted' ? analysis : null;
   const costs =
@@ -376,15 +218,18 @@ export function weibullAnalysis(
       assetId: filters.assetId ?? null,
       equipmentType: filters.equipmentType ?? null,
       problemCode: filters.problemCode ?? null,
-      assets: assets.length,
+      assets: history.assets.length,
     },
-    window: { since: new Date(extracted.start).toISOString(), until: last },
+    window: {
+      since: new Date(history.start).toISOString(),
+      until: new Date(window.until).toISOString(),
+    },
     data: {
       failures: analysis.failures,
       suspensions: analysis.suspensions,
       excluded: analysis.excluded,
-      ordersRead: extracted.ordersRead,
-      truncated: extracted.truncated,
+      ordersRead: history.ordersRead,
+      truncated: history.truncated,
     },
     status: analysis.status,
     regression: fitted && {

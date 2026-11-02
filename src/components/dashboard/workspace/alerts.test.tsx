@@ -21,6 +21,7 @@ const asset: Asset = {
   equipmentType: 'Compressor',
   location: '',
   status: 'active',
+  criticality: null,
   version: 1,
   createdAt: '2026-01-01',
   updatedAt: '2026-01-01',

@@ -8,6 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { AssetHealthPanel, HealthBadge } from './asset-health';
 import type { Perform } from './types';
+import { IsolationProcedurePanel } from './isolation';
+import { ClassBadge, CriticalityPanel } from './criticality';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 
 type Node = { asset: Asset; children: Node[] };
@@ -43,12 +45,15 @@ function subtreeIds(node: Node, into = new Set<string>()) {
 export function AssetsSection({
   assets,
   health = null,
+  canManage = false,
   busy,
   perform,
 }: {
   assets: Asset[];
   /** The fleet ranking's first page, worst first: it scores the assets it lists. */
   health?: FleetHealth | null;
+  /** Assess criticality and edit isolation procedures (assets:write). */
+  canManage?: boolean;
   busy: boolean;
   perform: Perform;
 }) {
@@ -70,6 +75,7 @@ export function AssetsSection({
             {node.children.length > 0 && ` - ${node.children.length} below`}
           </span>
           {score && <HealthBadge score={score.score} band={score.band} />}
+          <ClassBadge riskClass={asset.criticality?.riskClass ?? null} />
           <Button
             type="button"
             variant="outline"
@@ -145,6 +151,18 @@ export function AssetsSection({
           </select>
         </div>
         {open && <AssetHealthPanel assetId={asset.id} assetName={asset.name} />}
+        <CriticalityPanel
+          asset={asset}
+          canManage={canManage}
+          busy={busy}
+          perform={perform}
+        />
+        <IsolationProcedurePanel
+          asset={asset}
+          canManage={canManage}
+          busy={busy}
+          perform={perform}
+        />
         {node.children.length > 0 && (
           <ul
             aria-label={'Assets under ' + asset.name}

@@ -195,6 +195,113 @@ ALTER TABLE work_orders ADD COLUMN work_request_id TEXT REFERENCES work_requests
 CREATE UNIQUE INDEX work_orders_request ON work_orders(work_request_id) WHERE work_request_id IS NOT NULL;
 `,
   },
+  {
+    version: 19,
+    sql: `
+CREATE TABLE crafts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL COLLATE NOCASE CHECK(length(name) BETWEEN 1 AND 60), active INTEGER NOT NULL CHECK(active IN (0,1)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, name)) STRICT;
+CREATE TABLE technicians (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), member_id TEXT REFERENCES users(id), name TEXT COLLATE NOCASE CHECK(name IS NULL OR length(name) BETWEEN 1 AND 80), weekly_hours REAL NOT NULL CHECK(weekly_hours >= 0 AND weekly_hours <= 168), active INTEGER NOT NULL CHECK(active IN (0,1)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK((member_id IS NULL) <> (name IS NULL))) STRICT;
+CREATE UNIQUE INDEX technicians_member ON technicians(user_id, member_id) WHERE member_id IS NOT NULL;
+CREATE UNIQUE INDEX technicians_contractor ON technicians(user_id, name) WHERE member_id IS NULL;
+CREATE TABLE technician_crafts (user_id TEXT NOT NULL REFERENCES users(id), technician_id TEXT NOT NULL REFERENCES technicians(id), craft_id TEXT NOT NULL REFERENCES crafts(id), PRIMARY KEY(technician_id, craft_id)) STRICT;
+CREATE INDEX technician_crafts_craft ON technician_crafts(user_id, craft_id);
+ALTER TABLE work_orders ADD COLUMN assignee_id TEXT REFERENCES technicians(id);
+ALTER TABLE work_orders ADD COLUMN craft_id TEXT REFERENCES crafts(id);
+ALTER TABLE work_orders ADD COLUMN estimated_hours REAL CHECK(estimated_hours IS NULL OR (estimated_hours > 0 AND estimated_hours <= 10000));
+CREATE INDEX work_orders_assignee ON work_orders(user_id, assignee_id, status) WHERE assignee_id IS NOT NULL;
+`,
+  },
+  {
+    version: 20,
+    sql: `
+ALTER TABLE maintenance_schedules ADD COLUMN craft_id TEXT REFERENCES crafts(id);
+ALTER TABLE maintenance_schedules ADD COLUMN estimated_hours REAL CHECK(estimated_hours IS NULL OR (estimated_hours > 0 AND estimated_hours <= 10000));
+ALTER TABLE meter_plans ADD COLUMN craft_id TEXT REFERENCES crafts(id);
+ALTER TABLE meter_plans ADD COLUMN estimated_hours REAL CHECK(estimated_hours IS NULL OR (estimated_hours > 0 AND estimated_hours <= 10000));
+`,
+  },
+  {
+    version: 21,
+    sql: `
+ALTER TABLE work_orders ADD COLUMN scheduled_week TEXT CHECK(scheduled_week IS NULL OR scheduled_week GLOB '[1-9][0-9][0-9][0-9]-W[0-5][0-9]');
+CREATE INDEX work_orders_week ON work_orders(user_id, scheduled_week) WHERE scheduled_week IS NOT NULL;
+`,
+  },
+  {
+    version: 22,
+    sql: `
+CREATE TABLE sla_targets (user_id TEXT NOT NULL REFERENCES users(id), priority TEXT NOT NULL CHECK(priority IN ('low','medium','high','critical')), response_hours REAL CHECK(response_hours IS NULL OR (response_hours >= 0.25 AND response_hours <= 8760)), resolution_hours REAL CHECK(resolution_hours IS NULL OR (resolution_hours >= 0.25 AND resolution_hours <= 8760)), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, priority), CHECK(response_hours IS NULL OR resolution_hours IS NULL OR response_hours <= resolution_hours)) STRICT;
+ALTER TABLE work_orders ADD COLUMN sla_response_due_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_resolution_due_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_responded_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_resolved_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_response_breached_at TEXT;
+ALTER TABLE work_orders ADD COLUMN sla_resolution_breached_at TEXT;
+UPDATE work_orders SET sla_responded_at = started_at, sla_resolved_at = completed_at;
+CREATE INDEX work_orders_sla_response ON work_orders(sla_response_due_at) WHERE status = 'open' AND sla_responded_at IS NULL AND sla_response_breached_at IS NULL AND sla_response_due_at IS NOT NULL;
+CREATE INDEX work_orders_sla_resolution ON work_orders(sla_resolution_due_at) WHERE status IN ('open','in_progress') AND sla_resolved_at IS NULL AND sla_resolution_breached_at IS NULL AND sla_resolution_due_at IS NOT NULL;
+`,
+  },
+  {
+    version: 23,
+    sql: `
+CREATE TABLE isolation_procedures (asset_id TEXT PRIMARY KEY REFERENCES assets(id), user_id TEXT NOT NULL REFERENCES users(id), points_json TEXT NOT NULL CHECK(json_valid(points_json) AND json_type(points_json) = 'array' AND json_array_length(points_json) <= 30), version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE INDEX isolation_procedures_owner ON isolation_procedures(user_id, asset_id);
+CREATE TABLE permits (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), number INTEGER NOT NULL CHECK(number > 0), work_order_id TEXT NOT NULL REFERENCES work_orders(id), asset_id TEXT NOT NULL REFERENCES assets(id), procedure_version INTEGER NOT NULL CHECK(procedure_version > 0), status TEXT NOT NULL CHECK(status IN ('issued','closed','cancelled')), note TEXT NOT NULL CHECK(length(note) <= 1000), issued_by TEXT NOT NULL REFERENCES users(id), closed_by TEXT REFERENCES users(id), closed_at TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, number), CHECK((status = 'issued') = (closed_at IS NULL)), CHECK((closed_at IS NULL) = (closed_by IS NULL))) STRICT;
+CREATE UNIQUE INDEX permits_issued_order ON permits(work_order_id) WHERE status = 'issued';
+CREATE INDEX permits_order ON permits(user_id, work_order_id, number);
+CREATE INDEX permits_issued_asset ON permits(user_id, asset_id) WHERE status = 'issued';
+CREATE TABLE permit_isolations (user_id TEXT NOT NULL REFERENCES users(id), permit_id TEXT NOT NULL REFERENCES permits(id), position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 30), energy_type TEXT NOT NULL CHECK(energy_type IN ('electrical','pneumatic','hydraulic','thermal','chemical','mechanical','gravity')), location TEXT NOT NULL CHECK(length(location) BETWEEN 1 AND 150), method TEXT NOT NULL CHECK(length(method) BETWEEN 1 AND 300), verification TEXT NOT NULL CHECK(length(verification) BETWEEN 1 AND 300), applied_by TEXT CHECK(applied_by IS NULL OR length(applied_by) BETWEEN 1 AND 80), applied_at TEXT, applied_recorder TEXT REFERENCES users(id), verified_by TEXT CHECK(verified_by IS NULL OR length(verified_by) BETWEEN 1 AND 80), verified_at TEXT, verified_recorder TEXT REFERENCES users(id), removed_by TEXT CHECK(removed_by IS NULL OR length(removed_by) BETWEEN 1 AND 80), removed_at TEXT, removed_recorder TEXT REFERENCES users(id), PRIMARY KEY(permit_id, position), CHECK((applied_at IS NULL) = (applied_by IS NULL) AND (applied_at IS NULL) = (applied_recorder IS NULL)), CHECK((verified_at IS NULL) = (verified_by IS NULL) AND (verified_at IS NULL) = (verified_recorder IS NULL)), CHECK((removed_at IS NULL) = (removed_by IS NULL) AND (removed_at IS NULL) = (removed_recorder IS NULL)), CHECK(verified_at IS NULL OR applied_at IS NOT NULL), CHECK(removed_at IS NULL OR applied_at IS NOT NULL)) STRICT;
+CREATE TRIGGER work_orders_isolated_start BEFORE UPDATE OF status, asset_id ON work_orders
+WHEN NEW.status = 'in_progress' AND (OLD.status <> 'in_progress' OR NEW.asset_id IS NOT OLD.asset_id)
+  AND (SELECT json_array_length(p.points_json) FROM isolation_procedures p WHERE p.asset_id = NEW.asset_id AND p.user_id = NEW.user_id) > 0
+  AND NOT EXISTS (SELECT 1 FROM permits m JOIN isolation_procedures p ON p.asset_id = m.asset_id AND p.user_id = m.user_id WHERE m.work_order_id = NEW.id AND m.user_id = NEW.user_id AND m.asset_id = NEW.asset_id AND m.status = 'issued' AND (SELECT count(*) FROM permit_isolations i WHERE i.permit_id = m.id AND i.user_id = m.user_id AND i.verified_at IS NOT NULL AND i.removed_at IS NULL) = json_array_length(p.points_json))
+BEGIN SELECT RAISE(ABORT, 'Work on an asset with an isolation procedure starts only under a permit with every isolation applied and verified.'); END;
+CREATE TRIGGER work_orders_isolated_insert BEFORE INSERT ON work_orders
+WHEN NEW.status IN ('in_progress','completed')
+  AND (SELECT json_array_length(p.points_json) FROM isolation_procedures p WHERE p.asset_id = NEW.asset_id AND p.user_id = NEW.user_id) > 0
+BEGIN SELECT RAISE(ABORT, 'Work on an asset with an isolation procedure is opened first and started under a permit.'); END;
+CREATE TRIGGER work_orders_permit_hold BEFORE UPDATE OF status, asset_id ON work_orders
+WHEN (NEW.status NOT IN ('open','in_progress') OR NEW.asset_id IS NOT OLD.asset_id)
+  AND EXISTS (SELECT 1 FROM permits m WHERE m.work_order_id = NEW.id AND m.user_id = NEW.user_id AND m.status = 'issued')
+BEGIN SELECT RAISE(ABORT, 'A work order with a permit in force stays open or in progress on its asset.'); END;
+CREATE TRIGGER permits_close_restored BEFORE UPDATE OF status ON permits
+WHEN NEW.status = 'closed'
+  AND EXISTS (SELECT 1 FROM permit_isolations i WHERE i.permit_id = NEW.id AND i.user_id = NEW.user_id AND i.applied_at IS NOT NULL AND i.removed_at IS NULL)
+BEGIN SELECT RAISE(ABORT, 'A permit closes only once every applied isolation is removed.'); END;
+CREATE TRIGGER permits_final BEFORE UPDATE ON permits WHEN OLD.status <> 'issued'
+BEGIN SELECT RAISE(ABORT, 'A closed permit is a record and does not change.'); END;
+CREATE TRIGGER permits_kept BEFORE DELETE ON permits
+BEGIN SELECT RAISE(ABORT, 'Permits are kept as a record.'); END;
+CREATE TRIGGER permit_isolations_written_once BEFORE UPDATE ON permit_isolations
+WHEN (SELECT m.status FROM permits m WHERE m.id = OLD.permit_id) <> 'issued'
+  OR (NEW.user_id, NEW.permit_id, NEW.position, NEW.energy_type, NEW.location, NEW.method, NEW.verification) IS NOT (OLD.user_id, OLD.permit_id, OLD.position, OLD.energy_type, OLD.location, OLD.method, OLD.verification)
+  OR (OLD.applied_at IS NOT NULL AND (NEW.applied_by, NEW.applied_at, NEW.applied_recorder) IS NOT (OLD.applied_by, OLD.applied_at, OLD.applied_recorder))
+  OR (OLD.verified_at IS NOT NULL AND (NEW.verified_by, NEW.verified_at, NEW.verified_recorder) IS NOT (OLD.verified_by, OLD.verified_at, OLD.verified_recorder))
+  OR (OLD.removed_at IS NOT NULL AND (NEW.removed_by, NEW.removed_at, NEW.removed_recorder) IS NOT (OLD.removed_by, OLD.removed_at, OLD.removed_recorder))
+BEGIN SELECT RAISE(ABORT, 'Isolation records are written once, while their permit is in force.'); END;
+CREATE TRIGGER permit_isolations_kept BEFORE DELETE ON permit_isolations
+BEGIN SELECT RAISE(ABORT, 'Isolation records are kept with their permit.'); END;
+CREATE TRIGGER isolation_procedures_locked BEFORE UPDATE ON isolation_procedures
+WHEN EXISTS (SELECT 1 FROM permits m WHERE m.asset_id = OLD.asset_id AND m.user_id = OLD.user_id AND m.status = 'issued')
+BEGIN SELECT RAISE(ABORT, 'An isolation procedure does not change while a permit on its asset is in force.'); END;
+CREATE TRIGGER isolation_procedures_kept BEFORE DELETE ON isolation_procedures
+WHEN EXISTS (SELECT 1 FROM permits m WHERE m.asset_id = OLD.asset_id AND m.user_id = OLD.user_id AND m.status = 'issued')
+BEGIN SELECT RAISE(ABORT, 'An isolation procedure does not change while a permit on its asset is in force.'); END;
+`,
+  },
+  {
+    version: 24,
+    sql: `
+CREATE TABLE asset_criticality (asset_id TEXT PRIMARY KEY REFERENCES assets(id), user_id TEXT NOT NULL REFERENCES users(id), safety INTEGER NOT NULL CHECK(safety BETWEEN 1 AND 5), environment INTEGER NOT NULL CHECK(environment BETWEEN 1 AND 5), production INTEGER NOT NULL CHECK(production BETWEEN 1 AND 5), cost INTEGER NOT NULL CHECK(cost BETWEEN 1 AND 5), likelihood INTEGER NOT NULL CHECK(likelihood BETWEEN 1 AND 5), risk_score INTEGER NOT NULL GENERATED ALWAYS AS (max(safety, environment, production, cost) * likelihood) STORED, risk_class TEXT NOT NULL GENERATED ALWAYS AS (CASE WHEN risk_score >= 15 THEN 'A' WHEN risk_score >= 8 THEN 'B' ELSE 'C' END) STORED, note TEXT NOT NULL CHECK(length(note) <= 1000), assessed_by TEXT NOT NULL REFERENCES users(id), assessed_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX asset_criticality_class ON asset_criticality(user_id, risk_class);
+`,
+  },
+  {
+    version: 25,
+    sql: `
+ALTER TABLE permits ADD COLUMN risk_class TEXT CHECK(risk_class IS NULL OR risk_class IN ('A','B','C'));
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

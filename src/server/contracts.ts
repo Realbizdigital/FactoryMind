@@ -1,6 +1,17 @@
 import { z } from 'zod';
 import { analysisDraftSchema, recordSchema } from '@/lib/analysis-history';
+import { isIsoWeek } from '@/lib/iso-week';
+import { riskClasses } from '@/lib/criticality';
+import { IMPORT_CSV_LIMIT } from '@/lib/csv';
+import type { ConfidenceLevel } from '@/lib/reliability-growth';
+import {
+  DEMAND_PERIODS,
+  MINIMUM_PERIODS,
+  type DemandPeriod,
+} from '@/lib/stock-optimisation';
+import { scorecardPeriods } from '@/lib/scorecard';
 export const idSchema = z.string().uuid();
+const distinct = <T>(values: T[]) => new Set(values).size === values.length;
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 export const passwordSchema = z.string().min(12).max(128);
 export const registerSchema = z
@@ -81,6 +92,26 @@ export const paginationSchema = z
     offset: z.coerce.number().int().min(0).max(10000).default(0),
   })
   .strict();
+/** The most chain positions one page of the audit stream reads. */
+export const AUDIT_STREAM_PAGE_LIMIT = 1000;
+export const auditStreamSchema = z
+  .object({
+    /** The last position already read; 0 reads from the start of the chain. */
+    after: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .default(0),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(AUDIT_STREAM_PAGE_LIMIT)
+      .default(500),
+    format: z.enum(['json', 'ndjson', 'cef']).default('json'),
+  })
+  .strict();
 export const reportFiltersSchema = paginationSchema
   .extend({
     kind: z
@@ -108,8 +139,12 @@ export const assetSchema = z
     parentId: idSchema.nullable().optional(),
   })
   .strict();
+export const riskClassSchema = z.enum(riskClasses);
 export const assetFiltersSchema = paginationSchema
-  .extend({ parentId: idSchema.optional() })
+  .extend({
+    parentId: idSchema.optional(),
+    riskClass: riskClassSchema.optional(),
+  })
   .strict();
 export const assetHealthFiltersSchema = paginationSchema
   .extend({
@@ -207,6 +242,8 @@ export const paretoFiltersSchema = z
     since: z.string().datetime({ offset: true }).optional(),
     until: z.string().datetime({ offset: true }).optional(),
     assetId: idSchema.optional(),
+    /** Only failures on assets of this criticality class. */
+    riskClass: riskClassSchema.optional(),
   })
   .strict();
 const replacementCost = z.coerce.number().finite().positive().max(1e9);
@@ -246,12 +283,43 @@ export const weibullFiltersSchema = z
       path: ['correctiveCost'],
     }
   );
+/** A trade such as Mechanical or Electrical, named freely and matched ignoring case. */
+export const craftNameSchema = z.string().trim().min(1).max(60);
+/** Planned labour for one work order, in hours. */
+export const estimatedHoursSchema = z.number().finite().positive().max(10000);
+/** An ISO 8601 week such as 2026-W46, counted in UTC. */
+export const isoWeekSchema = z
+  .string()
+  .regex(/^\d{4}-W\d{2}$/, 'Use an ISO week such as 2026-W46.')
+  .refine(isIsoWeek, 'That year has no such week.');
+export const growthFiltersSchema = z
+  .object({
+    assetId: idSchema.optional(),
+    /** Pool every asset of this equipment type on one operating-time axis. */
+    equipmentType: z.string().trim().min(1).max(100).optional(),
+    problemCode: failureCodeValue.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    /** Two-sided level of the interval for β; one minus it is the test's significance. */
+    confidence: z
+      .enum(['0.8', '0.9', '0.95', '0.99'])
+      .default('0.9')
+      .transform((value) => Number(value) as ConfidenceLevel),
+    horizonDays: z.coerce.number().int().min(1).max(366).default(30),
+  })
+  .strict()
+  .refine((data) => !(data.assetId && data.equipmentType), {
+    message:
+      'Choose assetId, equipmentType or neither for the whole workspace.',
+    path: ['assetId'],
+  });
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
     title: z.string().trim().min(1).max(160),
     description: z.string().max(4000).default(''),
-    priority: z.enum(['low', 'medium', 'high', 'critical']).default('medium'),
+    /** Without one, the asset's criticality class sets it (A high, B medium, C low), else medium. */
+    priority: z.enum(['low', 'medium', 'high', 'critical']).optional(),
     dueAt: z.string().datetime({ offset: true }).nullable().optional(),
     maintenanceType: maintenanceTypeSchema.nullable().optional(),
     /** Failure report: what failed, why, and what fixed it (codes from the catalogue). */
@@ -266,6 +334,14 @@ export const orderSchema = z
       .max(527040)
       .nullable()
       .optional(),
+    /** The technician responsible for the work. */
+    assigneeId: idSchema.nullable().optional(),
+    /** The craft the work needs, by name from the workspace catalogue. */
+    craft: craftNameSchema.nullable().optional(),
+    /** Planned labour, in hours. */
+    estimatedHours: estimatedHoursSchema.nullable().optional(),
+    /** The week the work is planned for. */
+    scheduledWeek: isoWeekSchema.nullable().optional(),
   })
   .strict();
 export const orderPatchSchema = orderSchema
@@ -298,6 +374,11 @@ export const orderFiltersSchema = paginationSchema
       .optional(),
     /** With assetId, also list orders for every asset below it. */
     includeDescendants: z.enum(['true', 'false']).optional(),
+    assigneeId: idSchema.optional(),
+    craft: craftNameSchema.optional(),
+    scheduledWeek: isoWeekSchema.optional(),
+    /** Only work on assets of this criticality class. */
+    riskClass: riskClassSchema.optional(),
   })
   .strict()
   .refine((data) => !data.includeDescendants || data.assetId, {
@@ -340,6 +421,182 @@ export const workRequestAcceptSchema = z
 export const workRequestDeclineSchema = z
   .object({
     reason: z.string().trim().min(1).max(1000),
+    version: z.number().int().positive(),
+  })
+  .strict();
+export const craftCreateSchema = z.object({ name: craftNameSchema }).strict();
+export const craftPatchSchema = z
+  .object({
+    name: craftNameSchema.optional(),
+    active: z.boolean().optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) => data.name !== undefined || data.active !== undefined,
+    'Change the name or the active flag.'
+  );
+const technicianCrafts = z
+  .array(craftNameSchema)
+  .max(20)
+  .refine(
+    (names) => distinct(names.map((name) => name.toLowerCase())),
+    'List each craft once.'
+  );
+/** Hours a technician is available for maintenance in a normal week. */
+const weeklyHours = z.number().finite().min(0).max(168);
+/** A technician is a workspace member (by user ID) or a contractor named here. */
+export const technicianSchema = z
+  .object({
+    memberId: idSchema.optional(),
+    name: z.string().trim().min(1).max(80).optional(),
+    crafts: technicianCrafts.default([]),
+    weeklyHours: weeklyHours.default(40),
+  })
+  .strict()
+  .refine(
+    (data) => (data.memberId === undefined) !== (data.name === undefined),
+    {
+      message:
+        'Give a memberId for a workspace member or a name for a contractor.',
+      path: ['memberId'],
+    }
+  );
+export const technicianPatchSchema = z
+  .object({
+    /** Contractors only: a member technician carries the member's account name. */
+    name: z.string().trim().min(1).max(80).optional(),
+    /** Replaces every craft the technician holds. */
+    crafts: technicianCrafts.optional(),
+    weeklyHours: weeklyHours.optional(),
+    active: z.boolean().optional(),
+    version: z.number().int().positive(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      Object.entries(data).some(
+        ([key, value]) => key !== 'version' && value !== undefined
+      ),
+    'Provide at least one changed field.'
+  );
+export const technicianFiltersSchema = paginationSchema
+  .extend({
+    active: z.enum(['true', 'false']).optional(),
+    craft: craftNameSchema.optional(),
+  })
+  .strict();
+/** How many weeks, from the current one, capacity planning looks at. */
+export const capacityFiltersSchema = z
+  .object({ weeks: z.coerce.number().int().min(1).max(12).default(4) })
+  .strict();
+/** Propose, and with `apply` write, a schedule that keeps each week within capacity. */
+export const scheduleLevelSchema = z
+  .object({
+    weeks: z.number().int().min(1).max(12).default(4),
+    apply: z.boolean().default(false),
+    /** The planId of the proposal being applied, so exactly what was previewed is written. */
+    planId: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+  })
+  .strict()
+  .refine((data) => !data.apply || data.planId !== undefined, {
+    message: 'Give the planId of the proposal to apply it.',
+    path: ['planId'],
+  });
+export const slaPrioritySchema = z.enum(['critical', 'high', 'medium', 'low']);
+/** Wall-clock hours from opening a work order: 15 minutes to a year. */
+const slaHours = z.number().finite().min(0.25).max(8760);
+export const slaTargetPatchSchema = z
+  .object({
+    /** Opened to in progress; null removes the target. */
+    responseHours: slaHours.nullable().optional(),
+    /** Opened to completed; null removes the target. */
+    resolutionHours: slaHours.nullable().optional(),
+    /** The version read with the targets: 0 for a priority that never had any. */
+    version: z.number().int().min(0),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.responseHours !== undefined || data.resolutionHours !== undefined,
+    'Change the response or the resolution target.'
+  );
+/** Work orders opened in the window, by default the 90 days before now. */
+export const slaReportFiltersSchema = z
+  .object({
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    assetId: idSchema.optional(),
+  })
+  .strict();
+export const energyTypes = [
+  'electrical',
+  'pneumatic',
+  'hydraulic',
+  'thermal',
+  'chemical',
+  'mechanical',
+  'gravity',
+] as const;
+/** One place an asset's hazardous energy is isolated, in the order the procedure applies them. */
+export const isolationPointSchema = z
+  .object({
+    energyType: z.enum(energyTypes),
+    /** Where the isolation device is, such as "MCC-3, bucket 12". */
+    location: z.string().trim().min(1).max(150),
+    /** How to isolate, such as "Open the breaker, fit a personal lock and tag". */
+    method: z.string().trim().min(1).max(300),
+    /** How to prove it, such as "Press start at the local station; nothing moves". */
+    verification: z.string().trim().min(1).max(300),
+  })
+  .strict();
+export const isolationProcedurePatchSchema = z
+  .object({
+    /** Replaces every point; an empty list removes the procedure. */
+    points: z.array(isolationPointSchema).max(30),
+    /** The version read with the procedure: 0 for an asset that never had one. */
+    version: z.number().int().min(0),
+  })
+  .strict();
+export const permitSchema = z
+  .object({
+    workOrderId: idSchema,
+    note: z.string().trim().max(1000).default(''),
+  })
+  .strict();
+export const permitFiltersSchema = paginationSchema
+  .extend({
+    status: z.enum(['issued', 'closed', 'cancelled']).optional(),
+    assetId: idSchema.optional(),
+    workOrderId: idSchema.optional(),
+  })
+  .strict();
+/** 1 (negligible consequence, rare) to 5 (catastrophic, almost certain). */
+const criticalityScore = z.number().int().min(1).max(5);
+/** Replaces an asset's criticality assessment; risk and class are derived from the scores. */
+export const criticalityAssessmentSchema = z
+  .object({
+    safety: criticalityScore,
+    environment: criticalityScore,
+    production: criticalityScore,
+    cost: criticalityScore,
+    likelihood: criticalityScore,
+    /** The basis for the scores, such as the failure the assessors had in mind. */
+    note: z.string().trim().max(1000).default(''),
+    /** The version read with the assessment: 0 for an asset never assessed. */
+    version: z.number().int().min(0),
+  })
+  .strict();
+export const isolationSteps = ['applied', 'verified', 'removed'] as const;
+export const isolationStepSchema = z
+  .object({
+    position: z.number().int().min(1).max(30),
+    step: z.enum(isolationSteps),
+    /** The person who did it, as named on their lock and tag. */
+    by: z.string().trim().min(1).max(80),
     version: z.number().int().positive(),
   })
   .strict();
@@ -438,6 +695,11 @@ export const checklistItemSchema = z
   })
   .strict();
 export const checklistTemplateSchema = z.array(checklistItemSchema).max(50);
+/** The craft and estimate each generated work order starts with, so planned work has a load. */
+const plannedWork = {
+  craft: craftNameSchema.nullable().optional(),
+  estimatedHours: estimatedHoursSchema.nullable().optional(),
+};
 export const scheduleSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -450,6 +712,7 @@ export const scheduleSchema = z
     firstDueAt: z.string().datetime({ offset: true }),
     active: z.boolean().default(true),
     checklist: checklistTemplateSchema.default([]),
+    ...plannedWork,
   })
   .strict()
   .refine(leadBeforeInterval, {
@@ -468,6 +731,7 @@ export const schedulePatchSchema = z
     nextDueAt: z.string().datetime({ offset: true }).optional(),
     active: z.boolean().optional(),
     checklist: checklistTemplateSchema.optional(),
+    ...plannedWork,
     version: z.number().int().positive(),
   })
   .strict()
@@ -503,6 +767,7 @@ export const meterPlanSchema = z
     nextDue: meterValue.optional(),
     active: z.boolean().default(true),
     checklist: checklistTemplateSchema.default([]),
+    ...plannedWork,
   })
   .strict()
   .refine((data) => data.lead < data.interval, {
@@ -520,6 +785,7 @@ export const meterPlanPatchSchema = z
     nextDue: meterValue.optional(),
     active: z.boolean().optional(),
     checklist: checklistTemplateSchema.optional(),
+    ...plannedWork,
     version: z.number().int().positive(),
   })
   .strict()
@@ -674,7 +940,6 @@ export const stockMovementSchema = z.discriminatedUnion('kind', [
 ]);
 export type PartInput = z.infer<typeof partSchema>;
 export type StockMovement = z.infer<typeof stockMovementSchema>;
-const distinct = <T>(values: T[]) => new Set(values).size === values.length;
 const supplierName = z.string().trim().min(1).max(120);
 const supplierReference = z.string().trim().max(64);
 const purchaseNote = z.string().trim().max(1000);
@@ -771,6 +1036,116 @@ export const reorderDraftSchema = z
       .optional(),
   })
   .strict();
+/**
+ * Parameters of a stock optimisation: the query coerces them from text, and an apply
+ * sends back the numbers its report returned.
+ */
+const optimisationParameters = (number: () => z.ZodNumber) => ({
+  period: z.enum(['week', 'month']),
+  periods: number().int().min(MINIMUM_PERIODS).max(DEMAND_PERIODS.week.maximum),
+  leadTimeDays: number().int().min(1).max(365),
+  /** Cycle service level: the chance that a replenishment arrives before stock runs out. */
+  serviceLevel: number().min(0.8).max(0.999),
+  /** The cost of placing one order, in the currency of unit costs. */
+  orderingCost: number().positive().max(1e6),
+  /** The yearly cost of holding a part, as a fraction of its unit cost. */
+  holdingRate: number().min(0.01).max(1),
+});
+/** At most about three years of history: 156 weeks or 36 months. */
+const withinHistory = (data: { period: DemandPeriod; periods?: number }) =>
+  data.periods === undefined ||
+  data.periods <= DEMAND_PERIODS[data.period].maximum;
+const historyLimit = {
+  message: `Analyse at most ${DEMAND_PERIODS.week.maximum} weeks or ${DEMAND_PERIODS.month.maximum} months.`,
+  path: ['periods'],
+};
+const query = optimisationParameters(() => z.coerce.number());
+export const optimisationFiltersSchema = paginationSchema
+  .extend({
+    period: query.period.default('month'),
+    /** Default: 52 weeks or 12 months, about a year. */
+    periods: query.periods.optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    leadTimeDays: query.leadTimeDays.default(14),
+    serviceLevel: query.serviceLevel.default(0.95),
+    orderingCost: query.orderingCost.default(50),
+    holdingRate: query.holdingRate.default(0.25),
+    abc: z.enum(['A', 'B', 'C']).optional(),
+    xyz: z.enum(['X', 'Y', 'Z']).optional(),
+    /** Only parts whose recommendation would change a setting, or only the others. */
+    changed: z.enum(['true', 'false']).optional(),
+  })
+  .strict()
+  .refine(withinHistory, historyLimit)
+  .transform(({ periods, ...data }) => ({
+    ...data,
+    periods: periods ?? DEMAND_PERIODS[data.period].default,
+  }));
+export const optimisationApplySchema = z
+  .object({
+    /** The report's parameters, so the recommendations are worked out again as shown. */
+    parameters: z
+      .object({
+        ...optimisationParameters(() => z.number()),
+        until: z.string().datetime({ offset: true }),
+      })
+      .strict()
+      .refine(withinHistory, historyLimit),
+    settings: z
+      .array(z.enum(['reorderPoint', 'reorderQuantity']))
+      .min(1)
+      .max(2)
+      .refine(distinct, 'List each setting once.')
+      .default(['reorderPoint', 'reorderQuantity']),
+    /** The parts to change, at the versions the analysis read. */
+    parts: z
+      .array(
+        z
+          .object({ partId: idSchema, version: z.number().int().positive() })
+          .strict()
+      )
+      .min(1)
+      .max(200)
+      .refine(
+        (parts) => distinct(parts.map((part) => part.partId)),
+        'List each part once.'
+      ),
+  })
+  .strict();
+/** The most assets an energy analysis sums, for its meters and for its output. */
+export const ENERGY_ASSET_LIMIT = 20;
+const energyAssets = z
+  .string()
+  .max(ENERGY_ASSET_LIMIT * 37)
+  .transform((value) => value.split(','))
+  .pipe(
+    z
+      .array(idSchema)
+      .min(1)
+      .max(ENERGY_ASSET_LIMIT)
+      .refine(distinct, 'List each asset once.')
+  );
+/** Inclusive UTC days; the operation fills in and checks the periods. */
+export const energyFiltersSchema = z
+  .object({
+    /** Comma-separated: the assets whose meters make up the energy boundary. */
+    assetIds: energyAssets,
+    /** Comma-separated: the assets whose good units are the output; default assetIds. */
+    outputAssetIds: energyAssets.optional(),
+    metric: metricName,
+    /** A cumulative energy counter, or power samples integrated over time. */
+    measure: z.enum(['counter', 'power']).default('counter'),
+    baselineStart: dateSchema.optional(),
+    baselineEnd: dateSchema.optional(),
+    reportingStart: dateSchema.optional(),
+    reportingEnd: dateSchema.optional(),
+    /** Probability that a day without a change in performance lies within its interval. */
+    confidence: z
+      .enum(['0.9', '0.95', '0.99'])
+      .default('0.95')
+      .transform(Number),
+  })
+  .strict();
 export type PurchaseOrderInput = z.infer<typeof purchaseOrderSchema>;
 export const orderPartSchema = z
   .object({
@@ -796,6 +1171,13 @@ export const maintenanceCostFiltersSchema = z
     until: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
+export const scorecardFiltersSchema = z
+  .object({
+    period: z.enum(scorecardPeriods).default('month'),
+    /** Any instant in the period to report; default now. */
+    at: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
 export const checklistPatchSchema = z
   .object({
     done: z.boolean().optional(),
@@ -806,3 +1188,19 @@ export const checklistPatchSchema = z
     (data) => data.done !== undefined || data.note !== undefined,
     'Provide done or note.'
   );
+/** CSV text to import as assets or parts; a dry run unless dryRun is false. */
+export const csvImportSchema = z
+  .object({
+    csv: z.string().min(1).max(IMPORT_CSV_LIMIT),
+    dryRun: z.boolean().default(true),
+    /** The planHash of the dry run that was reviewed; refused if the plan changed. */
+    planHash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+  })
+  .strict()
+  .refine((data) => !data.dryRun || data.planHash === undefined, {
+    message: 'planHash applies only when dryRun is false.',
+    path: ['planHash'],
+  });

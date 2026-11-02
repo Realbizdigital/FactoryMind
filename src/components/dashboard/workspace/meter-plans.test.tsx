@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import { MeterPlansSection } from './meter-plans';
 import { apiRequest } from '@/lib/api-client';
-import type { Asset, MeterPlan } from '@/server/operations';
+import type { Asset, Craft, MeterPlan } from '@/server/operations';
 vi.mock('@/lib/api-client', () => ({ apiRequest: vi.fn() }));
 afterEach(() => {
   cleanup();
@@ -28,8 +28,11 @@ const plan = {
   lastValue: 870,
   usedPercent: 50,
   active: true,
+  craft: null,
+  estimatedHours: null,
   version: 2,
 } as MeterPlan;
+const crafts = [{ id: 'c1', name: 'Mechanical', active: true }] as Craft[];
 const perform = async (run: () => Promise<unknown>) => {
   await run();
 };
@@ -103,4 +106,59 @@ it('explains plans without readings and an empty list', () => {
   expect(
     screen.getByRole('button', { name: 'Create usage-based plan' })
   ).toBeDisabled();
+});
+
+it('gives generated orders a craft and estimate, on new and existing plans', async () => {
+  vi.mocked(apiRequest).mockResolvedValue({});
+  render(
+    <MeterPlansSection
+      assets={assets}
+      plans={[{ ...plan, craft: 'Mechanical', estimatedHours: 4 }]}
+      crafts={crafts}
+      busy={false}
+      perform={perform}
+    />
+  );
+  expect(screen.getByText(/Change oil on Compressor/)).toHaveTextContent(
+    'Each order: Mechanical - 4 h estimated.'
+  );
+  fireEvent.change(screen.getByLabelText('Service task'), {
+    target: { value: 'Replace filter' },
+  });
+  fireEvent.change(screen.getByLabelText('Counter reading key'), {
+    target: { value: 'run_hours' },
+  });
+  fireEvent.change(screen.getByLabelText('Every (counter units)'), {
+    target: { value: '250' },
+  });
+  fireEvent.change(screen.getByLabelText('Service craft'), {
+    target: { value: 'Mechanical' },
+  });
+  fireEvent.change(screen.getByLabelText('Service hours estimate'), {
+    target: { value: '0.5' },
+  });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Create usage-based plan' })
+  );
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(1));
+  expect(
+    JSON.parse(String(vi.mocked(apiRequest).mock.calls[0][1]?.body))
+  ).toMatchObject({
+    title: 'Replace filter',
+    craft: 'Mechanical',
+    estimatedHours: 0.5,
+  });
+  fireEvent.change(screen.getByLabelText('Service craft of Change oil'), {
+    target: { value: '' },
+  });
+  fireEvent.change(screen.getByLabelText('Service hours of Change oil'), {
+    target: { value: '6' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save planned work' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenLastCalledWith('/meter-plans/p1', {
+      method: 'PATCH',
+      body: JSON.stringify({ craft: null, estimatedHours: 6, version: 2 }),
+    })
+  );
 });

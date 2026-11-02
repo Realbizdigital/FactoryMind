@@ -18,8 +18,19 @@ import {
 } from '@/lib/asset-health';
 import type { assetHealthFiltersSchema } from '../contracts';
 import { screenMetrics, type MetricScreen } from '../telemetry-anomalies';
-import { assetFromRow, getAsset, SUBTREE_IDS, type Asset } from './assets';
-import { endsLife, lifeEvent, serviceLives, type LifeOrder } from './weibull';
+import {
+  ASSET_COLUMNS,
+  assetFromRow,
+  getAsset,
+  SUBTREE_IDS,
+  type Asset,
+} from './assets';
+import {
+  endsLife,
+  lifeEvent,
+  serviceLives,
+  type LifeOrder,
+} from './service-lives';
 import { WORK_ORDER_LIMIT } from './work-orders';
 
 const HOUR = 3600000;
@@ -300,7 +311,7 @@ function factsAt(asset: Asset, at: number, evidence: Evidence): HealthFacts {
     failures: {
       failures: failures.length,
       exposureHours: lives.reduce(
-        (sum, life) => sum + Math.max(0, life.time),
+        (sum, life) => sum + Math.max(0, life.end - life.start) / HOUR,
         0
       ),
       daysSinceLastFailure: failures.length
@@ -410,19 +421,21 @@ export function rankedAssets(
   userId: string,
   filters: { equipmentType?: string; parentId?: string } = {}
 ) {
-  const where = ["user_id = ? AND status != 'retired'"];
+  const where = ["a.user_id = ? AND a.status != 'retired'"];
   const args: string[] = [userId];
   if (filters.equipmentType) {
-    where.push('equipment_type = ?');
+    where.push('a.equipment_type = ?');
     args.push(filters.equipmentType);
   }
   if (filters.parentId) {
     getAsset(db, userId, filters.parentId);
-    where.push(`id IN (${SUBTREE_IDS}) AND id != ?`);
+    where.push(`a.id IN (${SUBTREE_IDS}) AND a.id != ?`);
     args.push(filters.parentId, userId, userId, filters.parentId);
   }
   return db
-    .prepare(`SELECT * FROM assets WHERE ${where.join(' AND ')}`)
+    .prepare(
+      `SELECT ${ASSET_COLUMNS} FROM assets a WHERE ${where.join(' AND ')}`
+    )
     .all(...args)
     .map(assetFromRow);
 }

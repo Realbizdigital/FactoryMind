@@ -31,6 +31,7 @@ const health: AssetHealth = {
     equipmentType: 'Pump',
     location: '',
     status: 'active',
+    criticality: null,
     version: 1,
     createdAt: '2025-01-01T00:00:00.000Z',
     updatedAt: '2025-01-01T00:00:00.000Z',

@@ -5,6 +5,8 @@ import { assetHealthRoutes } from './asset-health';
 import { authRoutes } from './auth';
 import { checklistRoutes } from './checklists';
 import { costRoutes } from './costs';
+import { energyRoutes } from './energy';
+import { importRoutes } from './imports';
 import { inventoryRoutes } from './inventory';
 import { operationRoutes } from './operations';
 import { productionRoutes } from './production';
@@ -12,6 +14,11 @@ import { reportRoutes } from './reports';
 import { scheduleRoutes } from './schedules';
 import { webhookRoutes } from './webhooks';
 import { workRequestRoutes } from './work-requests';
+import { technicianRoutes } from './technicians';
+import { planningRoutes } from './planning';
+import { slaRoutes } from './sla';
+import { permitRoutes } from './permits';
+import { criticalityRoutes } from './criticality';
 import { teamRoutes } from './teams';
 
 /** Every /api/v1 operation. Token scopes, method checks and log templates derive from this table. */
@@ -22,10 +29,17 @@ export const apiRoutes = compileRoutes([
   ...operationRoutes,
   ...assetHealthRoutes,
   ...workRequestRoutes,
+  ...technicianRoutes,
+  ...planningRoutes,
+  ...slaRoutes,
+  ...permitRoutes,
+  ...criticalityRoutes,
   ...alertRoutes,
   ...scheduleRoutes,
   ...productionRoutes,
+  ...energyRoutes,
   ...inventoryRoutes,
+  ...importRoutes,
   ...costRoutes,
   ...checklistRoutes,
   ...webhookRoutes,
