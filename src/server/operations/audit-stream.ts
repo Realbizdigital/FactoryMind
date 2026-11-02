@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { cefLine, type CefField } from '@/lib/cef';
+import { metadataWithoutHashes } from '../audit';
 import { transaction } from '../database';
 import type { AuditView } from '../teams';
 import { auditEventMatches } from './summary';
@@ -59,15 +60,20 @@ function streamEvent(
   accountId: string,
   view: AuditView
 ): AuditStreamEvent {
-  const metadataJson = String(row.metadata_json);
+  const event = String(row.event);
+  const stored = String(row.metadata_json);
+  // Without hashes nothing needs the hashed text, and a prune record's must lose its hash.
+  const metadata = view.chainHashes
+    ? JSON.parse(stored)
+    : metadataWithoutHashes(event, JSON.parse(stored));
   return {
     seq: Number(row.seq),
     id: String(row.id),
     accountId,
-    event: String(row.event),
+    event,
     resourceId: row.resource_id === null ? null : String(row.resource_id),
-    metadata: JSON.parse(metadataJson),
-    metadataJson,
+    metadata,
+    metadataJson: view.chainHashes ? stored : JSON.stringify(metadata),
     createdAt: String(row.created_at),
     actorId: row.actor_id === null ? null : String(row.actor_id),
     actorName: row.actor_name === null ? null : String(row.actor_name),

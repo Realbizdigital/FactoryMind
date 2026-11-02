@@ -15,7 +15,7 @@ import {
 } from '../routing';
 import { ApiError } from '../errors';
 import { auditView } from '../teams';
-import { verifyAuditChainInBackground } from '../audit';
+import { reportWithoutHashes, verifyAuditChainInBackground } from '../audit';
 import { consumeLimits } from '../rate-limit';
 
 /** Asset-bound tokens see only their own asset, so they cannot read its place in a tree. */
@@ -82,7 +82,7 @@ export const operationRoutes: Route[] = [
               context.user.id,
               filters.limit,
               filters.offset,
-              auditView(context.role).hiddenEvents
+              auditView(context.role)
             ),
             context.requestId
           );
@@ -344,7 +344,7 @@ export const operationRoutes: Route[] = [
     operations: {
       GET: {
         access: 'audit:read',
-        handle: async ({ db, user, requestId, now }) => {
+        handle: async ({ db, user, role, requestId, now }) => {
           // Verification reads the whole chain, so it has its own budget per workspace.
           consumeLimits(
             db,
@@ -352,8 +352,9 @@ export const operationRoutes: Route[] = [
             [{ scope: 'audit-verify', maximum: 20, windowMs: 3600000 }],
             now
           );
+          const report = await verifyAuditChainInBackground(db, user.id);
           return json(
-            await verifyAuditChainInBackground(db, user.id),
+            auditView(role).chainHashes ? report : reportWithoutHashes(report),
             requestId
           );
         },

@@ -35,7 +35,7 @@ export function workspaceSnapshot(
     reports: listReports(db, userId, contract.reportFiltersSchema.parse(page)),
     // Members whose role cannot read the audit log get an empty page.
     audit: roleAllows(role, 'audit:read')
-      ? operations.listAudit(db, userId, 20, 0, auditView(role).hiddenEvents)
+      ? operations.listAudit(db, userId, 20, 0, auditView(role))
       : { items: [], total: 0, limit: 20, offset: 0 },
     alertRules: operations.listAlertRules(
       db,

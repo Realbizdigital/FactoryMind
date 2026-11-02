@@ -1,4 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { metadataWithoutHashes } from '../audit';
+import type { AuditView } from '../teams';
 import { inventorySummary } from './inventory';
 export function dashboardSummary(
   db: DatabaseSync,
@@ -125,26 +127,30 @@ export function listAudit(
   userId: string,
   limit: number,
   offset: number,
-  /** LIKE patterns to leave out, for example the owner's own sign-in events. */
-  exclude: readonly string[] = []
+  view: AuditView
 ) {
-  const hidden = auditEventMatches(exclude);
+  const hidden = auditEventMatches(view.hiddenEvents);
   return {
     items: db
       .prepare(
         `SELECT e.id, e.event, e.resource_id, e.metadata_json, e.created_at, e.actor_id, u.name AS actor_name FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.user_id = ? AND NOT ${hidden.sql} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`
       )
       .all(userId, ...hidden.values, limit, offset)
-      .map((row) => ({
-        id: row.id,
-        event: row.event,
-        resourceId: row.resource_id,
-        metadata: JSON.parse(String(row.metadata_json)),
-        createdAt: row.created_at,
-        // Set when a workspace member, rather than the owner, made the change.
-        actorId: row.actor_id === null ? null : String(row.actor_id),
-        actorName: row.actor_name === null ? null : String(row.actor_name),
-      })),
+      .map((row) => {
+        const metadata = JSON.parse(String(row.metadata_json));
+        return {
+          id: row.id,
+          event: row.event,
+          resourceId: row.resource_id,
+          metadata: view.chainHashes
+            ? metadata
+            : metadataWithoutHashes(String(row.event), metadata),
+          createdAt: row.created_at,
+          // Set when a workspace member, rather than the owner, made the change.
+          actorId: row.actor_id === null ? null : String(row.actor_id),
+          actorName: row.actor_name === null ? null : String(row.actor_name),
+        };
+      }),
     total: Number(
       db
         .prepare(

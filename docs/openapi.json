@@ -4639,7 +4639,7 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "description": "Members acting in a shared workspace do not see the owner's account, session, two-factor, API-token and webhook events.",
+        "description": "Members acting in a shared workspace do not see the owner's account, session, two-factor, API-token and webhook events, and audit.pruned events they see leave out anchorHash.",
         "x-workspace-roles": ["admin", "planner"]
       }
     },
@@ -19454,7 +19454,7 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "description": "Allowed 20 times per workspace per hour.",
+        "description": "Allowed 20 times per workspace per hour. Workspace members get positions without hashes.",
         "x-workspace-roles": ["admin", "planner"]
       }
     },
@@ -23123,7 +23123,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Returns the events after position after in chain order, with every field the hash covers, so a collector can pull incrementally and verify the chain itself. Every position up to next is covered once, by an event or a gap; a position skipped without a gap was deleted. Workspace members (planners and admins) get the events GET /audit shows them, with the owner's account, API-token, two-factor, session and webhook events as withheld gaps and no hashes. Events recorded before the 0.7 chain are not streamed. Each API token or signed-in person can read 30 pages a minute (429 RATE_LIMITED with Retry-After); malformed parameters are refused first and not counted.",
+        "description": "Returns the events after position after in chain order, with every field the hash covers, so a collector can pull incrementally and verify the chain itself. Every position up to next is covered once, by an event or a gap; a position skipped without a gap was deleted. Workspace members (planners and admins) get the events GET /audit shows them, with the owner's account, API-token, two-factor, session and webhook events as withheld gaps, no hashes and audit.pruned events without anchorHash. Events recorded before the 0.7 chain are not streamed. Each API token or signed-in person can read 30 pages a minute (429 RATE_LIMITED with Retry-After); malformed parameters are refused first and not counted.",
         "x-required-scope": "audit:read",
         "x-workspace-roles": ["admin", "planner"]
       }
@@ -29227,7 +29227,8 @@
                     "minimum": 0
                   },
                   "hash": {
-                    "type": "string"
+                    "type": ["string", "null"],
+                    "description": "Null for workspace members, who see no chain hashes."
                   }
                 },
                 "required": ["seq", "hash"],
@@ -29249,7 +29250,8 @@
                     "minimum": 0
                   },
                   "hash": {
-                    "type": "string"
+                    "type": ["string", "null"],
+                    "description": "Null for workspace members, who see no chain hashes."
                   }
                 },
                 "required": ["seq", "hash"],

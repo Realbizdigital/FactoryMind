@@ -194,13 +194,7 @@ describe('audit stream', () => {
     ];
     for (const name of names) record(name);
     const shown = read(0, 1000, member);
-    const logged = listAudit(
-      fixture.db,
-      fixture.alice.id,
-      100,
-      0,
-      PERSONAL_AUDIT_EVENTS
-    );
+    const logged = listAudit(fixture.db, fixture.alice.id, 100, 0, member);
     expect(
       events(shown.items)
         .map((item) => item.event)
@@ -520,6 +514,81 @@ describe('GET /audit/stream', () => {
     const cef = await (await bob('/audit/stream?format=cef')).text();
     expect(cef).toContain('audit_stream.withheld');
     expect(cef).not.toMatch(/cs3=|cs4=|session\.created/);
+  });
+
+  it('never shows a member a chain hash, in any audit read', async () => {
+    // Events from before the retention window, pruned behind an anchor.
+    for (let index = 0; index < 3; index += 1)
+      audit(
+        fixture.db,
+        fixture.alice.id,
+        'asset.updated',
+        null,
+        {},
+        fixture.now() - 100 * DAY + index
+      );
+    pruneDatabase(fixture.db, fixture.now(), 90);
+    const bob = await join('admin');
+    record('session.created');
+    await assets(1);
+    const hashes = [
+      ...fixture.db
+        .prepare('SELECT hash, prev_hash FROM audit_events WHERE user_id = ?')
+        .all(fixture.alice.id)
+        .flatMap((row) => [String(row.hash), String(row.prev_hash)]),
+      String(
+        fixture.db
+          .prepare('SELECT hash FROM audit_anchors WHERE user_id = ?')
+          .get(fixture.alice.id)!.hash
+      ),
+    ];
+    expect(hashes.every((hash) => /^[0-9a-f]{64}$/.test(hash))).toBe(true);
+    const reads = [
+      '/audit?limit=100',
+      '/audit/stream',
+      '/audit/stream?format=ndjson',
+      '/audit/stream?format=cef',
+      '/audit/verify',
+      '/account/workspace',
+    ];
+    for (const path of reads) {
+      const response = await bob(path);
+      expect(response.status, path).toBe(200);
+      const text = await response.text();
+      expect(
+        hashes.filter((hash) => text.includes(hash)),
+        path
+      ).toEqual([]);
+    }
+    // Members still read the prune record and verification, without hashes.
+    const log = await data(bob('/audit?limit=100'));
+    const pruned = log.items.find(
+      (item: { event: string }) => item.event === 'audit.pruned'
+    );
+    expect(pruned.metadata).toEqual({
+      throughSeq: 3,
+      removed: 3,
+      cutoff: expect.any(String),
+    });
+    const stream = await data(bob('/audit/stream'));
+    expect(stream.items[0]).toEqual({
+      seq: 1,
+      throughSeq: 3,
+      gap: 'pruned',
+      hash: null,
+    });
+    expect(JSON.parse(stream.items[1].metadataJson)).toEqual(pruned.metadata);
+    expect(await data(bob('/audit/verify'))).toMatchObject({
+      verified: true,
+      anchor: { seq: 3, hash: null },
+      head: { seq: 8, hash: null },
+    });
+    // The owner sees them, which is what makes the checks above meaningful.
+    const owner = await data(fixture.request('/audit/verify'));
+    expect(hashes).toContain(owner.head.hash);
+    expect(
+      JSON.stringify(await data(fixture.request('/audit?limit=100')))
+    ).toContain(owner.anchor.hash);
   });
 
   it('refuses technicians and viewers', async () => {
