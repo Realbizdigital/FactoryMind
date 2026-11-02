@@ -512,6 +512,27 @@ try {
   assert.equal(life.data.data.failures + life.data.data.excluded, 2);
   assert.equal(life.data.headline, null);
   assert.equal(life.data.interval, null);
+  // The same two failures, reported moments ago, empty the pump's failure component.
+  const pumpHealth = await request(`/assets/${pump.data.id}/health`);
+  assert.equal(pumpHealth.response.status, 200);
+  assert.equal(pumpHealth.data.components.length, 6);
+  const failures = pumpHealth.data.components.find(
+    (component) => component.key === 'failures'
+  );
+  assert.equal(failures.value, 0);
+  assert.match(failures.driver, /^2 failures in the last 365 days/);
+  assert.equal(pumpHealth.data.trend, null);
+  const fleet = await request('/assets/health?limit=100');
+  assert.ok(fleet.data.items.some((item) => item.asset.id === pump.data.id));
+  const scores = fleet.data.items.map((item) => item.score);
+  assert.deepEqual(
+    scores,
+    [...scores].sort((a, b) => a - b)
+  );
+  // The collector's token reads no alerts or work orders, so not through a score either.
+  const unscoped = await request(`/assets/${id}/health`, { bearer });
+  assert.equal(unscoped.response.status, 403);
+  assert.equal(unscoped.error.code, 'INSUFFICIENT_SCOPE');
   const chain = await request('/audit/verify');
   assert.equal(chain.data.verified, true);
   assert.ok(chain.data.checked > 10);
@@ -816,7 +837,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, conditional requests, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, asset health index, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, conditional requests, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
