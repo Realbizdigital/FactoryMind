@@ -74,7 +74,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Security posture        | Ranked findings with fixes for owners and admins: two-factor coverage, token, webhook, secret and invitation hygiene; score and grade                                                           | Point-in-time and read-only; no alerts or enforcement        |
 | Operations              | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics                                                                                                             | Single-host persistent SQLite, not horizontal scaling        |
 | Data portability        | Account JSON export of every owned record (bounded telemetry and audit history)                                                                                                                 | Export only; no import of the export format                  |
-| HTTP caching            | Strong ETags with 304 revalidation on every read; If-Match updates and deletes of every versioned record, 412 on a stale version                                                                | Private caches only; no Last-Modified or range requests      |
+| HTTP caching            | Strong ETags with 304 revalidation on every read but file downloads; If-Match updates and deletes of every versioned record, 412 on a stale version                                             | Private caches only; no Last-Modified or range requests      |
 
 ## Architecture
 
@@ -321,7 +321,7 @@ Currency labels the entered tariff; there is no exchange conversion. Active powe
 
 Normal responses contain `{ "data": ..., "requestId": "..." }`. Errors contain `{ "error": { "code": "...", "message": "..." }, "requestId": "..." }`. Validation may include field errors. CSV is returned as text/csv; successful report deletion has an empty 204 response.
 
-API responses carry a generated X-Request-ID and nosniff. Successful reads carry a strong ETag and `private, no-cache`, so only the caller's own cache keeps them and revalidates them with If-None-Match; writes and errors are no-store. No permissive CORS is enabled. The public OpenAPI document is metadata with its own cache policy.
+API responses carry a generated X-Request-ID and nosniff. Successful reads carry a strong ETag and `private, no-cache`, so only the caller's own cache keeps them and revalidates them with If-None-Match; file downloads, writes and errors are no-store. No permissive CORS is enabled. The public OpenAPI document is metadata with its own cache policy.
 
 POSIX-shell example (on PowerShell use curl.exe/equivalent quoting, or Invoke-RestMethod):
 
@@ -334,7 +334,7 @@ Cookie files contain authentication material; keep them out of the repository/lo
 
 ### Caching and conditional requests
 
-Every successful read carries a strong ETag, the SHA-256 of its data, and is marked `private, no-cache` with `Vary: Authorization, Cookie`. Send the tag back in If-None-Match to get an empty 304 while nothing changed; polling integrations then skip unchanged bodies, although each 304 still counts against the request limits. Assets, work orders, meter plans, alert rules, alerts, schedules, production runs, parts, purchase orders, reports, webhooks, crafts, technicians, SLA targets, isolation procedures and criticality assessments also accept `If-Match: W/"v<version>"` on PATCH and DELETE instead of the body `version` (`W/"v0"` for the last three before they are first saved); a stale version answers 412 with the stored `currentVersion` and changes nothing. Writes, errors and one-time secrets are never cached, and signing out clears the browser cache. See [docs/API.md](docs/API.md#caching-and-conditional-requests) for the rules and curl examples.
+Every successful read carries a strong ETag, the SHA-256 of its data, and is marked `private, no-cache` with `Vary: Authorization, Cookie`. Send the tag back in If-None-Match to get an empty 304 while nothing changed; polling integrations then skip unchanged bodies, although each 304 still counts against the request limits. Assets, work orders, meter plans, alert rules, alerts, schedules, production runs, parts, purchase orders, reports, webhooks, crafts, technicians, SLA targets, isolation procedures and criticality assessments also accept `If-Match: W/"v<version>"` on PATCH and DELETE instead of the body `version` (`W/"v0"` for the last three before they are first saved); a stale version answers 412 with the stored `currentVersion` and changes nothing. Writes, errors, file downloads (the account export, report CSV and import templates) and one-time secrets are never cached, and signing out clears the browser cache. See [docs/API.md](docs/API.md#caching-and-conditional-requests) for the rules and curl examples.
 
 ```sh
 curl -b /tmp/factorymind.cookies -H 'Origin: http://localhost:9002' -H 'Content-Type: application/json' -H 'If-Match: W/"v1"' -X PATCH -d '{"status":"maintenance"}' "http://localhost:9002/api/v1/assets/$ASSET_ID"

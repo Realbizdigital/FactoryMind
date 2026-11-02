@@ -277,6 +277,9 @@ try {
     headers: { Cookie: cookie },
   });
   assert.equal(exported.status, 200);
+  // Opened as a plain link, so no browser cache may keep it.
+  assert.equal(exported.headers.get('cache-control'), 'no-store');
+  assert.equal(exported.headers.get('etag'), null);
   const portable = await exported.json();
   assert.equal(portable.format, 'factorymind.account-export');
   assert.equal(portable.assets.length, 2);

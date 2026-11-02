@@ -98,9 +98,9 @@ it('downloads every owned record and nothing from other accounts', async () => {
   expect(response.headers.get('Content-Disposition')).toContain(
     'factorymind-account-export.json'
   );
-  // Like every read: the browser that downloads it may keep it, never a shared cache.
-  expect(response.headers.get('Cache-Control')).toBe('private, no-cache');
-  expect(response.headers.get('Vary')).toBe('Authorization, Cookie');
+  // A download: a shared terminal's browser must not keep it after the person leaves.
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(response.headers.get('ETag')).toBeNull();
   const text = await response.text();
   const document = JSON.parse(text);
   expect(document).toMatchObject({

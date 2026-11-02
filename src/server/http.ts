@@ -104,7 +104,8 @@ export function json(data: JsonData, requestId: string, status = 200) {
 }
 /**
  * The strong entity tag of a response: the SHA-256 of the `data` it was built from (the
- * envelope's requestId differs on every response), or of the whole body, such as a CSV.
+ * envelope's requestId differs on every response), or of the whole body, such as an
+ * NDJSON audit stream page.
  */
 export async function entityTag(response: Response) {
   const representation =

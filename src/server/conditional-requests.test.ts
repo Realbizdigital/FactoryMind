@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFixture, reportDraft } from '@/test/backend-fixtures';
 import { alertHelpers } from '@/test/alert-helpers';
@@ -69,17 +70,12 @@ describe('conditional reads', () => {
     expect(after.headers.get('ETag')).not.toBe(tag);
   });
 
-  it('tags lists, raw CSV exports and bearer reads the same way', async () => {
+  it('tags lists and bearer reads the same way', async () => {
     await fixture.request('/reports', { method: 'POST', body: reportDraft });
     const list = await fixture.request('/reports');
     expect(list.headers.get('ETag')).toBe(
       sha256(JSON.stringify((await list.json()).data))
     );
-    const csv = await fixture.request('/reports/export');
-    const tag = csv.headers.get('ETag')!;
-    // The raw bytes, byte-order mark included.
-    expect(tag).toBe(sha256(new Uint8Array(await csv.arrayBuffer())));
-    expect((await read('/reports/export', tag)).status).toBe(304);
 
     const minted = await data(
       fixture.request('/auth/tokens', {
@@ -99,6 +95,45 @@ describe('conditional reads', () => {
     });
     expect(bearer.headers.get('ETag')).toBe(list.headers.get('ETag'));
     expect(bearer.headers.get('Vary')).toBe('Authorization, Cookie');
+  });
+
+  it('keeps every file download out of caches, without validators', async () => {
+    await fixture.request('/reports', { method: 'POST', body: reportDraft });
+    const document = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
+    type Operation = {
+      responses: Record<string, { headers?: Record<string, unknown> }>;
+    };
+    const downloads = Object.entries(
+      document.paths as Record<string, { get?: Operation }>
+    )
+      .filter(
+        ([, item]) =>
+          item.get?.responses['200'].headers?.['Content-Disposition']
+      )
+      .map(([path]) => path.replace('/api/v1', ''));
+    // Opened as plain links, they would stay in a shared terminal's cache until sign-out.
+    expect(downloads.sort()).toEqual([
+      '/account/export',
+      '/imports/assets/template',
+      '/imports/parts/template',
+      '/reports/export',
+    ]);
+    for (const path of downloads)
+      for (const tag of [undefined, '*']) {
+        const response = await fixture.request(path, {
+          headers: tag ? { 'If-None-Match': tag } : {},
+        });
+        expect(response.status, path).toBe(200);
+        expect(response.headers.get('Content-Disposition'), path).toMatch(
+          /^attachment; filename="factorymind-[a-z-]+\.(csv|json)"$/
+        );
+        expect(response.headers.get('Cache-Control'), path).toBe('no-store');
+        expect(response.headers.get('ETag'), path).toBeNull();
+        expect(response.headers.get('Last-Modified'), path).toBeNull();
+        expect((await response.arrayBuffer()).byteLength, path).toBeGreaterThan(
+          0
+        );
+      }
   });
 
   it('never answers 304 for a record the caller cannot read', async () => {

@@ -2240,9 +2240,6 @@
               "format": "date"
             },
             "required": false
-          },
-          {
-            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -2256,19 +2253,13 @@
               }
             },
             "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Content-Disposition"
               },
               "Cache-Control": {
-                "$ref": "#/components/headers/Cache-Control"
-              },
-              "Vary": {
-                "$ref": "#/components/headers/Vary"
+                "$ref": "#/components/headers/NoStore"
               }
             }
-          },
-          "304": {
-            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -9245,11 +9236,6 @@
         "operationId": "get_account_export",
         "summary": "Download every record the account owns as JSON",
         "tags": ["Accounts"],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfNoneMatch"
-          }
-        ],
         "responses": {
           "200": {
             "description": "JSON attachment factorymind-account-export.json (format factorymind.account-export, formatVersion 1).",
@@ -9695,19 +9681,13 @@
               }
             },
             "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Content-Disposition"
               },
               "Cache-Control": {
-                "$ref": "#/components/headers/Cache-Control"
-              },
-              "Vary": {
-                "$ref": "#/components/headers/Vary"
+                "$ref": "#/components/headers/NoStore"
               }
             }
-          },
-          "304": {
-            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -27585,11 +27565,6 @@
         "operationId": "get_imports_assets_template",
         "summary": "Download the asset import template",
         "tags": ["Assets"],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfNoneMatch"
-          }
-        ],
         "responses": {
           "200": {
             "description": "A UTF-8 CSV attachment with a byte-order mark and the header row of an import.",
@@ -27601,19 +27576,13 @@
               }
             },
             "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Content-Disposition"
               },
               "Cache-Control": {
-                "$ref": "#/components/headers/Cache-Control"
-              },
-              "Vary": {
-                "$ref": "#/components/headers/Vary"
+                "$ref": "#/components/headers/NoStore"
               }
             }
-          },
-          "304": {
-            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -27915,11 +27884,6 @@
         "operationId": "get_imports_parts_template",
         "summary": "Download the part import template",
         "tags": ["Inventory"],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfNoneMatch"
-          }
-        ],
         "responses": {
           "200": {
             "description": "A UTF-8 CSV attachment with a byte-order mark and the header row of an import.",
@@ -27931,19 +27895,13 @@
               }
             },
             "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Content-Disposition"
               },
               "Cache-Control": {
-                "$ref": "#/components/headers/Cache-Control"
-              },
-              "Vary": {
-                "$ref": "#/components/headers/Vary"
+                "$ref": "#/components/headers/NoStore"
               }
             }
-          },
-          "304": {
-            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -40705,7 +40663,7 @@
           "type": "string",
           "pattern": "^\"[0-9a-f]{64}\"$"
         },
-        "description": "Strong entity tag: the quoted SHA-256 (hex) of the serialized `data` member, or of the whole body for CSV and file downloads and NDJSON or CEF audit stream pages. It changes whenever the content does, including fields that change without a new `version`."
+        "description": "Strong entity tag: the quoted SHA-256 (hex) of the serialized `data` member, or of the whole body for NDJSON or CEF audit stream pages. It changes whenever the content does, including fields that change without a new `version`."
       },
       "Cache-Control": {
         "schema": {
@@ -40720,6 +40678,20 @@
           "enum": ["Authorization, Cookie"]
         },
         "description": "The response depends on the session cookie or Bearer token that asked."
+      },
+      "Content-Disposition": {
+        "schema": {
+          "type": "string",
+          "pattern": "^attachment; filename=\"[a-z.-]+\"$"
+        },
+        "description": "A file download, with the name to save it under."
+      },
+      "NoStore": {
+        "schema": {
+          "type": "string",
+          "enum": ["no-store"]
+        },
+        "description": "Downloads are never stored and carry no ETag: browsers open them as plain links, and a shared terminal would otherwise keep them in its cache. If-None-Match is ignored."
       }
     },
     "responses": {

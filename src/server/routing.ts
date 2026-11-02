@@ -148,9 +148,17 @@ const REVALIDATE = {
 };
 
 /**
+ * Whether a response is a file download. Browsers open downloads as plain links, so a
+ * shared terminal would keep them, the whole account export included, in its HTTP cache
+ * until sign-out: they stay no-store, without validators.
+ */
+const isDownload = (response: Response) =>
+  /^\s*attachment\b/i.test(response.headers.get('Content-Disposition') ?? '');
+
+/**
  * Run an operation under the HTTP conditional request rules (RFC 9110 section 13):
- * - A successful GET carries a strong ETag and answers 304 Not Modified, without a body,
- *   when If-None-Match already names it.
+ * - A successful GET other than a download carries a strong ETag and answers 304 Not
+ *   Modified, without a body, when If-None-Match already names it.
  * - PATCH and DELETE of a versioned record take its version from If-Match (see `body`)
  *   and fail with 412 when it is stale.
  * The operation still runs, so access checks and not-found answers come before any
@@ -190,7 +198,7 @@ export async function conditional<C extends RouteContext>(
 }
 
 async function revalidate(request: Request, response: Response) {
-  if (response.status !== 200) return response;
+  if (response.status !== 200 || isDownload(response)) return response;
   const tag = await entityTag(response);
   const ifNoneMatch = request.headers.get('if-none-match');
   if (ifNoneMatch !== null && notModified(ifNoneMatch, tag))

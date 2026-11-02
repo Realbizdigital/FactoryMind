@@ -192,7 +192,10 @@ describe('API route table', () => {
         const parameters = (operation.parameters ?? []).map(
           (parameter: { $ref?: string }) => parameter.$ref
         );
-        const read = method === 'GET';
+        const headers = operation.responses['200']?.headers ?? {};
+        // File downloads are never stored, so they carry no validators.
+        const download = Object.hasOwn(headers, 'Content-Disposition');
+        const read = method === 'GET' && !download;
         expect(
           parameters.includes('#/components/parameters/IfNoneMatch'),
           label
@@ -202,11 +205,21 @@ describe('API route table', () => {
         );
         // Beside the validators a read may carry its own headers, such as a stream cursor.
         expect(
-          Object.keys(operation.responses['200']?.headers ?? {}).filter(
-            (name) => ['ETag', 'Cache-Control', 'Vary'].includes(name)
+          Object.keys(headers).filter((name) =>
+            ['ETag', 'Cache-Control', 'Vary'].includes(name)
           ),
           label
-        ).toEqual(read ? ['ETag', 'Cache-Control', 'Vary'] : []);
+        ).toEqual(
+          read
+            ? ['ETag', 'Cache-Control', 'Vary']
+            : download
+              ? ['Cache-Control']
+              : []
+        );
+        if (download)
+          expect(headers['Cache-Control'].$ref, label).toBe(
+            '#/components/headers/NoStore'
+          );
         const conditional =
           Boolean(value.versioned) &&
           (method === 'PATCH' || method === 'DELETE');
