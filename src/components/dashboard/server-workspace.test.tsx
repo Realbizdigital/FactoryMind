@@ -121,6 +121,66 @@ it('renders account totals and refreshes resources on demand', async () => {
     '/account/workspace'
   );
 });
+const motor = {
+  id: 'motor',
+  parentId: null,
+  name: 'Motor one',
+  equipmentType: 'Motor',
+  location: 'Hall 1',
+  status: 'active',
+  version: 1,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+const fleet = {
+  asOf: '2026-10-28T00:00:00.000Z',
+  comparedWith: '2026-09-28T00:00:00.000Z',
+  bands: { good: 0, watch: 0, poor: 1, critical: 0 },
+  items: [
+    {
+      asset: motor,
+      score: 41,
+      band: 'poor',
+      trend: { previousScore: 80, change: -39, direction: 'worsening' },
+      mainDriver: { key: 'backlog', driver: '4 open work orders.' },
+    },
+  ],
+  total: 1,
+  limit: 100,
+  offset: 0,
+};
+it('ranks asset health once on load, apart from the snapshot', async () => {
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path === '/account/workspace')
+      return {
+        ...snapshot,
+        assets: { ...empty, items: [motor], total: 1 },
+      } as never;
+    if (path === '/assets/health?limit=100') return fleet as never;
+    return empty as never;
+  });
+  render(<ServerWorkspace />);
+  const tree = await screen.findByRole('list', { name: 'Asset tree' });
+  await waitFor(() => expect(tree).toHaveTextContent('Health 41 poor'));
+  expect(
+    vi
+      .mocked(apiRequest)
+      .mock.calls.filter(([path]) => path === '/assets/health?limit=100')
+  ).toHaveLength(1);
+});
+it('reports a health ranking that could not be loaded', async () => {
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path === '/assets/health?limit=100')
+      throw new Error('The health index also needs the alerts:read scope.');
+    return path === '/account/workspace'
+      ? (snapshot as never)
+      : (empty as never);
+  });
+  render(<ServerWorkspace />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The health index also needs the alerts:read scope.'
+  );
+});
 it('tells members whose workspace they are changing and who changed what', async () => {
   vi.mocked(apiRequest).mockImplementation(async (path) =>
     path === '/account/workspace'

@@ -26,6 +26,7 @@ import type {
   AlertRule,
   Asset,
   FailureCode,
+  FleetHealth,
   MaintenanceSchedule,
   MeterPlan,
   Part,
@@ -70,6 +71,7 @@ export function ServerWorkspace() {
   const [failureCodes, setFailureCodes] = useState<FailureCode[]>([]);
   const [meterPlans, setMeterPlans] = useState<MeterPlan[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [health, setHealth] = useState<FleetHealth | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
   >(null);
@@ -107,6 +109,12 @@ export function ServerWorkspace() {
       cause instanceof Error ? cause.message : 'The backend request failed.'
     );
   }, []);
+  // The ranking reads every asset's recent records, so it is loaded on its own rather
+  // than with the snapshot that every change refreshes.
+  const loadHealth = useCallback(
+    () => apiRequest<FleetHealth>('/assets/health?limit=100'),
+    []
+  );
   useEffect(() => {
     let active = true;
     load()
@@ -116,10 +124,17 @@ export function ServerWorkspace() {
       .catch((cause) => {
         if (active) fail(cause);
       });
+    loadHealth()
+      .then((result) => {
+        if (active) setHealth(result);
+      })
+      .catch((cause) => {
+        if (active) fail(cause);
+      });
     return () => {
       active = false;
     };
-  }, [load, accept, fail]);
+  }, [load, accept, fail, loadHealth]);
   const perform: Perform = async (run, success) => {
     setBusy(true);
     setError('');
@@ -260,7 +275,12 @@ export function ServerWorkspace() {
               records and do not establish machine safety or connectivity.
             </p>
           )}
-          <AssetsSection assets={assets} busy={busy} perform={perform} />
+          <AssetsSection
+            assets={assets}
+            health={health}
+            busy={busy}
+            perform={perform}
+          />
           <WorkRequestsSection
             assets={assets}
             requests={workRequests}
