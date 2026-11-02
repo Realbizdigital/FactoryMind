@@ -911,9 +911,47 @@ try {
   assert.equal(printable.status, 200);
   assert.match(printable.headers.get('content-type'), /text\/html/);
   assert.equal(printable.headers.get('x-frame-options'), 'DENY');
+  // Asset criticality: the member planner assesses the press as class A, and new work
+  // on it without a priority opens at high.
+  const assessedPress = await request(
+    `/assets/${smokePress.data.id}/criticality`,
+    {
+      method: 'PATCH',
+      body: {
+        safety: 5,
+        environment: 2,
+        production: 4,
+        cost: 3,
+        likelihood: 3,
+        note: 'Crush hazard at the die',
+        version: 0,
+      },
+    }
+  );
+  assert.equal(assessedPress.data.riskScore, 15);
+  assert.equal(assessedPress.data.riskClass, 'A');
+  const guardCheck = await request('/work-orders', {
+    method: 'POST',
+    body: { title: 'Smoke guard check', assetId: smokePress.data.id },
+  });
+  assert.equal(guardCheck.data.priority, 'high');
+  assert.equal(guardCheck.data.assetRiskClass, 'A');
+  const classA = await request('/assets?riskClass=A');
+  assert.deepEqual(
+    classA.data.items.map((item) => item.id),
+    [smokePress.data.id]
+  );
+  const riskMatrix = (await request('/reports/criticality')).data;
+  assert.equal(
+    riskMatrix.matrix.find(
+      (cell) => cell.likelihood === 3 && cell.consequence === 5
+    ).assets,
+    1
+  );
+  assert.equal(riskMatrix.classes[0].items[0].assetId, smokePress.data.id);
   cookie = ownerCookie;
   assert.equal((await request('/my-work')).data.technician, null);
-  const recent = (await request('/audit?limit=60')).data.items;
+  const recent = (await request('/audit?limit=80')).data.items;
   assert.ok(
     recent.some(
       (item) =>
@@ -942,6 +980,15 @@ try {
       (item) =>
         item.event === 'permit.issued' &&
         item.resourceId === permit.id &&
+        item.actorName === 'Team member fixture'
+    )
+  );
+  assert.ok(
+    recent.some(
+      (item) =>
+        item.event === 'asset_criticality.assessed' &&
+        item.resourceId === smokePress.data.id &&
+        item.metadata.riskClass === 'A' &&
         item.actorName === 'Team member fixture'
     )
   );
@@ -1002,7 +1049,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, capacity planning and schedule levelling, service-level targets and compliance, lockout/tagout permits to work, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, capacity planning and schedule levelling, service-level targets and compliance, lockout/tagout permits to work, asset criticality and the risk matrix, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

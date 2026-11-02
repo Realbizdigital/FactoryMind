@@ -726,6 +726,92 @@ test('lockout/tagout holds work until every isolation is recorded and prints the
     .analyze();
   expect(printAudit.violations).toEqual([]);
 });
+test('criticality assessments set the class, the risk matrix and the default priority', async ({
+  page,
+  request,
+}) => {
+  const email = `criticality-${randomUUID()}@example.test`;
+  const password = 'Browser-test-only-password-2026';
+  const result = await request.post('/api/v1/auth/register', {
+    headers: { Origin: 'http://127.0.0.1:9310' },
+    data: {
+      name: 'Criticality fixture',
+      email,
+      password,
+      registrationToken: 'browser-disposable-invitation-2026',
+    },
+  });
+  expect(result.status()).toBe(201);
+  await page.goto('/dashboard/account');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Open server workspace' }).click();
+  await page.getByLabel('Asset name').fill('Browser boiler');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Boiler');
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(page.getByRole('status')).toContainText('Asset registered.');
+  const matrix = page.getByRole('table', {
+    name: 'Risk matrix: assets by likelihood and consequence',
+  });
+  await expect(
+    page.getByRole('region', { name: 'Not assessed' })
+  ).toContainText('Browser boiler (Boiler)');
+  // A planner scores the boiler: catastrophic for safety, a failure possible.
+  await page.getByText('Criticality of Browser boiler: not assessed').click();
+  const panel = page
+    .locator('details')
+    .filter({ hasText: 'Criticality of Browser boiler' });
+  await panel
+    .getByLabel('Safety consequence for Browser boiler')
+    .selectOption('5');
+  await panel
+    .getByLabel('Production consequence for Browser boiler')
+    .selectOption('3');
+  await panel
+    .getByLabel('Likelihood of failure for Browser boiler')
+    .selectOption('3');
+  await panel
+    .getByLabel('Basis for the scores of Browser boiler')
+    .fill('Steam release at the operator panel');
+  await panel
+    .getByRole('button', { name: 'Save assessment of Browser boiler' })
+    .click();
+  await expect(page.getByRole('status')).toContainText(
+    'Browser boiler assessed as class A (risk 15).'
+  );
+  await expect(
+    page.getByText('Criticality of Browser boiler: class A, risk 15 of 25')
+  ).toBeVisible();
+  await expect(
+    matrix
+      .getByRole('row', { name: /^Likelihood 3/ })
+      .getByRole('cell')
+      .nth(4)
+  ).toContainText('1 asset, class A');
+  await expect(
+    page.getByRole('region', {
+      name: 'Class A: risk 15 and above, high priority',
+    })
+  ).toContainText('Browser boiler (Boiler): risk 15');
+  // Work on the boiler without a chosen priority opens at the class's priority.
+  await page.getByLabel('Work order title').fill('Check the burner');
+  await page
+    .getByLabel('Related asset')
+    .selectOption({ label: 'Browser boiler' });
+  await expect(page.getByLabel('Priority', { exact: true })).toHaveValue('');
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(page.getByRole('status')).toContainText('Work order created.');
+  const order = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Check the burner' });
+  await expect(order).toContainText('Class A');
+  await expect(order).toContainText('high priority - open');
+  const audit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+});
 for (const route of [
   '/dashboard/line',
   '/dashboard/planning',
