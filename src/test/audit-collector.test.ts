@@ -422,8 +422,11 @@ describe('audit collector command', () => {
       hash: head().hash,
       anchor: null,
     });
-    expect(statSync(files().state).mode & 0o777).toBe(0o600);
-    expect(statSync(files().out).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX permission bits; Node reports 0o666 there.
+    if (process.platform !== 'win32') {
+      expect(statSync(files().state).mode & 0o777).toBe(0o600);
+      expect(statSync(files().out).mode & 0o777).toBe(0o600);
+    }
     record();
     expect((await command()).message).toBe(
       'Collected 1 event up to position 3 of 3; chain verified.'
