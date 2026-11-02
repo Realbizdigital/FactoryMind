@@ -330,6 +330,47 @@ it("exports each priority's targets and each order's clocks", async () => {
   }
 });
 
+it('exports each asset with its criticality assessment', async () => {
+  const kiln = await post('/assets', { name: 'Kiln', equipmentType: 'Kiln' });
+  fixture.advance(1000);
+  await post('/assets', { name: 'Dryer', equipmentType: 'Dryer' });
+  const assess = (assetId: string, cookie?: string) =>
+    fixture.request(`/assets/${assetId}/criticality`, {
+      method: 'PATCH',
+      cookie,
+      body: {
+        safety: 3,
+        environment: 4,
+        production: 5,
+        cost: 4,
+        likelihood: 3,
+        note: 'Kiln stop halts the line',
+        version: 0,
+      },
+    });
+  const assessed = (await (await assess(kiln.id)).json()).data;
+  const foreign = await post(
+    '/assets',
+    { name: 'Foreign kiln', equipmentType: 'Kiln' },
+    fixture.bob.cookie
+  );
+  expect((await assess(foreign.id, fixture.bob.cookie)).status).toBe(200);
+  const document = await (await fixture.request('/account/export')).json();
+  expect(
+    document.assets.map((asset: { name: string; criticality: unknown }) => [
+      asset.name,
+      asset.criticality,
+    ])
+  ).toEqual([
+    ['Kiln', assessed],
+    ['Dryer', null],
+  ]);
+  expect(assessed).toMatchObject({
+    riskClass: 'A',
+    note: 'Kiln stop halts the line',
+  });
+});
+
 it('exports isolation procedures, permits and their isolation records', async () => {
   const restore = configureWebhookDispatch({ automatic: false });
   try {

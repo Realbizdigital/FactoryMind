@@ -30006,6 +30006,10 @@
           "permits": {
             "$ref": "#/components/schemas/PermitPage",
             "description": "GET /permits?status=issued: up to 100 permits in force, newest first."
+          },
+          "criticality": {
+            "$ref": "#/components/schemas/CriticalityReport",
+            "description": "GET /reports/criticality: the risk matrix and the assets of each class."
           }
         },
         "required": [
@@ -30029,7 +30033,8 @@
           "people",
           "capacity",
           "slaTargets",
-          "permits"
+          "permits",
+          "criticality"
         ],
         "additionalProperties": false
       },

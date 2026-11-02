@@ -120,6 +120,8 @@ export function workspaceSnapshot(
       userId,
       contract.permitFiltersSchema.parse({ ...page, status: 'issued' })
     ),
+    // The risk matrix and the assets of each class, for the criticality panel.
+    criticality: operations.criticalityReport(db, userId),
   };
 }
 export type WorkspaceSnapshot = ReturnType<typeof workspaceSnapshot>;

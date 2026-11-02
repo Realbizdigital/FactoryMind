@@ -102,6 +102,17 @@ it('returns every workspace list with the same content as the individual endpoin
   const closed = await post('/permits', { workOrderId: isolated.id });
   await post(`/permits/${closed.id}/close`, { version: 1 });
   const inForce = await post('/permits', { workOrderId: isolated.id });
+  await fixture.request(`/assets/${asset.id}/criticality`, {
+    method: 'PATCH',
+    body: {
+      safety: 4,
+      environment: 1,
+      production: 4,
+      cost: 2,
+      likelihood: 2,
+      version: 0,
+    },
+  });
   // No order here is critical, so no clock runs on the background dispatcher's time.
   await fixture.request('/sla/targets/critical', {
     method: 'PATCH',
@@ -153,6 +164,11 @@ it('returns every workspace list with the same content as the individual endpoin
   expect(snapshot.permits.items.map((item: { id: string }) => item.id)).toEqual(
     [inForce.id]
   );
+  expect(snapshot.criticality).toEqual(await single('/reports/criticality'));
+  expect(snapshot.criticality.classes[1]).toMatchObject({
+    riskClass: 'B',
+    items: [{ assetId: asset.id, riskScore: 8 }],
+  });
   expect(snapshot.summary).toEqual(await single('/summary'));
   expect(snapshot.audit.limit).toBe(20);
   expect(
