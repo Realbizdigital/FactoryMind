@@ -548,19 +548,43 @@ describe('GET /assets/{id}/health and /assets/health', () => {
     ).toBe(1);
   });
 
-  it('keeps asset-bound tokens to their own asset', async () => {
+  it("lets asset-bound tokens read their own asset's health and nothing more", async () => {
     const pump = asset('Pump');
     const other = asset('Other');
-    const bound = await token(['assets:read', 'telemetry:read'], pump);
+    alert(other, { severity: 'critical', openedDaysAgo: 1 });
+    order(other, { type: 'corrective', status: 'open', createdDaysAgo: 1 });
+    const telemetryOnly = await token(['assets:read', 'telemetry:read'], pump);
     expect(
-      (await body(withToken(bound, `/assets/${pump}/health`), 403)).error.code
+      (await body(withToken(telemetryOnly, `/assets/${pump}/health`), 403))
+        .error.code
     ).toBe('INSUFFICIENT_SCOPE');
+    const bound = await token(READS, pump);
     expect(
-      (await body(withToken(bound, `/assets/${other}/health`), 404)).error.code
-    ).toBe('NOT_FOUND');
-    expect(
-      (await body(withToken(bound, '/assets/health'), 404)).error.code
-    ).toBe('NOT_FOUND');
+      (await body<AssetHealth>(withToken(bound, `/assets/${pump}/health`))).data
+        .score
+    ).toBe(100);
+    // The alert and work-order reads reach no list or other asset.
+    for (const path of [
+      `/assets/${other}/health`,
+      '/assets/health',
+      '/work-orders',
+      '/alerts',
+      '/reliability/weibull?assetId=' + pump,
+    ])
+      expect((await body(withToken(bound, path), 404)).error.code, path).toBe(
+        'NOT_FOUND'
+      );
+    const broad = await fixture.request('/auth/tokens', {
+      method: 'POST',
+      body: {
+        name: 'Too broad',
+        password: PASSWORD,
+        scopes: ['assets:read', 'production:read'],
+        expiresInDays: 1,
+        assetId: pump,
+      },
+    });
+    expect(broad.status).toBe(400);
   });
 
   it('is open to every workspace role, viewers included', async () => {

@@ -359,7 +359,7 @@ Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array.
 
 Each operation's required scope is also published as `x-required-scope` in OpenAPI.
 
-Optional asset binding accepts only assets:read, telemetry:read and telemetry:write. It filters asset listing and rejects other asset IDs with 404. All scopes retain account ownership checks. Tokens cannot call /auth routes. Send only `Authorization: Bearer <secret>`; query-string tokens are ignored. Cookie plus Authorization returns 400 AMBIGUOUS_CREDENTIALS. Invalid/expired/revoked tokens return 401 INVALID_TOKEN. Missing permissions return 403 INSUFFICIENT_SCOPE. These errors carry a Bearer WWW-Authenticate challenge. This is opaque API-token authentication, not an OAuth authorization server.
+Optional asset binding accepts only assets:read, telemetry:read, telemetry:write, alerts:read and work-orders:read; the last two reach only the bound asset's health index. It filters asset listing and rejects other asset IDs with 404. All scopes retain account ownership checks. Tokens cannot call /auth routes. Send only `Authorization: Bearer <secret>`; query-string tokens are ignored. Cookie plus Authorization returns 400 AMBIGUOUS_CREDENTIALS. Invalid/expired/revoked tokens return 401 INVALID_TOKEN. Missing permissions return 403 INSUFFICIENT_SCOPE. These errors carry a Bearer WWW-Authenticate challenge. This is opaque API-token authentication, not an OAuth authorization server.
 
 ## Replay-safe batches and summaries
 
@@ -545,7 +545,7 @@ Each component scores 0-100 and reports its `value`, nominal `weight`, `effectiv
 
 A component without data (no screenable readings, no preventive work due or overdue, an asset that is not active or never reported, for freshness) has `applies: false` and a null value, and its weight is shared among the others in proportion, so missing instrumentation neither helps nor hurts. An unacknowledged critical alert caps the index at 59 and says so in `cappedBy`. The earlier instant is replayed from timestamps: alerts by when they opened, were acknowledged and resolved, work orders by when they were created and completed; a cancelled order counts as open until its last update, since cancellation is not timestamped, and the asset's current status applies at both instants.
 
-Access is assets:read, and an integration token also needs alerts:read, telemetry:read and work-orders:read: the score and its drivers summarize those records, so a token missing any receives 403 INSUFFICIENT_SCOPE naming them. Every workspace role holds all four. Asset-bound tokens reach only their own asset's paths, so the fleet ranking answers them 404. The ranking reads its evidence in a fixed number of batched queries whatever the number of assets (at most 1,000 per account), bounded by the windows above and the account's work-order and alert limits.
+Access is assets:read, and an integration token also needs alerts:read, telemetry:read and work-orders:read: the score and its drivers summarize those records, so a token missing any receives 403 INSUFFICIENT_SCOPE naming them. Every workspace role holds all four. A token bound to an asset may hold them too and read that asset's health, but it reaches only its own asset's paths: other assets and the fleet ranking answer 404, and the alert and work-order reads open no list. The ranking reads its evidence in a fixed number of batched queries whatever the number of assets (at most 1,000 per account), bounded by the windows above and the account's work-order and alert limits.
 
 ## Webhooks
 
