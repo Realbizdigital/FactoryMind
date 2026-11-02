@@ -34,8 +34,9 @@ export const REPORTING_DAYS = { minimum: 1, maximum: 366, default: 28 };
 export const ENERGY_SPAN_DAYS = 732;
 /**
  * At the account limits an analysis reads 100,000 telemetry samples and 20,000 runs,
- * about half a second, most of it parsing the samples' readings, so each workspace runs at
- * most 20 a minute, apart from the API's per-request limit.
+ * about half a second, most of it parsing the samples' readings, so each caller (an API
+ * token, or a signed-in person in any workspace) runs at most 20 a minute, apart from the
+ * API's per-request limit. Nothing is stored, so callers never share a budget.
  */
 export const ENERGY_RATE = { maximum: 20, windowMs: 60000 };
 
@@ -321,6 +322,7 @@ const coefficient = (value: Coefficient, round: (value: number) => number) => ({
 export function energyPerformance(
   db: DatabaseSync,
   userId: string,
+  caller: string,
   filters: Filters,
   now = Date.now()
 ): EnergyPerformance {
@@ -331,7 +333,7 @@ export function energyPerformance(
     if (!assets.has(id)) assets.set(id, getAsset(db, userId, id));
   consumeLimits(
     db,
-    userId,
+    caller,
     [{ scope: 'energy-performance', ...ENERGY_RATE }],
     now
   );

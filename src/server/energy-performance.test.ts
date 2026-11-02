@@ -74,6 +74,7 @@ const analyse = (query: Record<string, string>, userId = fixture.alice.id) =>
   energyPerformance(
     fixture.db,
     userId,
+    userId,
     energyFiltersSchema.parse(query),
     fixture.now()
   );
@@ -582,6 +583,7 @@ describe('GET /energy/performance', () => {
       energyPerformance(
         fixture.db,
         fixture.alice.id,
+        fixture.alice.id,
         energyFiltersSchema.parse(Object.fromEntries(query)),
         fixture.now()
       )
@@ -682,7 +684,7 @@ describe('GET /energy/performance', () => {
     expect((await allowed.json()).data.data.assets[0].readings).toBe(2017);
   });
 
-  it('budgets analyses per workspace without counting refused requests', async () => {
+  it('budgets analyses without counting refused requests', async () => {
     const press = asset('Press A');
     const query = `assetIds=${press}&metric=energy_kwh`;
     // Requests refused before any data is read do not use the budget.

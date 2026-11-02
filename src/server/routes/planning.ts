@@ -2,7 +2,7 @@ import * as contract from '../contracts';
 import { json } from '../http';
 import { capacityReport } from '../operations/capacity';
 import { levelSchedule } from '../operations/levelling';
-import { body, search, type Route } from '../routing';
+import { body, callerOf, search, type Route } from '../routing';
 
 /**
  * Maintenance capacity by week is read by every role, like the work orders it adds up.
@@ -38,6 +38,7 @@ export const planningRoutes: Route[] = [
             levelSchedule(
               context.db,
               context.user.id,
+              callerOf(context),
               await body(context, contract.scheduleLevelSchema, 2000),
               context.now
             ),

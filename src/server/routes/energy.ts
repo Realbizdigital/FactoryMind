@@ -2,7 +2,12 @@ import * as contract from '../contracts';
 import { ApiError } from '../errors';
 import { json } from '../http';
 import { energyPerformance } from '../operations/energy-performance';
-import { search, type AuthenticatedContext, type Route } from '../routing';
+import {
+  callerOf,
+  search,
+  type AuthenticatedContext,
+  type Route,
+} from '../routing';
 import { roleAllows } from '../teams';
 
 /**
@@ -38,6 +43,7 @@ export const energyRoutes: Route[] = [
             energyPerformance(
               context.db,
               context.user.id,
+              callerOf(context),
               search(context, contract.energyFiltersSchema),
               context.now
             ),

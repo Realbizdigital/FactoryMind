@@ -305,10 +305,11 @@ function applyAssetSteps(
 export function importAssets(
   db: DatabaseSync,
   userId: string,
+  caller: string,
   request: ImportRequest,
   now = Date.now()
 ) {
-  return runImport(db, userId, request, now, {
+  return runImport(db, userId, caller, request, now, {
     plan: () => planAssetImport(db, userId, request.csv),
     apply: (steps) => applyAssetSteps(db, userId, steps, now),
   });

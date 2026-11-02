@@ -5,7 +5,7 @@ import { ApiError } from '../errors';
 import { json } from '../http';
 import { maintenanceScorecard } from '../operations/scorecard';
 import * as reports from '../reports';
-import { body, search, type Route } from '../routing';
+import { body, callerOf, search, type Route } from '../routing';
 
 /**
  * Beyond work orders, the scorecard reads the stock ledger and production runs, so a token
@@ -82,6 +82,7 @@ export const reportRoutes: Route[] = [
             maintenanceScorecard(
               context.db,
               context.user.id,
+              callerOf(context),
               search(context, contract.scorecardFiltersSchema),
               context.now
             ),

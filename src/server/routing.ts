@@ -36,6 +36,13 @@ export type RouteContext = {
 };
 export type AuthenticatedContext = RouteContext & { user: User; actor: User };
 
+/**
+ * Who a per-caller budget counts against: the API token used, or the signed-in person in
+ * whichever workspace they act, so members never spend the owner's budgets or each other's.
+ */
+export const callerOf = (context: AuthenticatedContext) =>
+  context.access?.credential.id ?? context.actor.id;
+
 /** Whether the caller's token scopes, or their role in the workspace, grant `scope`. */
 export function callerMay(
   context: AuthenticatedContext,

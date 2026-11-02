@@ -493,7 +493,7 @@ describe('applying a levelled schedule', () => {
       await refused(level(body), 400, 'VALIDATION_ERROR');
   });
 
-  it('limits how often a workspace applies a levelled schedule', async () => {
+  it('limits how often one caller applies a levelled schedule', async () => {
     const { planId } = await data(level({ weeks: 1 }));
     for (let attempt = 0; attempt < 30; attempt += 1)
       await data(level({ weeks: 1, apply: true, planId }));

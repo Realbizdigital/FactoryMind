@@ -9,6 +9,7 @@ import { analyzeTelemetry } from '../telemetry-anomalies';
 import {
   body,
   callerMay,
+  callerOf,
   search,
   type AuthenticatedContext,
   type Route,
@@ -370,7 +371,7 @@ export const operationRoutes: Route[] = [
           const input = search(context, contract.auditStreamSchema);
           consumeLimits(
             context.db,
-            context.access?.credential.id ?? context.actor.id,
+            callerOf(context),
             [{ scope: 'audit-stream', ...operations.AUDIT_STREAM_RATE }],
             context.now
           );

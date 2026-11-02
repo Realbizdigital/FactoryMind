@@ -229,7 +229,7 @@ describe('CSV import API', () => {
     });
   });
 
-  it('budgets applied imports per workspace, refused ones included, but not dry runs', async () => {
+  it('budgets applied imports, refused ones included, apart from dry runs', async () => {
     const csv = 'name,equipment_type\nLine 1,Line\n';
     await refused(
       alice()('/imports/assets', { csv: 'name\nLine 1\n', dryRun: false }),

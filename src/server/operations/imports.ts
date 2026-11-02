@@ -12,11 +12,23 @@ export const IMPORT_ROW_LIMIT = 1000;
 /** Issues a report lists; its summary counts every one. */
 export const IMPORT_ISSUE_LIMIT = 500;
 /**
- * Applied imports per workspace and hour. One holds the database's write lock for up to
- * a few hundred milliseconds and audits up to 2,000 changes, so it is budgeted apart from
- * the API's per-request limit; dry runs write nothing and are not counted.
+ * Applied imports per caller (an API token, or a signed-in person in any workspace) and
+ * hour. One holds the database's write lock for up to a few hundred milliseconds and
+ * audits up to 2,000 changes, so it is budgeted apart from the API's per-request limit.
+ * A refused import plans the whole file under the lock too, so it counts.
  */
 export const IMPORT_APPLY_RATE = { maximum: 30, windowMs: 3600000 };
+/**
+ * Applied imports per workspace and hour from every caller together, since the changes
+ * all land in the workspace's one audit chain. It is four callers' budgets, so no one
+ * member or token can use it up for the others.
+ */
+export const IMPORT_APPLY_WORKSPACE_RATE = { maximum: 120, windowMs: 3600000 };
+/**
+ * Dry runs per caller and hour. One plans a full file in a tenth of a second or so and
+ * writes nothing, so the budget is generous: four previews for every import applied.
+ */
+export const IMPORT_PREVIEW_RATE = { maximum: 120, windowMs: 3600000 };
 // Parsing stops past this many cells in a row, far more than any import has columns.
 const CELL_LIMIT = 64;
 
@@ -284,10 +296,12 @@ function report(
  * transaction with the writes, so they are made from what is stored at that moment, all
  * or nothing: any issue answers 400 IMPORT_INVALID, and a planHash from a dry run that no
  * longer matches the plan answers 409 PLAN_CHANGED, with nothing written either way.
+ * Either counts against the budgets of the `caller` (see IMPORT_APPLY_RATE).
  */
 export function runImport<S>(
   db: DatabaseSync,
   userId: string,
+  caller: string,
   request: ImportRequest,
   now: number,
   importer: {
@@ -295,12 +309,27 @@ export function runImport<S>(
     apply: (steps: S[]) => void;
   }
 ) {
-  if (request.dryRun) return report(importer.plan(), true, false);
-  // Counted in its own transaction first, so refused imports use the budget too.
+  if (request.dryRun) {
+    consumeLimits(
+      db,
+      caller,
+      [{ scope: 'import-preview', ...IMPORT_PREVIEW_RATE }],
+      now
+    );
+    return report(importer.plan(), true, false);
+  }
+  // Counted in their own transaction first, so refused imports use the budgets too.
   consumeLimits(
     db,
-    userId,
-    [{ scope: 'import-apply', ...IMPORT_APPLY_RATE }],
+    caller,
+    [
+      { scope: 'import-apply', ...IMPORT_APPLY_RATE },
+      {
+        scope: 'import-apply-workspace',
+        subject: userId,
+        ...IMPORT_APPLY_WORKSPACE_RATE,
+      },
+    ],
     now
   );
   return transaction(db, () => {

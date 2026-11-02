@@ -32,6 +32,7 @@ const run = (
   importAssets(
     fixture.db,
     userId,
+    userId,
     { csv, dryRun: true, ...options },
     fixture.now()
   );

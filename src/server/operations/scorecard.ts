@@ -36,8 +36,9 @@ const EPSILON = 1e-9;
 export const SCORECARD_COST_ASSETS = 10;
 /**
  * At the account limits (200,000 labor entries and ledger movements in one quarter) a
- * scorecard takes about 1.5 seconds, so each workspace opens at most 20 a minute, apart
- * from the API's per-request limit.
+ * scorecard takes about 1.5 seconds, so each caller (an API token, or a signed-in person in
+ * any workspace) opens at most 20 a minute, apart from the API's per-request limit.
+ * Nothing is stored, so callers never share a budget.
  */
 export const SCORECARD_RATE = { maximum: 20, windowMs: 60000 };
 
@@ -683,6 +684,7 @@ function breakdown(
 export function maintenanceScorecard(
   db: DatabaseSync,
   userId: string,
+  caller: string,
   filters: z.infer<typeof scorecardFiltersSchema>,
   now = Date.now()
 ): MaintenanceScorecard {
@@ -697,7 +699,7 @@ export function maintenanceScorecard(
       'INVALID_PERIOD',
       'That period has not started yet. Choose a date up to now.'
     );
-  consumeLimits(db, userId, [{ scope: 'scorecard', ...SCORECARD_RATE }], now);
+  consumeLimits(db, caller, [{ scope: 'scorecard', ...SCORECARD_RATE }], now);
   const current = measure(db, userId, windows.current, now);
   const previous = measure(db, userId, windows.previous, now);
   const metrics = (Object.keys(scorecardMetrics) as MetricKey[]).map((key) =>

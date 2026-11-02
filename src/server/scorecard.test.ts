@@ -22,6 +22,7 @@ const october = (now = AFTER_OCTOBER) =>
   maintenanceScorecard(
     fixture.db,
     fixture.alice.id,
+    fixture.alice.id,
     { period: 'month', at: '2026-10-15T00:00:00.000Z' },
     now
   );
@@ -185,6 +186,7 @@ describe('the scorecard of an empty workspace', () => {
       maintenanceScorecard(
         fixture.db,
         fixture.alice.id,
+        fixture.alice.id,
         { period: 'quarter', at: '2027-01-01T00:00:00.000Z' },
         AFTER_OCTOBER
       )
@@ -195,6 +197,7 @@ describe('the scorecard of an empty workspace', () => {
     const start = Date.parse('2026-11-01T00:00:00.000Z');
     const card = maintenanceScorecard(
       fixture.db,
+      fixture.alice.id,
       fixture.alice.id,
       { period: 'month' },
       start
@@ -447,6 +450,7 @@ describe('work management', () => {
     expect(metric(card, 'backlogAge').previous).toBe(29);
     const september = maintenanceScorecard(
       fixture.db,
+      fixture.alice.id,
       fixture.alice.id,
       { period: 'month', at: '2026-09-15T00:00:00.000Z' },
       AFTER_OCTOBER
@@ -793,6 +797,7 @@ describe('a period still running', () => {
     const card = maintenanceScorecard(
       fixture.db,
       fixture.alice.id,
+      fixture.alice.id,
       { period: 'month' },
       Date.parse('2026-11-10T12:00:00.000Z')
     );
@@ -927,7 +932,7 @@ describe('GET /reports/scorecard', () => {
     );
   });
 
-  it(`opens ${SCORECARD_RATE.maximum} scorecards a minute per workspace`, async () => {
+  it(`opens ${SCORECARD_RATE.maximum} scorecards a minute per caller`, async () => {
     for (let index = 0; index < SCORECARD_RATE.maximum; index++)
       await body(fixture.request('/reports/scorecard'));
     const refused = await fixture.request('/reports/scorecard');

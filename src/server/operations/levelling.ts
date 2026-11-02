@@ -266,6 +266,19 @@ export function levelPlan(planning: Planning) {
 }
 
 /**
+ * Applied levellings per caller (an API token, or a signed-in person in any workspace) and
+ * hour. Each is a bulk rewrite of the schedule, so it is budgeted apart from the API's
+ * per-request limit; proposals write nothing and are not counted.
+ */
+export const LEVEL_APPLY_RATE = { maximum: 30, windowMs: 3600000 };
+/**
+ * Applied levellings per workspace and hour from every caller together, since each one
+ * rewrites the same schedule and audits every order it moves. Four callers' budgets, so
+ * no one member or token can use it up for the others.
+ */
+export const LEVEL_APPLY_WORKSPACE_RATE = { maximum: 120, windowMs: 3600000 };
+
+/**
  * Propose a levelled schedule, or with `apply` write it: in one transaction, only when it
  * is still exactly the proposal the caller saw (its planId), with a version check and an
  * audit event for every order that moves.
@@ -273,15 +286,22 @@ export function levelPlan(planning: Planning) {
 export function levelSchedule(
   db: DatabaseSync,
   userId: string,
+  caller: string,
   input: z.infer<typeof scheduleLevelSchema>,
   now = Date.now()
 ): LevelResult {
-  // A bulk rewrite of the schedule has its own budget per workspace.
   if (input.apply)
     consumeLimits(
       db,
-      userId,
-      [{ scope: 'schedule-level', maximum: 30, windowMs: 3600000 }],
+      caller,
+      [
+        { scope: 'schedule-level', ...LEVEL_APPLY_RATE },
+        {
+          scope: 'schedule-level-workspace',
+          subject: userId,
+          ...LEVEL_APPLY_WORKSPACE_RATE,
+        },
+      ],
       now
     );
   const run = () => {

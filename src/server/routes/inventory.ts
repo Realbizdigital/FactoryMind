@@ -3,7 +3,7 @@ import { json } from '../http';
 import * as inventory from '../operations/inventory';
 import * as purchasing from '../operations/purchase-orders';
 import * as optimisation from '../operations/stock-optimisation';
-import { body, search, type Route } from '../routing';
+import { body, callerOf, search, type Route } from '../routing';
 
 export const inventoryRoutes: Route[] = [
   {
@@ -114,6 +114,7 @@ export const inventoryRoutes: Route[] = [
             optimisation.stockOptimisation(
               context.db,
               context.user.id,
+              callerOf(context),
               search(context, contract.optimisationFiltersSchema),
               context.now
             ),

@@ -34,8 +34,10 @@ import {
 const DAY = 86400000;
 /**
  * At the account limits an analysis reads 200,000 ledger movements and classes 5,000
- * parts, about half a second, so each workspace runs at most 20 a minute, apart from the
- * API's per-request limit. Applying reads only the chosen parts and is not counted.
+ * parts, about half a second, so each caller (an API token, or a signed-in person in any
+ * workspace) runs at most 20 a minute, apart from the API's per-request limit. Nothing is
+ * stored, so callers never share a budget. Applying reads only the chosen parts and is not
+ * counted.
  */
 export const OPTIMISATION_RATE = { maximum: 20, windowMs: 60000 };
 
@@ -399,13 +401,14 @@ function summarise(items: PartOptimisation[]): StockOptimisation['summary'] {
 export function stockOptimisation(
   db: DatabaseSync,
   userId: string,
+  caller: string,
   filters: Filters,
   now = Date.now()
 ): StockOptimisation {
   const window = optimisationWindow(filters, now);
   consumeLimits(
     db,
-    userId,
+    caller,
     [{ scope: 'stock-optimisation', ...OPTIMISATION_RATE }],
     now
   );

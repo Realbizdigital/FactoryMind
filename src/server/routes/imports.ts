@@ -7,7 +7,7 @@ import {
   importParts,
   PART_IMPORT_COLUMNS,
 } from '../operations';
-import { body, type Route } from '../routing';
+import { body, callerOf, type Route } from '../routing';
 
 // JSON escaping and UTF-8 can take three bytes for a character of CSV text.
 const BODY_LIMIT = 3 * IMPORT_CSV_LIMIT + 100000;
@@ -33,6 +33,7 @@ export const importRoutes: Route[] = [
             importAssets(
               context.db,
               context.user.id,
+              callerOf(context),
               await body(context, contract.csvImportSchema, BODY_LIMIT),
               context.now
             ),
@@ -61,6 +62,7 @@ export const importRoutes: Route[] = [
             importParts(
               context.db,
               context.user.id,
+              callerOf(context),
               await body(context, contract.csvImportSchema, BODY_LIMIT),
               context.now
             ),

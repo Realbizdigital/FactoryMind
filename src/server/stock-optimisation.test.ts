@@ -90,10 +90,14 @@ function history(partId: string, demand: number[], length = MONTH) {
       issue(partId, quantity, demand.length - 1 - index, length);
   });
 }
-const analyse = (query: Record<string, unknown> = {}, userId?: string) =>
+const analyse = (
+  query: Record<string, unknown> = {},
+  userId = fixture.alice.id
+) =>
   stockOptimisation(
     fixture.db,
-    userId ?? fixture.alice.id,
+    userId,
+    userId,
     optimisationFiltersSchema.parse({ limit: 100, ...query }),
     fixture.now()
   );
@@ -879,7 +883,7 @@ describe('the stock optimisation API', () => {
     expect((await data(writer(path + '/apply', body))).changed).toHaveLength(1);
   });
 
-  it('budgets analyses per workspace, but not applies', async () => {
+  it('budgets analyses, but not applies', async () => {
     const { body } = await belt();
     // belt() analysed once; run the rest of the minute's budget directly.
     for (let index = 1; index < OPTIMISATION_RATE.maximum; index += 1)
