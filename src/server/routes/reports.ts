@@ -127,6 +127,7 @@ export const reportRoutes: Route[] = [
   },
   {
     pattern: 'reports/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'reports:read',

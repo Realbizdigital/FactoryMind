@@ -15,6 +15,7 @@ export * from './operations/failures';
 export * from './operations/meter-plans';
 export * from './operations/weibull';
 export * from './operations/reliability-growth';
+export * from './operations/asset-health';
 export * from './operations/purchase-orders';
 export * from './operations/work-requests';
 export * from './operations/technicians';

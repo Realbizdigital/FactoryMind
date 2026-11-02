@@ -277,6 +277,9 @@ try {
     headers: { Cookie: cookie },
   });
   assert.equal(exported.status, 200);
+  // Opened as a plain link, so no browser cache may keep it.
+  assert.equal(exported.headers.get('cache-control'), 'no-store');
+  assert.equal(exported.headers.get('etag'), null);
   const portable = await exported.json();
   assert.equal(portable.format, 'factorymind.account-export');
   assert.equal(portable.assets.length, 2);
@@ -659,6 +662,27 @@ try {
   );
   assert.equal(ambiguous.response.status, 400);
   assert.equal(ambiguous.error.code, 'VALIDATION_ERROR');
+  // The same two failures, reported moments ago, empty the pump's failure component.
+  const pumpHealth = await request(`/assets/${pump.data.id}/health`);
+  assert.equal(pumpHealth.response.status, 200);
+  assert.equal(pumpHealth.data.components.length, 6);
+  const failures = pumpHealth.data.components.find(
+    (component) => component.key === 'failures'
+  );
+  assert.equal(failures.value, 0);
+  assert.match(failures.driver, /^2 failures in the last 365 days/);
+  assert.equal(pumpHealth.data.trend, null);
+  const ranking = await request('/assets/health?limit=100');
+  assert.ok(ranking.data.items.some((item) => item.asset.id === pump.data.id));
+  const scores = ranking.data.items.map((item) => item.score);
+  assert.deepEqual(
+    scores,
+    [...scores].sort((a, b) => a - b)
+  );
+  // The collector's token reads no alerts or work orders, so not through a score either.
+  const unscoped = await request(`/assets/${id}/health`, { bearer });
+  assert.equal(unscoped.response.status, 403);
+  assert.equal(unscoped.error.code, 'INSUFFICIENT_SCOPE');
   const chain = await request('/audit/verify');
   assert.equal(chain.data.verified, true);
   assert.ok(chain.data.checked > 10);
@@ -733,6 +757,73 @@ try {
       })
     ).response.status,
     200
+  );
+  // Conditional requests through the production server, without the JSON helper:
+  // a 304 has no body and a conditional DELETE has neither body nor Content-Type.
+  const conditional = (resource, { method = 'GET', headers = {}, body } = {}) =>
+    fetch(url + '/api/v1' + resource, {
+      method,
+      headers: {
+        Cookie: cookie,
+        Origin: url,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...headers,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(10000),
+    });
+  const reportPath = '/reports/' + report.data.id;
+  const tagged = await conditional(reportPath);
+  const etag = tagged.headers.get('etag');
+  assert.match(etag, /^"[0-9a-f]{64}"$/);
+  assert.equal(tagged.headers.get('cache-control'), 'private, no-cache');
+  assert.match(tagged.headers.get('vary'), /Authorization, Cookie/);
+  const revalidated = await conditional(reportPath, {
+    headers: { 'If-None-Match': etag },
+  });
+  assert.equal(revalidated.status, 304);
+  assert.equal(await revalidated.text(), '');
+  assert.equal(revalidated.headers.get('etag'), etag);
+  assert.equal(revalidated.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(revalidated.headers.get('x-frame-options'), 'DENY');
+  assert.ok(revalidated.headers.get('x-request-id'));
+  const reviewed = await conditional(reportPath, {
+    method: 'PATCH',
+    headers: { 'If-Match': 'W/"v1"' },
+    body: { status: 'reviewed' },
+  });
+  assert.equal(reviewed.status, 200);
+  assert.equal((await reviewed.json()).data.version, 2);
+  const stale = await conditional(reportPath, {
+    method: 'DELETE',
+    headers: { 'If-Match': 'W/"v1"' },
+  });
+  assert.equal(stale.status, 412);
+  assert.equal((await stale.json()).error.currentVersion, 2);
+  assert.equal(stale.headers.get('etag'), null);
+  assert.equal(stale.headers.get('cache-control'), 'no-store');
+  assert.equal(
+    (await conditional(reportPath, { headers: { 'If-None-Match': etag } }))
+      .status,
+    200
+  );
+  const disposable = await request('/reports', {
+    method: 'POST',
+    body: {
+      kind: 'planning',
+      title: 'Disposable plan',
+      summary: 'Deleted by If-Match',
+      metrics: { goodUnits: 1 },
+    },
+  });
+  assert.equal(
+    (
+      await conditional('/reports/' + disposable.data.id, {
+        method: 'DELETE',
+        headers: { 'If-Match': 'W/"v1"' },
+      })
+    ).status,
+    204
   );
   if (!external) {
     await stop();
@@ -1256,7 +1347,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, energy performance, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, maintenance scorecard, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, audit stream and collector, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, capacity planning and schedule levelling, service-level targets and compliance, lockout/tagout permits to work, asset criticality and the risk matrix, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, energy performance, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, maintenance scorecard, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, asset health index, audit chain, audit stream and collector, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, capacity planning and schedule levelling, service-level targets and compliance, lockout/tagout permits to work, asset criticality and the risk matrix, conditional requests, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

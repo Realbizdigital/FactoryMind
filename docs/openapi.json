@@ -359,7 +359,11 @@
         "operationId": "get_auth_me",
         "summary": "Inspect current account and signup availability",
         "tags": ["Accounts"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -408,7 +412,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -1083,6 +1101,9 @@
               "format": "date"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -1105,7 +1126,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -1434,6 +1469,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -1456,7 +1494,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -1602,6 +1654,9 @@
               "type": "string"
             },
             "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -1685,6 +1740,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -1780,6 +1838,9 @@
               "type": "string"
             },
             "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -1846,6 +1907,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "413": {
             "description": "Body limit exceeded.",
             "content": {
@@ -1898,7 +1962,7 @@
           }
         },
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -2187,6 +2251,14 @@
                   "type": "string"
                 }
               }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Content-Disposition"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
             }
           },
           "400": {
@@ -2359,6 +2431,9 @@
             },
             "required": false,
             "description": "Only assets of this criticality class."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -2381,7 +2456,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -2675,6 +2764,224 @@
         "x-workspace-roles": ["admin", "planner"]
       }
     },
+    "/api/v1/assets/health": {
+      "get": {
+        "operationId": "get_assets_health",
+        "summary": "Rank assets by health, worst first",
+        "tags": ["Assets"],
+        "description": "Ranks every asset in service (retired assets are left out) by its health index, lowest score first, then by name, with the band, the trend and the component that costs the most points. Each asset carries its criticality, which never changes the score or the order. bands counts every ranked asset. Six weighted components score 0-100 each: active alerts (25), unusual readings in the last 7 days (15), failure history over 365 days traced as for Weibull (20), preventive compliance over 90 days less overdue work (15), open work by age, with more for each order past a service-level target or still open after its scheduled week (15) and telemetry freshness (10). Components without data are left out and their weight shared among the rest; an unacknowledged critical alert caps the index at 59. Bands: good from 80, watch from 60, poor from 40, critical below. The trend compares with the same calculation 30 days earlier, replayed from timestamps; changes under 5 points are steady. Integration tokens also need alerts:read, telemetry:read and work-orders:read (403 INSUFFICIENT_SCOPE naming what is missing). Unusual readings come from each asset's newest 5,000 samples of the week and at most 128 metrics, the first met reading back from the newest sample. Each person or token can read 20 health indexes a minute, of one asset or the ranking (429 RATE_LIMITED with Retry-After). Nothing is stored. Asset-bound tokens are refused with 404.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "equipmentType",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "description": "Only assets of this equipment type (exact match)."
+          },
+          {
+            "in": "query",
+            "name": "parentId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Only assets below this one, at any depth; the asset itself is not ranked. 404 when missing or foreign."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AssetHealthPage"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "assets:read",
+        "x-additional-scopes": [
+          "alerts:read",
+          "telemetry:read",
+          "work-orders:read"
+        ],
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
     "/api/v1/assets/{id}": {
       "get": {
         "operationId": "get_assets__id_",
@@ -2689,6 +2996,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -2711,7 +3021,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -2857,6 +3181,9 @@
               "type": "string"
             },
             "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -2940,6 +3267,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -3068,6 +3398,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -3090,7 +3423,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -3541,6 +3888,9 @@
             },
             "required": false,
             "description": "Only work on assets of this criticality class, as assessed now."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -3563,7 +3913,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -3873,6 +4237,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -3895,7 +4262,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -4041,6 +4422,9 @@
               "type": "string"
             },
             "description": "Required for cookie-authenticated mutations; optional for Bearer requests. Must equal APP_ORIGIN when supplied."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -4124,6 +4508,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -4375,7 +4762,11 @@
         "operationId": "get_summary",
         "summary": "Read account summary",
         "tags": ["Operations"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -4396,7 +4787,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -4548,6 +4953,9 @@
               "default": 0
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -4570,7 +4978,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -4929,9 +5351,28 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           }
         },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "x-workspace-access": "personal"
       },
       "post": {
@@ -5568,7 +6009,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           }
         },
         "parameters": [
@@ -5615,6 +6070,9 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "description": "Inclusive bounds. Defaults to last 24 hours. Maximum 31 days hourly or 366 days daily. Empty totals have null aggregates; empty buckets are omitted. Until may not exceed now by more than five minutes.",
@@ -5658,6 +6116,9 @@
               "format": "uuid"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -5680,7 +6141,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -5989,6 +6464,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -6011,7 +6489,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -6157,6 +6649,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -6240,6 +6735,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -6335,6 +6833,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -6401,6 +6902,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "413": {
             "description": "Body limit exceeded.",
             "content": {
@@ -6462,7 +6966,7 @@
         ],
         "x-required-scope": "alerts:write",
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -6529,6 +7033,9 @@
               "format": "uuid"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -6551,7 +7058,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -6690,6 +7211,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -6712,7 +7236,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -6858,6 +7396,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -6941,6 +7482,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -7083,6 +7627,9 @@
             },
             "required": false,
             "description": "Optional level; estimates when the fitted line reaches it within a year."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -7105,7 +7652,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -7265,6 +7826,9 @@
             },
             "required": false,
             "description": "Limit to one owned asset."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -7287,7 +7851,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -7457,6 +8035,9 @@
               "enum": ["true", "false"]
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -7479,7 +8060,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -7950,6 +8545,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -7972,7 +8570,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -8118,6 +8730,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -8201,6 +8816,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -8296,6 +8914,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -8362,6 +8983,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "413": {
             "description": "Body limit exceeded.",
             "content": {
@@ -8423,7 +9047,7 @@
         ],
         "x-required-scope": "work-orders:write",
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -8612,7 +9236,6 @@
         "operationId": "get_account_export",
         "summary": "Download every record the account owns as JSON",
         "tags": ["Accounts"],
-        "parameters": [],
         "responses": {
           "200": {
             "description": "JSON attachment factorymind-account-export.json (format factorymind.account-export, formatVersion 1).",
@@ -9056,6 +9679,14 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Content-Disposition"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
             }
           },
           "400": {
@@ -9268,6 +9899,9 @@
             },
             "required": false,
             "description": "Inclusive upper bound on startedAt."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -9290,7 +9924,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -9599,6 +10247,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -9621,7 +10272,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -9767,6 +10432,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -9850,6 +10518,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -9945,6 +10616,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -10011,6 +10685,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "413": {
             "description": "Body limit exceeded.",
             "content": {
@@ -10072,7 +10749,7 @@
         ],
         "x-required-scope": "production:write",
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -10118,6 +10795,9 @@
               "format": "uuid"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -10140,7 +10820,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -10320,6 +11014,9 @@
               "enum": ["true", "false"]
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -10342,7 +11039,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -10651,6 +11362,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -10673,7 +11387,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -10819,6 +11547,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -10902,6 +11633,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -11012,6 +11746,9 @@
               "default": 0
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -11034,7 +11771,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -11892,6 +12643,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -11914,7 +12668,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -12073,6 +12841,9 @@
               "format": "uuid"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -12095,7 +12866,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -12225,7 +13010,11 @@
         "operationId": "get_account_workspace",
         "summary": "Everything the server workspace page shows, in one request",
         "tags": ["Accounts"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -12246,7 +13035,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -12382,6 +13185,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -12404,7 +13210,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -13088,6 +13908,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -13110,7 +13933,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -13236,12 +14073,200 @@
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
+    "/api/v1/assets/{id}/health": {
+      "get": {
+        "operationId": "get_assets__id__health",
+        "summary": "Read the health index of an asset",
+        "tags": ["Assets"],
+        "description": "The asset health index, a score from 0 to 100 that a maintenance manager scans first, with each component's value, weight, effective weight, contribution and a one-line driver. Six weighted components score 0-100 each: active alerts (25), unusual readings in the last 7 days (15), failure history over 365 days traced as for Weibull (20), preventive compliance over 90 days less overdue work (15), open work by age, with more for each order past a service-level target or still open after its scheduled week (15) and telemetry freshness (10). Components without data are left out and their weight shared among the rest; an unacknowledged critical alert caps the index at 59. Bands: good from 80, watch from 60, poor from 40, critical below. The trend compares with the same calculation 30 days earlier, replayed from timestamps; changes under 5 points are steady. Integration tokens also need alerts:read, telemetry:read and work-orders:read (403 INSUFFICIENT_SCOPE naming what is missing). Asset-bound tokens holding these scopes read their own asset only. Unusual readings come from the newest 5,000 samples of the week and at most 128 metrics, the first met reading back from the newest sample. Each person or token can read 20 health indexes a minute, of one asset or the ranking (429 RATE_LIMITED with Retry-After). Nothing is stored.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AssetHealth"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "assets:read",
+        "x-additional-scopes": [
+          "alerts:read",
+          "telemetry:read",
+          "work-orders:read"
+        ],
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
     "/api/v1/account/webhooks": {
       "get": {
         "operationId": "get_account_webhooks",
         "summary": "List webhooks",
         "tags": ["Webhooks"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -13272,7 +14297,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -13573,6 +14612,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -13595,7 +14637,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -13737,6 +14793,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -13820,6 +14879,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -13912,6 +14974,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -14003,6 +15068,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "413": {
             "description": "Body limit exceeded.",
             "content": {
@@ -14060,7 +15128,7 @@
           }
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -14449,6 +15517,9 @@
               "enum": ["pending", "delivered", "failed"]
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -14481,7 +15552,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -14783,7 +15868,11 @@
         "operationId": "get_auth_mfa",
         "summary": "Two-factor authentication status",
         "tags": ["Accounts"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -14804,7 +15893,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -15607,7 +16710,11 @@
         "operationId": "get_auth_sessions",
         "summary": "The signed-in person's unexpired browser sessions, newest first",
         "tags": ["Accounts"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -15638,7 +16745,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -15952,7 +17073,11 @@
         "operationId": "get_account_memberships",
         "summary": "Workspaces the signed-in person can act in",
         "tags": ["Accounts"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -15983,7 +17108,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -16617,7 +17756,11 @@
         "operationId": "get_account_team",
         "summary": "Members, pending invitations and settings of this workspace",
         "tags": ["Accounts"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -16638,7 +17781,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -17618,7 +18775,11 @@
         "operationId": "get_failure_codes",
         "summary": "The failure code catalogue: standard codes and the workspace's own",
         "tags": ["Maintenance"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -17649,7 +18810,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -18179,6 +19354,9 @@
             },
             "required": false,
             "description": "Only failures on assets of this criticality class, as assessed now."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -18201,7 +19379,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -18416,6 +19608,9 @@
             },
             "required": false,
             "description": "Up to six comma-separated ages in hours (above 0, at most 1000000) for survival percentages."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -18438,7 +19633,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -18609,6 +19818,9 @@
               "enum": ["true", "false"]
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -18656,7 +19868,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -18965,6 +20191,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -18987,7 +20216,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -19133,6 +20376,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -19217,6 +20463,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "413": {
             "description": "Body limit exceeded.",
             "content": {
@@ -19295,7 +20544,11 @@
         "operationId": "get_audit_verify",
         "summary": "Verify the account audit log hash chain",
         "tags": ["Operations"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -19316,7 +20569,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -19447,7 +20714,11 @@
         "operationId": "get_account_security_posture",
         "summary": "Ranked security findings for this workspace, with a score and grade",
         "tags": ["Accounts"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -19468,7 +20739,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -19654,6 +20939,9 @@
             },
             "required": false,
             "description": "Orders with a line for this part."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -19676,7 +20964,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -20157,6 +21459,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -20179,7 +21484,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -20325,6 +21644,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -20408,6 +21730,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -20730,6 +22055,9 @@
             },
             "required": false,
             "description": "triage = most urgent first, then oldest first"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -20752,7 +22080,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -21061,6 +22403,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -21083,7 +22428,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -21575,7 +22934,11 @@
         "operationId": "get_crafts",
         "summary": "The workspace's crafts, by name",
         "tags": ["Maintenance"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -21596,7 +22959,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -21914,6 +23291,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -21997,6 +23377,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -22119,6 +23502,9 @@
             },
             "required": false,
             "description": "Only technicians holding this craft, by name."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -22141,7 +23527,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -22450,6 +23850,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -22472,7 +23875,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -22618,6 +24035,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -22701,6 +24121,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -22803,6 +24226,9 @@
               "default": 0
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -22825,7 +24251,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -22968,6 +24408,9 @@
             },
             "required": false,
             "description": "Weeks to report, from the current ISO week."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -22990,7 +24433,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -23293,7 +24750,11 @@
         "operationId": "get_sla_targets",
         "summary": "The workspace's service-level targets by priority",
         "tags": ["Maintenance"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -23314,7 +24775,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -23463,6 +24938,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchFromZero"
           }
         ],
         "responses": {
@@ -23546,6 +25024,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -23656,6 +25137,9 @@
             },
             "required": false,
             "description": "Limit to one owned asset."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -23678,7 +25162,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -23818,6 +25316,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -23840,7 +25341,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -23987,6 +25502,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchFromZero"
           }
         ],
         "responses": {
@@ -24070,6 +25588,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "413": {
             "description": "Body limit exceeded.",
@@ -24200,6 +25721,9 @@
               "format": "uuid"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -24222,7 +25746,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -24531,6 +26069,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -24553,7 +26094,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -25063,6 +26618,9 @@
               "type": "string"
             },
             "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchFromZero"
           }
         ],
         "responses": {
@@ -25147,6 +26705,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "413": {
             "description": "Body limit exceeded.",
             "content": {
@@ -25226,7 +26787,11 @@
         "operationId": "get_reports_criticality",
         "summary": "Risk matrix and assets by criticality class",
         "tags": ["Assets"],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -25247,7 +26812,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -25452,6 +27031,9 @@
             },
             "required": false,
             "description": "Days of service ahead for the projected failures."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -25474,7 +27056,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -25626,6 +27222,9 @@
             },
             "required": false,
             "description": "Any instant in the period to report. Default: now. The period must have started."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -25648,7 +27247,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -25952,7 +27565,6 @@
         "operationId": "get_imports_assets_template",
         "summary": "Download the asset import template",
         "tags": ["Assets"],
-        "parameters": [],
         "responses": {
           "200": {
             "description": "A UTF-8 CSV attachment with a byte-order mark and the header row of an import.",
@@ -25961,6 +27573,14 @@
                 "schema": {
                   "type": "string"
                 }
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Content-Disposition"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
               }
             }
           },
@@ -26264,7 +27884,6 @@
         "operationId": "get_imports_parts_template",
         "summary": "Download the part import template",
         "tags": ["Inventory"],
-        "parameters": [],
         "responses": {
           "200": {
             "description": "A UTF-8 CSV attachment with a byte-order mark and the header row of an import.",
@@ -26273,6 +27892,14 @@
                 "schema": {
                   "type": "string"
                 }
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Content-Disposition"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
               }
             }
           },
@@ -26534,6 +28161,9 @@
               "default": 0
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -26556,7 +28186,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -26952,6 +28596,9 @@
             },
             "required": false,
             "description": "Probability that a day whose performance has not changed lies within its prediction interval."
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -26974,7 +28621,21 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -27140,6 +28801,9 @@
               "default": "json"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
           }
         ],
         "responses": {
@@ -27161,6 +28825,15 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 }
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
               }
             },
             "content": {
@@ -27193,6 +28866,9 @@
                 "description": "format=cef: one CEF line per event or gap."
               }
             }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           },
           "400": {
             "description": "Invalid request.",
@@ -27720,12 +29396,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "Version": {
         "type": "object",
@@ -27733,10 +29410,11 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false
       },
       "Import": {
@@ -27808,7 +29486,8 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           },
           "parentId": {
             "type": ["string", "null"],
@@ -27816,9 +29495,9 @@
             "description": "Move under another asset, or null for the top level. 409 ASSET_CYCLE when the target is the asset or one below it; 409 HIERARCHY_TOO_DEEP when the moved subtree would exceed six levels."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "Asset": {
         "type": "object",
@@ -27886,327 +29565,6 @@
           "parentId",
           "criticality"
         ],
-        "additionalProperties": false
-      },
-      "AssetCriticality": {
-        "type": "object",
-        "description": "An asset's latest criticality assessment. Risk is the worst consequence score times the likelihood; class A is a risk of 15 and above, B 8 to 14 and C below 8.",
-        "properties": {
-          "assetId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "safety": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Consequence for people: 1 negligible to 5 catastrophic."
-          },
-          "environment": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Consequence for the environment: 1 negligible to 5 catastrophic."
-          },
-          "production": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Consequence for production: 1 negligible to 5 catastrophic."
-          },
-          "cost": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Consequence in repair and other cost: 1 negligible to 5 catastrophic."
-          },
-          "likelihood": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Likelihood of a failure: 1 rare to 5 almost certain."
-          },
-          "consequence": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "The worst of the four consequence scores."
-          },
-          "riskScore": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 25,
-            "description": "consequence \u00d7 likelihood."
-          },
-          "riskClass": {
-            "type": "string",
-            "enum": ["A", "B", "C"]
-          },
-          "defaultPriority": {
-            "type": "string",
-            "enum": ["high", "medium", "low"],
-            "description": "The priority new work orders and accepted work requests on the asset take when none is given: A high, B medium, C low."
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 1000,
-            "description": "The basis for the scores."
-          },
-          "assessedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "assessedByName": {
-            "type": "string",
-            "description": "The account that recorded the assessment."
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991,
-            "description": "Counts reassessments."
-          }
-        },
-        "required": [
-          "assetId",
-          "safety",
-          "environment",
-          "production",
-          "cost",
-          "likelihood",
-          "consequence",
-          "riskScore",
-          "riskClass",
-          "defaultPriority",
-          "note",
-          "assessedAt",
-          "assessedByName",
-          "version"
-        ],
-        "additionalProperties": false
-      },
-      "CriticalityAssessment": {
-        "type": "object",
-        "properties": {
-          "safety": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Consequence for people: 1 negligible to 5 catastrophic."
-          },
-          "environment": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Consequence for the environment: 1 negligible to 5 catastrophic."
-          },
-          "production": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Consequence for production: 1 negligible to 5 catastrophic."
-          },
-          "cost": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Consequence in repair and other cost: 1 negligible to 5 catastrophic."
-          },
-          "likelihood": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Likelihood of a failure: 1 rare to 5 almost certain."
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 1000,
-            "default": "",
-            "description": "The basis for the scores; kept out of the audit log."
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "The version read with the assessment: 0 for an asset never assessed."
-          }
-        },
-        "required": [
-          "safety",
-          "environment",
-          "production",
-          "cost",
-          "likelihood",
-          "version"
-        ],
-        "additionalProperties": false
-      },
-      "CriticalityReportAsset": {
-        "type": "object",
-        "properties": {
-          "assetId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "equipmentType": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": ["active", "maintenance", "offline"]
-          },
-          "consequence": {
-            "type": ["integer", "null"],
-            "minimum": 1,
-            "maximum": 5
-          },
-          "likelihood": {
-            "type": ["integer", "null"],
-            "minimum": 1,
-            "maximum": 5
-          },
-          "riskScore": {
-            "type": ["integer", "null"],
-            "minimum": 1,
-            "maximum": 25
-          },
-          "assessedAt": {
-            "type": ["string", "null"],
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "assetId",
-          "name",
-          "equipmentType",
-          "status",
-          "consequence",
-          "likelihood",
-          "riskScore",
-          "assessedAt"
-        ],
-        "additionalProperties": false,
-        "description": "Scores and time are null for an asset not yet assessed."
-      },
-      "CriticalityReport": {
-        "type": "object",
-        "properties": {
-          "matrix": {
-            "type": "array",
-            "minItems": 25,
-            "maxItems": 25,
-            "description": "Every cell, likelihood 5 down to 1 and consequence 1 up to 5 within each row, as the matrix is drawn.",
-            "items": {
-              "type": "object",
-              "properties": {
-                "likelihood": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 5
-                },
-                "consequence": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 5
-                },
-                "riskScore": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 25
-                },
-                "riskClass": {
-                  "type": "string",
-                  "enum": ["A", "B", "C"]
-                },
-                "assets": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "likelihood",
-                "consequence",
-                "riskScore",
-                "riskClass",
-                "assets"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "classes": {
-            "type": "array",
-            "minItems": 3,
-            "maxItems": 3,
-            "description": "A, B and C, each with its lowest risk and the default priority it sets.",
-            "items": {
-              "type": "object",
-              "properties": {
-                "riskClass": {
-                  "type": "string",
-                  "enum": ["A", "B", "C"]
-                },
-                "minimumRisk": {
-                  "type": "integer",
-                  "enum": [15, 8, 1]
-                },
-                "defaultPriority": {
-                  "type": "string",
-                  "enum": ["high", "medium", "low"]
-                },
-                "assets": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "description": "Assets in the group."
-                },
-                "items": {
-                  "type": "array",
-                  "maxItems": 100,
-                  "items": {
-                    "$ref": "#/components/schemas/CriticalityReportAsset"
-                  }
-                },
-                "truncated": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "riskClass",
-                "minimumRisk",
-                "defaultPriority",
-                "assets",
-                "items",
-                "truncated"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "unassessed": {
-            "type": "object",
-            "properties": {
-              "assets": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Assets in the group."
-              },
-              "items": {
-                "type": "array",
-                "maxItems": 100,
-                "items": {
-                  "$ref": "#/components/schemas/CriticalityReportAsset"
-                }
-              },
-              "truncated": {
-                "type": "boolean"
-              }
-            },
-            "required": ["assets", "items", "truncated"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["matrix", "classes", "unassessed"],
         "additionalProperties": false
       },
       "TelemetrySample": {
@@ -28435,7 +29793,8 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           },
           "maintenanceType": {
             "type": ["string", "null"],
@@ -28492,9 +29851,9 @@
             "description": "The week the work is planned for; null clears it. Weeks that do not exist, such as 2025-W53, are rejected."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "WorkOrder": {
         "type": "object",
@@ -28827,6 +30186,11 @@
                 "type": "string",
                 "format": "uuid",
                 "description": "With 409 DUPLICATE_REQUEST, for callers who may read requests (work-orders:read): the open request that already reports the problem."
+              },
+              "currentVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "With 409 VERSION_CONFLICT on a record and 412 PRECONDITION_FAILED: the record's stored version, to reconcile against before retrying; 0 for SLA targets, an isolation procedure or a criticality assessment not saved yet."
               },
               "issues": {
                 "type": "array",
@@ -29522,12 +30886,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "AlertRule": {
         "type": "object",
@@ -29739,10 +31104,11 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["status", "version"],
+        "required": ["status"],
         "additionalProperties": false
       },
       "AlertRulePage": {
@@ -30242,7 +31608,8 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           },
           "checklist": {
             "type": "array",
@@ -30278,9 +31645,9 @@
             "description": "Planned labour in hours for each generated work order. null clears it."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "MaintenanceSchedule": {
         "type": "object",
@@ -30895,12 +32262,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "ProductionRun": {
         "type": "object",
@@ -31263,12 +32631,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "Part": {
         "type": "object",
@@ -32332,7 +33701,8 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           },
           "code": {
             "type": "string",
@@ -32341,9 +33711,9 @@
             "description": "Required with password when url changes and two-factor authentication is on."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "WebhookVersion": {
         "type": "object",
@@ -32351,10 +33721,11 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false
       },
       "WebhookRotate": {
@@ -33490,7 +34861,8 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           },
           "craft": {
             "type": ["string", "null"],
@@ -33505,9 +34877,9 @@
             "description": "Planned labour in hours for each generated work order. null clears it."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "MeterPlan": {
         "type": "object",
@@ -33964,12 +35336,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "PurchaseOrderFromReorder": {
         "type": "object",
@@ -34738,6 +36111,590 @@
         "required": ["workRequest", "workOrder"],
         "additionalProperties": false
       },
+      "AssetHealthComponent": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "alerts",
+              "anomalies",
+              "failures",
+              "preventive",
+              "backlog",
+              "freshness"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "applies": {
+            "type": "boolean",
+            "description": "False when the component has no data; its weight is then shared among the others."
+          },
+          "value": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The component score; null when it does not apply."
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Nominal weight; the six sum to 100."
+          },
+          "effectiveWeight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The weight after the shares of components that do not apply are given out; one decimal."
+          },
+          "contribution": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Points added to the index: value x effectiveWeight / 100, one decimal."
+          },
+          "driver": {
+            "type": "string",
+            "description": "One line explaining the value."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "applies",
+          "value",
+          "weight",
+          "effectiveWeight",
+          "contribution",
+          "driver"
+        ],
+        "additionalProperties": false
+      },
+      "AssetHealthTrend": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "previousScore": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "change": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "direction": {
+                "type": "string",
+                "enum": ["improving", "steady", "worsening"],
+                "description": "Steady when the change is under 5 points."
+              }
+            },
+            "required": ["previousScore", "change", "direction"],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Null for an asset registered after comparedWith."
+      },
+      "AssetHealth": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/Asset"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "comparedWith": {
+            "type": "string",
+            "format": "date-time",
+            "description": "30 days before asOf."
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "band": {
+            "type": "string",
+            "enum": ["good", "watch", "poor", "critical"]
+          },
+          "cappedBy": {
+            "type": ["string", "null"],
+            "description": "Why the score is below the sum of contributions, when an unacknowledged critical alert caps it."
+          },
+          "components": {
+            "type": "array",
+            "minItems": 6,
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/components/schemas/AssetHealthComponent"
+            }
+          },
+          "trend": {
+            "$ref": "#/components/schemas/AssetHealthTrend"
+          }
+        },
+        "required": [
+          "asset",
+          "asOf",
+          "comparedWith",
+          "score",
+          "band",
+          "cappedBy",
+          "components",
+          "trend"
+        ],
+        "additionalProperties": false
+      },
+      "AssetHealthPage": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "comparedWith": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bands": {
+            "type": "object",
+            "properties": {
+              "good": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "watch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "poor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "critical": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            },
+            "required": ["good", "watch", "poor", "critical"],
+            "additionalProperties": false
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "asset": {
+                  "$ref": "#/components/schemas/Asset"
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "band": {
+                  "type": "string",
+                  "enum": ["good", "watch", "poor", "critical"]
+                },
+                "trend": {
+                  "$ref": "#/components/schemas/AssetHealthTrend"
+                },
+                "mainDriver": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "enum": [
+                            "alerts",
+                            "anomalies",
+                            "failures",
+                            "preventive",
+                            "backlog",
+                            "freshness"
+                          ]
+                        },
+                        "driver": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["key", "driver"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The component costing the most points (the alerts when capped); null at 100."
+                }
+              },
+              "required": ["asset", "score", "band", "trend", "mainDriver"],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "asOf",
+          "comparedWith",
+          "bands",
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "additionalProperties": false
+      },
+      "AssetCriticality": {
+        "type": "object",
+        "description": "An asset's latest criticality assessment. Risk is the worst consequence score times the likelihood; class A is a risk of 15 and above, B 8 to 14 and C below 8.",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "safety": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for people: 1 negligible to 5 catastrophic."
+          },
+          "environment": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for the environment: 1 negligible to 5 catastrophic."
+          },
+          "production": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for production: 1 negligible to 5 catastrophic."
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence in repair and other cost: 1 negligible to 5 catastrophic."
+          },
+          "likelihood": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Likelihood of a failure: 1 rare to 5 almost certain."
+          },
+          "consequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "The worst of the four consequence scores."
+          },
+          "riskScore": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "description": "consequence × likelihood."
+          },
+          "riskClass": {
+            "type": "string",
+            "enum": ["A", "B", "C"]
+          },
+          "defaultPriority": {
+            "type": "string",
+            "enum": ["high", "medium", "low"],
+            "description": "The priority new work orders and accepted work requests on the asset take when none is given: A high, B medium, C low."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The basis for the scores."
+          },
+          "assessedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assessedByName": {
+            "type": "string",
+            "description": "The account that recorded the assessment."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Counts reassessments."
+          }
+        },
+        "required": [
+          "assetId",
+          "safety",
+          "environment",
+          "production",
+          "cost",
+          "likelihood",
+          "consequence",
+          "riskScore",
+          "riskClass",
+          "defaultPriority",
+          "note",
+          "assessedAt",
+          "assessedByName",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "CriticalityAssessment": {
+        "type": "object",
+        "properties": {
+          "safety": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for people: 1 negligible to 5 catastrophic."
+          },
+          "environment": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for the environment: 1 negligible to 5 catastrophic."
+          },
+          "production": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence for production: 1 negligible to 5 catastrophic."
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Consequence in repair and other cost: 1 negligible to 5 catastrophic."
+          },
+          "likelihood": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Likelihood of a failure: 1 rare to 5 almost certain."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "default": "",
+            "description": "The basis for the scores; kept out of the audit log."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The version read with the assessment: 0 for an asset never assessed. Required unless If-Match carries the version; when both are sent they must agree."
+          }
+        },
+        "required": [
+          "safety",
+          "environment",
+          "production",
+          "cost",
+          "likelihood"
+        ],
+        "additionalProperties": false
+      },
+      "CriticalityReportAsset": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "equipmentType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "maintenance", "offline"]
+          },
+          "consequence": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 5
+          },
+          "likelihood": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 5
+          },
+          "riskScore": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 25
+          },
+          "assessedAt": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "assetId",
+          "name",
+          "equipmentType",
+          "status",
+          "consequence",
+          "likelihood",
+          "riskScore",
+          "assessedAt"
+        ],
+        "additionalProperties": false,
+        "description": "Scores and time are null for an asset not yet assessed."
+      },
+      "CriticalityReport": {
+        "type": "object",
+        "properties": {
+          "matrix": {
+            "type": "array",
+            "minItems": 25,
+            "maxItems": 25,
+            "description": "Every cell, likelihood 5 down to 1 and consequence 1 up to 5 within each row, as the matrix is drawn.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "likelihood": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "consequence": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "riskScore": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 25
+                },
+                "riskClass": {
+                  "type": "string",
+                  "enum": ["A", "B", "C"]
+                },
+                "assets": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "likelihood",
+                "consequence",
+                "riskScore",
+                "riskClass",
+                "assets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "classes": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "A, B and C, each with its lowest risk and the default priority it sets.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "riskClass": {
+                  "type": "string",
+                  "enum": ["A", "B", "C"]
+                },
+                "minimumRisk": {
+                  "type": "integer",
+                  "enum": [15, 8, 1]
+                },
+                "defaultPriority": {
+                  "type": "string",
+                  "enum": ["high", "medium", "low"]
+                },
+                "assets": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Assets in the group."
+                },
+                "items": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "$ref": "#/components/schemas/CriticalityReportAsset"
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "riskClass",
+                "minimumRisk",
+                "defaultPriority",
+                "assets",
+                "items",
+                "truncated"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unassessed": {
+            "type": "object",
+            "properties": {
+              "assets": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Assets in the group."
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "$ref": "#/components/schemas/CriticalityReportAsset"
+                }
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": ["assets", "items", "truncated"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["matrix", "classes", "unassessed"],
+        "additionalProperties": false
+      },
       "Craft": {
         "type": "object",
         "properties": {
@@ -34813,12 +36770,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "CraftList": {
         "type": "object",
@@ -34994,12 +36952,13 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "TechnicianPage": {
         "type": "object",
@@ -35761,12 +37720,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "The version read with the targets: 0 for a priority that never had any."
+            "description": "The version read with the targets: 0 for a priority that never had any. Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["version"],
+        "required": [],
         "additionalProperties": false,
-        "minProperties": 2
+        "minProperties": 1
       },
       "SlaStats": {
         "type": "object",
@@ -36132,10 +38091,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "The version read with the procedure: 0 for an asset that never had one."
+            "description": "The version read with the procedure: 0 for an asset that never had one. Required unless If-Match carries the version; when both are sent they must agree."
           }
         },
-        "required": ["points", "version"],
+        "required": ["points"],
         "additionalProperties": false
       },
       "IsolationStep": {
@@ -38662,6 +40621,103 @@
           "generatedAt"
         ],
         "additionalProperties": false
+      }
+    },
+    "parameters": {
+      "IfNoneMatch": {
+        "in": "header",
+        "name": "If-None-Match",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "description": "ETags this client holds for the URL, comma-separated, or *. When one names the current representation (weak comparison, so W/ prefixes are ignored) the answer is 304 with no body. The 120/minute request limit still applies."
+      },
+      "IfMatch": {
+        "in": "header",
+        "name": "If-Match",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^W/\"v[1-9][0-9]{0,15}\"$"
+        },
+        "example": "W/\"v3\"",
+        "description": "The version this change was based on, as the weak tag W/\"v<version>\" built from the record's `version`: an alternative to the `version` body field, which may then be left out (a DELETE then needs no body). When both are sent they must agree (400 PRECONDITION_MISMATCH). A stale version answers 412 PRECONDITION_FAILED. Any other form (a list, *, or the strong ETag of a read) is refused with 400 INVALID_PRECONDITION."
+      },
+      "IfMatchFromZero": {
+        "in": "header",
+        "name": "If-Match",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^W/\"v(0|[1-9][0-9]{0,15})\"$"
+        },
+        "example": "W/\"v0\"",
+        "description": "As If-Match on other versioned records, for a record every parent has (SLA targets, an asset's isolation procedure or criticality assessment). It reads as version 0 until first saved, so W/\"v0\" saves it only if nobody has yet."
+      }
+    },
+    "headers": {
+      "ETag": {
+        "schema": {
+          "type": "string",
+          "pattern": "^\"[0-9a-f]{64}\"$"
+        },
+        "description": "Strong entity tag: the quoted SHA-256 (hex) of the serialized `data` member, or of the whole body for NDJSON or CEF audit stream pages. It changes whenever the content does, including fields that change without a new `version`."
+      },
+      "Cache-Control": {
+        "schema": {
+          "type": "string",
+          "enum": ["private, no-cache"]
+        },
+        "description": "The caller may keep the response but must revalidate it before each use; shared caches must not store it."
+      },
+      "Vary": {
+        "schema": {
+          "type": "string",
+          "enum": ["Authorization, Cookie"]
+        },
+        "description": "The response depends on the session cookie or Bearer token that asked."
+      },
+      "Content-Disposition": {
+        "schema": {
+          "type": "string",
+          "pattern": "^attachment; filename=\"[a-z.-]+\"$"
+        },
+        "description": "A file download, with the name to save it under."
+      },
+      "NoStore": {
+        "schema": {
+          "type": "string",
+          "enum": ["no-store"]
+        },
+        "description": "Downloads are never stored and carry no ETag: browsers open them as plain links, and a shared terminal would otherwise keep them in its cache. If-None-Match is ignored."
+      }
+    },
+    "responses": {
+      "NotModified": {
+        "description": "Not modified: If-None-Match names the current representation. Empty body; nosniff and X-Request-ID as on every response.",
+        "headers": {
+          "ETag": {
+            "$ref": "#/components/headers/ETag"
+          },
+          "Cache-Control": {
+            "$ref": "#/components/headers/Cache-Control"
+          },
+          "Vary": {
+            "$ref": "#/components/headers/Vary"
+          }
+        }
+      },
+      "PreconditionFailed": {
+        "description": "If-Match names a stale version; nothing changed. error.currentVersion is the stored version.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       }
     }
   }

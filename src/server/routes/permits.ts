@@ -13,6 +13,7 @@ import { body, search, type Route } from '../routing';
 export const permitRoutes: Route[] = [
   {
     pattern: 'assets/:id/isolation-procedure',
+    versioned: 'from-zero',
     operations: {
       GET: {
         access: 'assets:read',

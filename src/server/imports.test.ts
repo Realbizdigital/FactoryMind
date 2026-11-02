@@ -136,7 +136,9 @@ describe('CSV import API', () => {
     expect(assets.headers.get('Content-Disposition')).toBe(
       'attachment; filename="factorymind-assets-template.csv"'
     );
+    // A download, so the browser never keeps it and it carries no validators.
     expect(assets.headers.get('Cache-Control')).toBe('no-store');
+    expect(assets.headers.get('ETag')).toBeNull();
     // text() would drop the byte-order mark, so read the bytes.
     const text = async (response: Response) =>
       Buffer.from(await response.arrayBuffer()).toString('utf8');

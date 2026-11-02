@@ -27,6 +27,9 @@ function signedOut(context: AuthenticatedContext) {
     'Set-Cookie',
     sessionCookie('', 0, context.config.secureCookies)
   );
+  // Reads may sit in the browser's private cache; a shared shop-floor terminal must not
+  // keep them for the next person. Local storage holds browser-only analyses and stays.
+  result.headers.set('Clear-Site-Data', '"cache"');
   return result;
 }
 

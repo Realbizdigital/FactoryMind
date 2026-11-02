@@ -6,6 +6,7 @@ import { transaction } from './database';
 import {
   ANOMALY_RESULT_LIMIT,
   ANOMALY_SAMPLE_LIMIT,
+  screenMetrics,
 } from './telemetry-anomalies';
 
 let fixture: Awaited<ReturnType<typeof backendFixture>>;
@@ -180,4 +181,18 @@ it('is available to asset-bound telemetry readers', async () => {
     { cookie: '', origin: '', headers: { Authorization: 'Bearer ' + secret } }
   );
   expect(response.status).toBe(200);
+});
+
+it('screens several metrics at once, each against its own baseline', () => {
+  // 9 is ordinary among pressures but far out among temperatures.
+  const readings = new Map([
+    ['temperature', [20, 21, 22, 21, 20, 21, 22, 21, 9]],
+    ['pressure', [9, 8, 10, 9, 8, 10, 9, 8, 10]],
+    ['flow', [1, 2, 300]],
+  ]);
+  expect(screenMetrics(readings, 4)).toEqual([
+    { metric: 'pressure', readings: 9, unusual: 0 },
+    { metric: 'temperature', readings: 9, unusual: 1 },
+  ]);
+  expect(screenMetrics(readings, 10)).toEqual([]);
 });

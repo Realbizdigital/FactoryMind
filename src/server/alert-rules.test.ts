@@ -81,6 +81,10 @@ describe('alert rules', () => {
       body: { threshold: 1, version: 1 },
     });
     expect(stale.status).toBe(409);
+    expect((await stale.json()).error).toMatchObject({
+      code: 'VERSION_CONFLICT',
+      currentVersion: 2,
+    });
     const empty = await fixture.request('/alert-rules/' + created.id, {
       method: 'PATCH',
       body: { version: 2 },

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
 import {
+  countAnomalies,
   detectAnomalies,
   linearTrend,
   type Anomaly,
@@ -8,7 +9,7 @@ import {
   type Trend,
 } from '@/lib/anomaly';
 import { telemetryAnomalySchema } from './contracts';
-import { getAsset } from './operations';
+import { getAsset } from './operations/assets';
 import { ApiError } from './errors';
 
 export const ANOMALY_SAMPLE_LIMIT = 5000;
@@ -80,4 +81,29 @@ export function analyzeTelemetry(
     anomalies: strongest,
     trend: linearTrend(points, input.projectTo),
   };
+}
+
+export type MetricScreen = {
+  metric: string;
+  readings: number;
+  unusual: number;
+};
+
+/**
+ * Screen the readings of several metrics at once, each against its own robust baseline
+ * with the standard cutoff, as `analyzeTelemetry` screens one. Metrics with fewer than
+ * `minimum` readings are left out. The asset health index screens recent windows this way.
+ */
+export function screenMetrics(
+  series: Map<string, number[]>,
+  minimum: number
+): MetricScreen[] {
+  return [...series]
+    .filter(([, values]) => values.length >= minimum)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([metric, values]) => ({
+      metric,
+      readings: values.length,
+      unusual: countAnomalies(values),
+    }));
 }

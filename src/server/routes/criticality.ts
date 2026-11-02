@@ -14,6 +14,7 @@ import { body, type Route } from '../routing';
 export const criticalityRoutes: Route[] = [
   {
     pattern: 'assets/:id/criticality',
+    versioned: 'from-zero',
     operations: {
       PATCH: {
         access: 'assets:write',

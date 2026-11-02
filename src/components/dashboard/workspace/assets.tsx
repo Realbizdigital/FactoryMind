@@ -1,10 +1,12 @@
 'use client';
+import { useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
-import type { Asset } from '@/server/operations';
+import type { Asset, FleetHealth } from '@/server/operations';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { AssetHealthPanel, HealthBadge } from './asset-health';
 import type { Perform } from './types';
 import { IsolationProcedurePanel } from './isolation';
 import { ClassBadge, CriticalityPanel } from './criticality';
@@ -42,21 +44,28 @@ function subtreeIds(node: Node, into = new Set<string>()) {
 
 export function AssetsSection({
   assets,
+  health = null,
   canManage = false,
   busy,
   perform,
 }: {
   assets: Asset[];
+  /** The fleet ranking's first page, worst first: it scores the assets it lists. */
+  health?: FleetHealth | null;
   /** Assess criticality and edit isolation procedures (assets:write). */
   canManage?: boolean;
   busy: boolean;
   perform: Perform;
 }) {
+  const [shown, setShown] = useState<string | null>(null);
   const forest = assetForest(assets);
   const sorted = [...assets].sort((a, b) => a.name.localeCompare(b.name));
+  const scores = new Map(health?.items.map((item) => [item.asset.id, item]));
   const renderNode = (node: Node) => {
     const { asset } = node;
     const blocked = subtreeIds(node);
+    const score = scores.get(asset.id);
+    const open = shown === asset.id;
     return (
       <li key={asset.id}>
         <div className="flex flex-wrap items-center gap-3 rounded border p-3">
@@ -65,7 +74,19 @@ export function AssetsSection({
             {asset.location || 'No location'}
             {node.children.length > 0 && ` - ${node.children.length} below`}
           </span>
+          {score && <HealthBadge score={score.score} band={score.band} />}
           <ClassBadge riskClass={asset.criticality?.riskClass ?? null} />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={`${open ? 'Hide' : 'Show'} health of ${asset.name}`}
+            aria-expanded={open}
+            aria-controls={open ? 'health-' + asset.id : undefined}
+            onClick={() => setShown(open ? null : asset.id)}
+          >
+            {open ? 'Hide' : 'Show'} health
+          </Button>
           <Label className="sr-only" htmlFor={'parent-' + asset.id}>
             Parent for {asset.name}
           </Label>
@@ -129,6 +150,7 @@ export function AssetsSection({
             ))}
           </select>
         </div>
+        {open && <AssetHealthPanel assetId={asset.id} assetName={asset.name} />}
         <CriticalityPanel
           asset={asset}
           canManage={canManage}
@@ -213,6 +235,13 @@ export function AssetsSection({
           machine and component. Filter work orders by an asset and everything
           below it through the API.
         </p>
+        {health && health.total > health.items.length && (
+          <p className="text-xs text-muted-foreground">
+            Health badges show the {health.items.length} lowest-scoring of{' '}
+            {health.total} assets in service. Show any asset&apos;s health for
+            its score and breakdown.
+          </p>
+        )}
         {assets.length > 0 && (
           <ul aria-label="Asset tree" className="space-y-2">
             {forest.map(renderNode)}

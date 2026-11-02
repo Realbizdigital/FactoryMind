@@ -5,6 +5,7 @@ import { ServerReportsSection } from './workspace/reports';
 import { TelemetrySection } from './workspace/telemetry';
 import { OrdersSection } from './workspace/work-orders';
 import { AssetsSection } from './workspace/assets';
+import { WorstAssetsCard } from './workspace/asset-health';
 import { CsvImportSection } from './workspace/csv-import';
 import { AlertsSection } from './workspace/alerts';
 import { ReliabilitySection } from './workspace/reliability';
@@ -37,6 +38,7 @@ import type {
   Asset,
   Craft,
   FailureCode,
+  FleetHealth,
   MaintenanceSchedule,
   MeterPlan,
   Part,
@@ -98,6 +100,8 @@ export function ServerWorkspace() {
     WorkspaceSnapshot['criticality'] | null
   >(null);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [health, setHealth] = useState<FleetHealth | null>(null);
+  const [rankingHealth, setRankingHealth] = useState(false);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
   >(null);
@@ -143,6 +147,12 @@ export function ServerWorkspace() {
       cause instanceof Error ? cause.message : 'The backend request failed.'
     );
   }, []);
+  // The ranking reads every asset's recent records, so it is loaded on its own rather
+  // than with the snapshot that every change refreshes.
+  const loadHealth = useCallback(
+    () => apiRequest<FleetHealth>('/assets/health?limit=100'),
+    []
+  );
   useEffect(() => {
     let active = true;
     load()
@@ -152,10 +162,28 @@ export function ServerWorkspace() {
       .catch((cause) => {
         if (active) fail(cause);
       });
+    loadHealth()
+      .then((result) => {
+        if (active) setHealth(result);
+      })
+      .catch((cause) => {
+        if (active) fail(cause);
+      });
     return () => {
       active = false;
     };
-  }, [load, accept, fail]);
+  }, [load, accept, fail, loadHealth]);
+  const refreshHealth = async () => {
+    setRankingHealth(true);
+    setError('');
+    try {
+      setHealth(await loadHealth());
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setRankingHealth(false);
+    }
+  };
   // Planners and above hold assets:write, which configuration and permits need.
   const planner = ['owner', 'admin', 'planner'].includes(workspace?.role ?? '');
   const perform: Perform = async (run, success) => {
@@ -306,8 +334,14 @@ export function ServerWorkspace() {
             busy={busy}
             perform={perform}
           />
+          <WorstAssetsCard
+            health={health}
+            busy={rankingHealth}
+            onRefresh={() => void refreshHealth()}
+          />
           <AssetsSection
             assets={assets}
+            health={health}
             // Isolation procedures are part of the asset record: assets:write.
             canManage={planner}
             busy={busy}

@@ -20,6 +20,17 @@ export const integrationScopes = [
   'requests:write',
 ] as const;
 export type IntegrationScope = (typeof integrationScopes)[number];
+/**
+ * Scopes an asset-bound token may hold. The binding confines it to its own asset's paths,
+ * where the alert and work-order reads reach only that asset's health index.
+ */
+export const assetBoundScopes: readonly IntegrationScope[] = [
+  'assets:read',
+  'telemetry:read',
+  'telemetry:write',
+  'alerts:read',
+  'work-orders:read',
+];
 export const tokenCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -41,10 +52,8 @@ export const tokenCreateSchema = z
   .refine(
     (input) =>
       !input.assetId ||
-      input.scopes.every((scope) =>
-        ['assets:read', 'telemetry:read', 'telemetry:write'].includes(scope)
-      ),
-    'Asset-bound tokens support only asset read and telemetry scopes.'
+      input.scopes.every((scope) => assetBoundScopes.includes(scope)),
+    'Asset-bound tokens support only asset, telemetry, alert and work-order read scopes and telemetry writes.'
   );
 export type TokenMetadata = {
   id: string;

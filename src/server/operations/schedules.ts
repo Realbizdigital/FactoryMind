@@ -6,7 +6,7 @@ import {
   schedulePatchSchema,
   type ScheduleInput,
 } from '../contracts';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset } from './assets';
@@ -177,9 +177,8 @@ export function patchSchedule(
   return transaction(db, () => {
     const old = getSchedule(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This schedule changed. Reload before editing.'
       );
     if (input.assetId) getAsset(db, userId, input.assetId);
@@ -244,9 +243,8 @@ export function deleteSchedule(
   transaction(db, () => {
     const old = getSchedule(db, userId, id);
     if (old.version !== version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This schedule changed. Reload before deleting.'
       );
     db.prepare(

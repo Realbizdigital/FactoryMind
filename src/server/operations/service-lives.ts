@@ -30,7 +30,12 @@ export type ServiceHistory = {
   /** Where lives are traced from: the window start, or the oldest order read when truncated. */
   start: number;
 };
-type LifeEvent = { stop: number; restart: number; failed: boolean };
+export type LifeEvent = { stop: number; restart: number; failed: boolean };
+/**
+ * A completed work order's row, of which `maintenance_type`, `problem_code`,
+ * `created_at`, `started_at` and `completed_at` place it in an asset's life.
+ */
+export type LifeOrder = Record<string, unknown>;
 
 /**
  * The analysis window in epoch milliseconds: `until` defaults to now and `since` to
@@ -91,10 +96,41 @@ function scopeAssets(
 }
 
 /**
- * Completed orders that end a life on the scoped assets, newest first: failures in the
- * Pareto sense (corrective, or carrying a problem code) and preventive replacements.
- * Inspections and unclassified orders without a problem code renew nothing.
+ * Whether a completed order ends a life: a failure in the Pareto sense (corrective, or
+ * carrying a problem code) or a preventive replacement. Inspections and unclassified
+ * orders without a problem code renew nothing.
  */
+export function endsLife(order: LifeOrder) {
+  return (
+    order.maintenance_type === 'corrective' ||
+    order.maintenance_type === 'preventive' ||
+    order.problem_code !== null
+  );
+}
+
+/**
+ * The life a completed order ends. Unplanned work stops the item when it is reported,
+ * planned work when it starts, and the item restarts when the order completes. With a
+ * problem code, only failures with that code count as failures.
+ */
+export function lifeEvent(order: LifeOrder, problemCode?: string): LifeEvent {
+  const failureLike =
+    order.maintenance_type === 'corrective' || order.problem_code !== null;
+  const planned =
+    order.maintenance_type === 'preventive' ||
+    order.maintenance_type === 'inspection';
+  return {
+    stop: Date.parse(
+      String(
+        planned ? (order.started_at ?? order.completed_at) : order.created_at
+      )
+    ),
+    restart: Date.parse(String(order.completed_at)),
+    failed: failureLike && (!problemCode || order.problem_code === problemCode),
+  };
+}
+
+/** Completed orders that end a life on the scoped assets (see `endsLife`), newest first. */
 function lifeEvents(
   db: DatabaseSync,
   userId: string,
@@ -125,21 +161,9 @@ function lifeEvents(
   const read = rows.slice(0, LIFE_ORDER_LIMIT);
   const events = new Map<string, LifeEvent[]>();
   for (const row of read) {
-    const failureLike =
-      row.maintenance_type === 'corrective' || row.problem_code !== null;
-    const planned =
-      row.maintenance_type === 'preventive' ||
-      row.maintenance_type === 'inspection';
     const assetId = String(row.asset_id);
     const list = events.get(assetId) ?? [];
-    list.push({
-      // Unplanned work stops the item when it is reported, planned work when it starts.
-      stop: Date.parse(
-        String(planned ? (row.started_at ?? row.completed_at) : row.created_at)
-      ),
-      restart: Date.parse(String(row.completed_at)),
-      failed: failureLike && (!problemCode || row.problem_code === problemCode),
-    });
+    list.push(lifeEvent(row, problemCode));
     events.set(assetId, list);
   }
   return {
@@ -154,15 +178,51 @@ function lifeEvents(
 }
 
 /**
+ * The lives of these assets from `start` to `until`, given the events that end them.
+ * Like MTBF, they assume an asset runs throughout its time in service; they are not
+ * measured runtime. Each asset starts at the later of `start` and its registration,
+ * every event renews it as good as new when its order completes, and the time from the
+ * last renewal to `until` is a last life, not ending in failure, unless the asset was
+ * retired, since its retirement date is not recorded.
+ */
+export function serviceLives(
+  assets: ServiceAsset[],
+  events: Map<string, LifeEvent[]>,
+  start: number,
+  until: number
+): ServiceLife[] {
+  const lives: ServiceLife[] = [];
+  for (const asset of assets) {
+    let renewed = Math.max(start, asset.createdAt);
+    const ordered = (events.get(asset.id) ?? []).sort(
+      (a, b) => a.stop - b.stop || a.restart - b.restart
+    );
+    for (const event of ordered) {
+      lives.push({
+        assetId: asset.id,
+        start: renewed,
+        end: event.stop,
+        failed: event.failed,
+      });
+      renewed = Math.max(renewed, event.restart);
+    }
+    if (asset.status !== 'retired' && until > renewed)
+      lives.push({
+        assetId: asset.id,
+        start: renewed,
+        end: until,
+        failed: false,
+      });
+  }
+  return lives;
+}
+
+/**
  * The service history of the assets in scope over a window, traced from completed work
- * orders. Like MTBF, it assumes an asset runs throughout its time in service; it is not
- * measured runtime. Each asset starts at the later of the window start and its
- * registration, every event renews it as good as new when its order completes, and the
- * time from the last renewal to the window end is a last life, not ending in failure,
- * unless the asset was retired, since its retirement date is not recorded. With a
- * problem code, only failures with that code count as failures. A missing or foreign
- * asset is 404 rather than an empty history. Shared by the Weibull and reliability
- * growth analyses so that both count the same failures.
+ * orders as `serviceLives` describes. With a problem code, only failures with that code
+ * count as failures. A missing or foreign asset is 404 rather than an empty history.
+ * Shared by the Weibull and reliability growth analyses, and the asset health index
+ * traces lives with the same functions, so that all of them count the same failures.
  */
 export function traceServiceLives(
   db: DatabaseSync,
@@ -176,32 +236,14 @@ export function traceServiceLives(
   const last = new Date(window.until).toISOString();
   const assets = scopeAssets(db, userId, scope, last);
   const extracted = lifeEvents(db, userId, scope, problemCode, first, last);
-  const lives: ServiceLife[] = [];
-  for (const asset of assets) {
-    let renewed = Math.max(extracted.start, asset.createdAt);
-    const ordered = (extracted.events.get(asset.id) ?? []).sort(
-      (a, b) => a.stop - b.stop || a.restart - b.restart
-    );
-    for (const event of ordered) {
-      lives.push({
-        assetId: asset.id,
-        start: renewed,
-        end: event.stop,
-        failed: event.failed,
-      });
-      renewed = Math.max(renewed, event.restart);
-    }
-    if (asset.status !== 'retired' && window.until > renewed)
-      lives.push({
-        assetId: asset.id,
-        start: renewed,
-        end: window.until,
-        failed: false,
-      });
-  }
   return {
     assets,
-    lives,
+    lives: serviceLives(
+      assets,
+      extracted.events,
+      extracted.start,
+      window.until
+    ),
     ordersRead: extracted.ordersRead,
     truncated: extracted.truncated,
     start: extracted.start,

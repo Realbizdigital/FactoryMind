@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { slaTargetPatchSchema } from '../contracts';
 import { audit, withoutActor } from '../audit';
 import { transaction } from '../database';
-import { ApiError } from '../errors';
+import { ApiError, versionConflict } from '../errors';
 
 /**
  * Service-level targets. Each workspace may set, per priority, how many hours reactive work
@@ -113,9 +113,8 @@ export function patchSlaTarget(
   return transaction(db, () => {
     const old = getSlaTarget(db, userId, priority);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'These targets changed. Reload before editing.'
       );
     const responseHours =

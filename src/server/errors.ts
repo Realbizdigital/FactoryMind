@@ -14,3 +14,9 @@ export class ApiError extends Error {
 }
 export const notFound = () =>
   new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+/** A stale optimistic-concurrency version. The stored one lets a client reconcile and retry. */
+export function versionConflict(currentVersion: number, message: string) {
+  const error = new ApiError(409, 'VERSION_CONFLICT', message);
+  error.details = { currentVersion };
+  return error;
+}

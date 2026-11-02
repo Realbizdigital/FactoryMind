@@ -7,7 +7,7 @@ import {
   type RiskClass,
 } from '@/lib/criticality';
 import { assetPatchSchema, type AssetInput } from '../contracts';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 /** Levels allowed in one tree, e.g. site > area > line > cell > machine > component. */
@@ -52,7 +52,7 @@ export type Asset = {
 /** An asset `a`'s assessment as one JSON value, with the name of who made it. */
 const CRITICALITY_COLUMN = `(SELECT json_object('safety', c.safety, 'environment', c.environment, 'production', c.production, 'cost', c.cost, 'likelihood', c.likelihood, 'riskScore', c.risk_score, 'riskClass', c.risk_class, 'note', c.note, 'assessedAt', c.assessed_at, 'assessedByName', u.name, 'version', c.version) FROM asset_criticality c JOIN users u ON u.id = c.assessed_by WHERE c.asset_id = a.id AND c.user_id = a.user_id) AS criticality_json`;
 /** Asset columns with the assessment, for queries over `assets a`. */
-const ASSET_COLUMNS = 'a.*, ' + CRITICALITY_COLUMN;
+export const ASSET_COLUMNS = 'a.*, ' + CRITICALITY_COLUMN;
 function criticality(assetId: string, value: unknown): AssetCriticality | null {
   if (value == null) return null;
   const stored = JSON.parse(String(value)) as Omit<
@@ -66,7 +66,8 @@ function criticality(assetId: string, value: unknown): AssetCriticality | null {
     defaultPriority: classPriority[stored.riskClass],
   };
 }
-function asset(row: Record<string, unknown>): Asset {
+/** An asset from a row selected with ASSET_COLUMNS. */
+export function assetFromRow(row: Record<string, unknown>): Asset {
   const id = String(row.id);
   return {
     id,
@@ -88,7 +89,7 @@ export function getAsset(db: DatabaseSync, userId: string, id: string) {
     )
     .get(id, userId);
   if (!row) throw notFound();
-  return asset(row);
+  return assetFromRow(row);
 }
 export function listAssets(
   db: DatabaseSync,
@@ -119,7 +120,7 @@ export function listAssets(
         `SELECT ${ASSET_COLUMNS} FROM assets a WHERE ${clause} ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?`
       )
       .all(...args, filters.limit, filters.offset)
-      .map(asset),
+      .map(assetFromRow),
     total: Number(
       db
         .prepare(`SELECT count(*) AS total FROM assets a WHERE ${clause}`)
@@ -142,7 +143,7 @@ export function assetAncestors(db: DatabaseSync, userId: string, id: string) {
        SELECT ${ASSET_COLUMNS} FROM up JOIN assets a ON a.id = up.id WHERE up.depth > 0 ORDER BY up.depth DESC`
     )
     .all(id, userId, userId)
-    .map(asset);
+    .map(assetFromRow);
 }
 
 /** SQL selecting the IDs of an asset and every asset below it; binds (id, userId, userId). */
@@ -166,7 +167,7 @@ export function assetDescendants(db: DatabaseSync, userId: string, id: string) {
        WHERE down.depth > 0 GROUP BY a.id ORDER BY depth, a.name COLLATE NOCASE, a.id`
     )
     .all(id, userId, userId)
-    .map((row) => ({ ...asset(row), depth: Number(row.depth) }));
+    .map((row) => ({ ...assetFromRow(row), depth: Number(row.depth) }));
 }
 
 /**
@@ -331,9 +332,8 @@ export function patchAsset(
   return transaction(db, () => {
     const old = getAsset(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This asset changed. Reload before editing.'
       );
     if (input.parentId) checkParent(db, userId, input.parentId, id);

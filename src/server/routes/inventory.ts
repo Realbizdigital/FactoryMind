@@ -39,6 +39,7 @@ export const inventoryRoutes: Route[] = [
   },
   {
     pattern: 'parts/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'inventory:read',
@@ -193,6 +194,7 @@ export const inventoryRoutes: Route[] = [
   },
   {
     pattern: 'purchase-orders/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'inventory:read',

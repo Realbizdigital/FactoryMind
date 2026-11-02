@@ -25,6 +25,15 @@ const report = {
   updatedAt: '2026-01-01',
 };
 const empty = { items: [], total: 0, limit: 100, offset: 0 };
+const unranked = {
+  asOf: '2026-10-28T00:00:00.000Z',
+  comparedWith: '2026-09-28T00:00:00.000Z',
+  bands: { good: 0, watch: 0, poor: 0, critical: 0 },
+  ...empty,
+};
+/** Answer requests a test does not look at: an empty page or an empty ranking. */
+const other = (path: string) =>
+  (path.startsWith('/assets/health') ? unranked : empty) as never;
 const snapshot = {
   workspace: { ownerId: 'alice', ownerName: 'Alice', role: 'owner' },
   summary: {
@@ -85,7 +94,7 @@ beforeEach(() => {
         skippedRetiredAssets: 0,
         limited: false,
       } as never;
-    return empty as never;
+    return other(path);
   });
 });
 afterEach(() => {
@@ -121,6 +130,100 @@ it('renders account totals and refreshes resources on demand', async () => {
     '/account/workspace'
   );
 });
+const motor = {
+  id: 'motor',
+  parentId: null,
+  name: 'Motor one',
+  equipmentType: 'Motor',
+  location: 'Hall 1',
+  status: 'active',
+  version: 1,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+const fleet = {
+  asOf: '2026-10-28T00:00:00.000Z',
+  comparedWith: '2026-09-28T00:00:00.000Z',
+  bands: { good: 0, watch: 0, poor: 1, critical: 0 },
+  items: [
+    {
+      asset: motor,
+      score: 41,
+      band: 'poor',
+      trend: { previousScore: 80, change: -39, direction: 'worsening' },
+      mainDriver: { key: 'backlog', driver: '4 open work orders.' },
+    },
+  ],
+  total: 1,
+  limit: 100,
+  offset: 0,
+};
+it('ranks asset health once on load, apart from the snapshot', async () => {
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path === '/account/workspace')
+      return {
+        ...snapshot,
+        assets: { ...empty, items: [motor], total: 1 },
+      } as never;
+    if (path === '/assets/health?limit=100') return fleet as never;
+    return other(path);
+  });
+  render(<ServerWorkspace />);
+  const tree = await screen.findByRole('list', { name: 'Asset tree' });
+  await waitFor(() => expect(tree).toHaveTextContent('Health 41 poor'));
+  expect(
+    vi
+      .mocked(apiRequest)
+      .mock.calls.filter(([path]) => path === '/assets/health?limit=100')
+  ).toHaveLength(1);
+});
+it('ranks health again on request and reports a failed ranking', async () => {
+  let answer: () => Promise<unknown> = async () => fleet;
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path === '/account/workspace')
+      return {
+        ...snapshot,
+        assets: { ...empty, items: [motor], total: 1 },
+      } as never;
+    if (path === '/assets/health?limit=100') return (await answer()) as never;
+    return other(path);
+  });
+  render(<ServerWorkspace />);
+  const card = (await screen.findByText('Worst assets')).closest(
+    'div'
+  )!.parentElement!;
+  await waitFor(() => expect(card).toHaveTextContent('Motor one'));
+  answer = async () => ({
+    ...fleet,
+    bands: { good: 1, watch: 0, poor: 0, critical: 0 },
+    items: [{ ...fleet.items[0], score: 90, band: 'good', mainDriver: null }],
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh health' }));
+  await waitFor(() =>
+    expect(screen.getByRole('list', { name: 'Asset tree' })).toHaveTextContent(
+      'Health 90 good'
+    )
+  );
+  answer = async () => {
+    throw new Error('Too many requests.');
+  };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh health' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Too many requests.'
+  );
+  expect(screen.getByRole('button', { name: 'Refresh health' })).toBeEnabled();
+});
+it('reports a health ranking that could not be loaded', async () => {
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path === '/assets/health?limit=100')
+      throw new Error('The health index also needs the alerts:read scope.');
+    return path === '/account/workspace' ? (snapshot as never) : other(path);
+  });
+  render(<ServerWorkspace />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The health index also needs the alerts:read scope.'
+  );
+});
 it('tells members whose workspace they are changing and who changed what', async () => {
   vi.mocked(apiRequest).mockImplementation(async (path) =>
     path === '/account/workspace'
@@ -144,7 +247,7 @@ it('tells members whose workspace they are changing and who changed what', async
             ],
           },
         } as never)
-      : (empty as never)
+      : other(path)
   );
   render(<ServerWorkspace />);
   expect(await screen.findByText(/You are working in/)).toHaveTextContent(
@@ -183,7 +286,7 @@ it('shows the triage queue from the snapshot and keeps triage from viewers', asy
             workspace: { ownerId: 'alice', ownerName: 'Alice', role },
             workRequests: { ...empty, items: [open], total: 1 },
           } as never)
-        : (empty as never)
+        : other(path)
     );
   as('planner');
   render(<ServerWorkspace />);
@@ -242,7 +345,7 @@ it('shows crafts and technicians from the snapshot and lets planners manage them
             },
             people: role === 'planner' ? [{ userId: 'bob', name: 'Bob' }] : [],
           } as never)
-        : (empty as never)
+        : other(path)
     );
   as('planner');
   render(<ServerWorkspace />);
@@ -306,7 +409,7 @@ it("shows the member's own work and lets only roles that edit work orders start 
               total: 1,
             },
           } as never)
-        : (empty as never)
+        : other(path)
     );
   as('technician');
   render(<ServerWorkspace />);
@@ -334,7 +437,7 @@ it('offers spreadsheet imports of what each role may write', async () => {
             ...snapshot,
             workspace: { ownerId: 'alice', ownerName: 'Alice', role },
           } as never)
-        : (empty as never)
+        : other(path)
     );
   const options = async () =>
     Array.from(
@@ -403,9 +506,9 @@ it('lets every role analyse spare-parts stock but only writers apply it', async 
           ...snapshot,
           workspace: { ownerId: 'alice', ownerName: 'Alice', role },
         } as never;
-      return (
-        path.startsWith('/inventory/optimisation?') ? optimisation : empty
-      ) as never;
+      return path.startsWith('/inventory/optimisation?')
+        ? (optimisation as never)
+        : other(path);
     });
   const analyse = async () => {
     fireEvent.click(
@@ -559,7 +662,7 @@ it('shows the weekly load from the snapshot and offers levelling to roles that e
               warnings: [],
             },
           } as never)
-        : (empty as never)
+        : other(path)
     );
   as('technician');
   render(<ServerWorkspace />);
@@ -622,7 +725,7 @@ it('shows SLA targets and order badges from the snapshot and lets planners set t
             workOrders: { ...empty, items: [order], total: 1 },
             slaTargets,
           } as never)
-        : (empty as never)
+        : other(path)
     );
   as('planner');
   render(<ServerWorkspace />);
@@ -703,7 +806,7 @@ it('shows permits in force and gives each role the permit actions its scopes all
           version: 0,
           updatedAt: null,
         } as never;
-      return empty as never;
+      return other(path);
     });
   const expand = async (summary: string) => {
     (await screen.findByText(summary)).closest('details')!.open = true;
@@ -799,7 +902,7 @@ it('shows the risk matrix from the snapshot and lets only planners assess', asyn
             assets: { ...empty, items: [boiler], total: 1 },
             criticality,
           } as never)
-        : (empty as never)
+        : other(path)
     );
   as('planner');
   render(<ServerWorkspace />);

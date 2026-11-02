@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFixture } from '@/test/backend-fixtures';
 import {
+  ASSET_HEALTH_RATE,
   createAsset,
   ENERGY_RATE,
   IMPORT_APPLY_RATE,
@@ -171,6 +172,11 @@ describe('analyses', () => {
         );
         return `/energy/performance?assetIds=${meter.id}&metric=energy_kwh`;
       },
+    },
+    {
+      name: 'asset health indexes',
+      rate: ASSET_HEALTH_RATE,
+      path: () => '/assets/health',
     },
   ];
 

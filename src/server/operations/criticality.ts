@@ -10,7 +10,7 @@ import {
 import type { criticalityAssessmentSchema } from '../contracts';
 import { audit, currentActor } from '../audit';
 import { transaction } from '../database';
-import { ApiError } from '../errors';
+import { versionConflict } from '../errors';
 import { getAsset } from './assets';
 
 /**
@@ -27,10 +27,10 @@ export function assessCriticality(
 ) {
   return transaction(db, () => {
     const previous = getAsset(db, userId, assetId).criticality;
-    if ((previous?.version ?? 0) !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+    const stored = previous?.version ?? 0;
+    if (stored !== input.version)
+      throw versionConflict(
+        stored,
         "This asset's criticality changed. Reload before assessing it."
       );
     const stamp = new Date(now).toISOString();

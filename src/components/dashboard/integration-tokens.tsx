@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
 import {
+  assetBoundScopes,
   integrationScopes,
   type IntegrationScope,
   type TokenMetadata,
@@ -92,9 +93,7 @@ export function IntegrationTokens() {
     };
   }, [load, accept]);
   const allowed = assetId
-    ? integrationScopes.filter((scope) =>
-        ['assets:read', 'telemetry:read', 'telemetry:write'].includes(scope)
-      )
+    ? integrationScopes.filter((scope) => assetBoundScopes.includes(scope))
     : integrationScopes;
   return (
     <Card>
@@ -105,8 +104,8 @@ export function IntegrationTokens() {
         <p className="text-sm text-muted-foreground">
           Give an integration only the permissions it needs. Tokens expire, can
           be revoked immediately, and never grant access to another account.
-          Asset-bound tokens can read only their selected asset and its
-          telemetry.
+          Asset-bound tokens can read only their selected asset, its telemetry
+          and, with the alert and work-order read permissions, its health index.
         </p>
         {error && (
           <p role="alert" className="text-destructive">

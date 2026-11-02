@@ -37,6 +37,7 @@ export const technicianRoutes: Route[] = [
   },
   {
     pattern: 'crafts/:id',
+    versioned: true,
     operations: {
       PATCH: {
         access: 'assets:write',
@@ -109,6 +110,7 @@ export const technicianRoutes: Route[] = [
   },
   {
     pattern: 'technicians/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'work-orders:read',

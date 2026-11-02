@@ -8,7 +8,7 @@ import type {
 } from '../contracts';
 import { audit } from '../audit';
 import { transaction } from '../database';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { getAsset } from './assets';
 import { appendChecklist } from './checklists';
 import { readingOf } from './readings';
@@ -217,9 +217,8 @@ export function patchMeterPlan(
   return transaction(db, () => {
     const old = getMeterPlan(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This plan changed. Reload before editing.'
       );
     const interval = input.interval ?? old.interval;
