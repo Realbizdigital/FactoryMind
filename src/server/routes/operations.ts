@@ -8,6 +8,7 @@ import { summarizeTelemetry } from '../telemetry-summary';
 import { analyzeTelemetry } from '../telemetry-anomalies';
 import {
   body,
+  callerMay,
   search,
   type AuthenticatedContext,
   type Route,
@@ -329,6 +330,7 @@ export const operationRoutes: Route[] = [
               context.user.id,
               id,
               await body(context, contract.orderPatchSchema, 12000),
+              { closesPermits: callerMay(context, 'assets:write') },
               context.now
             ),
             context.requestId

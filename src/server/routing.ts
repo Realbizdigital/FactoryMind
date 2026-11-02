@@ -4,7 +4,7 @@ import type { IntegrationScope } from '@/lib/integration-contracts';
 import type { BackendConfig } from './config';
 import type { User } from './auth';
 import type { TokenAccess } from './integration-tokens';
-import type { ActingRole } from './teams';
+import { roleAllows, type ActingRole } from './teams';
 import { query, readJson } from './http';
 
 export const routeMethods = ['GET', 'POST', 'PATCH', 'DELETE'] as const;
@@ -35,6 +35,16 @@ export type RouteContext = {
   sessionToken: string | undefined;
 };
 export type AuthenticatedContext = RouteContext & { user: User; actor: User };
+
+/** Whether the caller's token scopes, or their role in the workspace, grant `scope`. */
+export function callerMay(
+  context: AuthenticatedContext,
+  scope: IntegrationScope
+) {
+  return context.access
+    ? context.access.credential.scopes.includes(scope)
+    : roleAllows(context.role, scope);
+}
 
 /**
  * Who in a shared workspace may call a browser-session operation (default `owner`):

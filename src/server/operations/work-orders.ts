@@ -19,6 +19,7 @@ import {
   ORDER_ISOLATION_COLUMNS,
   orderIsolation,
   type OrderIsolation,
+  type PermitAuthority,
 } from './isolation';
 import {
   activeTechnician,
@@ -540,11 +541,16 @@ const transitions: Record<string, string[]> = {
   completed: ['open'],
   cancelled: ['open'],
 };
+/**
+ * Change a work order. Cancelling work under a permit in force ends the permit, which takes
+ * the caller's `authority` to close permits (see cancelOrderPermit).
+ */
 export function patchOrder(
   db: DatabaseSync,
   userId: string,
   id: string,
   input: z.infer<typeof orderPatchSchema>,
+  authority: PermitAuthority,
   now = Date.now()
 ) {
   return transaction(db, () => {
@@ -659,7 +665,7 @@ export function patchOrder(
     if (priority !== old.priority)
       assertReprioritizable(old.sla, stoppedClocks(before, clocks));
     if (status === 'cancelled' && old.status !== 'cancelled')
-      cancelOrderPermit(db, userId, id, now);
+      cancelOrderPermit(db, userId, id, authority, now);
     db.prepare(
       'UPDATE work_orders SET asset_id = ?, title = ?, description = ?, priority = ?, status = ?, due_at = ?, maintenance_type = ?, started_at = ?, completed_at = ?, problem_code = ?, cause_code = ?, remedy_code = ?, downtime_minutes = ?, assignee_id = ?, craft_id = ?, estimated_hours = ?, scheduled_week = ?, sla_response_due_at = ?, sla_resolution_due_at = ?, sla_responded_at = ?, sla_resolved_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
     ).run(

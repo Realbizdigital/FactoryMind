@@ -353,6 +353,7 @@ describe('permits', () => {
       alice(),
       cancelled.id,
       orderPatchSchema.parse({ status: 'cancelled', version: 1 }),
+      { closesPermits: true },
       fixture.now()
     );
     expect(code(() => issue(cancelled.id))).toBe('ORDER_CLOSED');
@@ -363,6 +364,7 @@ describe('permits', () => {
       alice(),
       started.id,
       orderPatchSchema.parse({ status: 'in_progress', version: 1 }),
+      { closesPermits: true },
       fixture.now()
     );
     procedure(bare.id);
@@ -649,14 +651,16 @@ describe('schema guarantees', () => {
   it('keeps permits and their isolation records as they were written', () => {
     const { press, permit } = setup();
     record(permit, 1, 'applied');
-    expect(() =>
-      run(
-        "UPDATE permits SET status = 'closed', closed_at = ?, closed_by = ? WHERE id = ?",
-        iso(fixture.now()),
-        alice(),
-        permit.id
-      )
-    ).toThrow(/every applied isolation is removed/);
+    for (const status of ['closed', 'cancelled'])
+      expect(() =>
+        run(
+          'UPDATE permits SET status = ?, closed_at = ?, closed_by = ? WHERE id = ?',
+          status,
+          iso(fixture.now()),
+          alice(),
+          permit.id
+        )
+      ).toThrow(/every applied isolation is removed/);
     for (const sql of [
       "UPDATE permit_isolations SET applied_by = 'Someone else' WHERE position = 1",
       'UPDATE permit_isolations SET applied_at = NULL, applied_by = NULL, applied_recorder = NULL WHERE position = 1',

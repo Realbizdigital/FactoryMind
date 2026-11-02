@@ -302,6 +302,16 @@ CREATE INDEX asset_criticality_class ON asset_criticality(user_id, risk_class);
 ALTER TABLE permits ADD COLUMN risk_class TEXT CHECK(risk_class IS NULL OR risk_class IN ('A','B','C'));
 `,
   },
+  {
+    version: 26,
+    sql: `
+DROP TRIGGER permits_close_restored;
+CREATE TRIGGER permits_end_restored BEFORE UPDATE OF status ON permits
+WHEN NEW.status <> 'issued'
+  AND EXISTS (SELECT 1 FROM permit_isolations i WHERE i.permit_id = NEW.id AND i.user_id = NEW.user_id AND i.applied_at IS NOT NULL AND i.removed_at IS NULL)
+BEGIN SELECT RAISE(ABORT, 'A permit is closed or cancelled only once every applied isolation is removed.'); END;
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

@@ -307,6 +307,54 @@ describe('permits API', () => {
     await refused(technician('/permits'), 403, 'INSUFFICIENT_SCOPE');
   });
 
+  it('ends a permit by cancelling its work only with the authority and restoration closing needs', async () => {
+    await invite('technician');
+    const { asset, order } = await press();
+    let permit = await data(owner()('/permits', { workOrderId: order.id }));
+    permit = await data(step(bob(), permit, 1, 'applied'));
+    const cancel = (call: Call) =>
+      call(
+        '/work-orders/' + order.id,
+        { status: 'cancelled', version: order.version },
+        'PATCH'
+      );
+    // Neither a technician nor the owner can end it while an isolation is applied.
+    await refused(cancel(bob()), 409, 'ISOLATION_APPLIED');
+    await refused(cancel(owner()), 409, 'ISOLATION_APPLIED');
+    permit = await data(step(bob(), permit, 1, 'removed'));
+    // With every isolation removed, ending it still takes the authority to close it.
+    await refused(cancel(bob()), 403, 'PERMIT_AUTHORITY');
+    const technician = await token(['work-orders:write']);
+    await refused(cancel(technician), 403, 'PERMIT_AUTHORITY');
+    const inForce = await data(owner()('/permits/' + permit.id));
+    expect(inForce).toMatchObject({ status: 'issued', version: 3 });
+    await refused(
+      owner()(
+        `/assets/${asset.id}/isolation-procedure`,
+        { points: [], version: 1 },
+        'PATCH'
+      ),
+      409,
+      'PERMIT_OPEN'
+    );
+    // Work without a permit in force is cancelled as before.
+    const other = await data(
+      owner()('/work-orders', { title: 'Lubricate', assetId: asset.id })
+    );
+    await data(
+      bob()(
+        '/work-orders/' + other.id,
+        { status: 'cancelled', version: other.version },
+        'PATCH'
+      )
+    );
+    await setRole('planner');
+    expect((await data(cancel(bob()))).isolation.permit).toMatchObject({
+      status: 'cancelled',
+      restored: true,
+    });
+  });
+
   it('validates paths, bodies and filters', async () => {
     const { asset, order } = await press();
     const permit = await data(owner()('/permits', { workOrderId: order.id }));

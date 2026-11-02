@@ -3,11 +3,11 @@ import { json } from '../http';
 import * as requests from '../operations/work-requests';
 import {
   body,
+  callerMay,
   search,
   type AuthenticatedContext,
   type Route,
 } from '../routing';
-import { roleAllows } from '../teams';
 
 /**
  * The member acting in a shared workspace, or null for its owner, the token used, and
@@ -17,9 +17,7 @@ function actorOf(context: AuthenticatedContext): requests.RequestActor {
   return {
     memberId: context.actor.id === context.user.id ? null : context.actor.id,
     tokenId: context.access?.credential.id ?? null,
-    readsRequests: context.access
-      ? context.access.credential.scopes.includes('work-orders:read')
-      : roleAllows(context.role, 'work-orders:read'),
+    readsRequests: callerMay(context, 'work-orders:read'),
   };
 }
 

@@ -70,6 +70,7 @@ function order(
         status: status as 'in_progress',
         version: getOrder(fixture.db, alice(), created.id).version,
       },
+      { closesPermits: true },
       at(opened) + hours * HOUR
     );
   return created;

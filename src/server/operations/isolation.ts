@@ -23,9 +23,10 @@ import { getAsset } from './assets';
  * verified and later removed each isolation, and when.
  *
  * The records support a site's lockout/tagout practice; they do not replace physical locks,
- * tags or the people who check them. The schema itself (migration 23) refuses to start work
- * that is not isolated, to complete or move work under a permit in force, and to close a
- * permit with an isolation still applied, so no code path can skip those checks.
+ * tags or the people who check them. The schema itself (migrations 23 and 26) refuses to
+ * start work that is not isolated, to complete, cancel or move work under a permit in force,
+ * and to close or cancel a permit with an isolation still applied, so no code path can skip
+ * those checks.
  */
 export const ISOLATION_POINT_LIMIT = 30;
 /** Permits are kept as records, so each work order and account holds a bounded number. */
@@ -678,18 +679,39 @@ export function assertPermitAllows(
 }
 
 /**
- * Close the permit in force on a work order being cancelled, inside the caller's
- * transaction and before the order changes. Cancelling says nothing about the locks, so the
- * permit keeps showing any point never recorded as removed, and the audit event counts them.
+ * Whether the caller holds the authority that issues and closes permits (assets:write),
+ * which ending a permit by cancelling its work needs as well.
+ */
+export type PermitAuthority = { closesPermits: boolean };
+
+/**
+ * End the permit in force on a work order being cancelled, inside the caller's transaction
+ * and before the order changes. Cancelling hands the equipment back just as closing does,
+ * so it needs the same authority and every applied isolation recorded as removed: otherwise
+ * a permit could end with locks on, its procedure unlocked and no way left to record them
+ * coming off.
  */
 export function cancelOrderPermit(
   db: DatabaseSync,
   userId: string,
   orderId: string,
+  authority: PermitAuthority,
   now: number
 ) {
   const permit = orderPermit(db, userId, orderId);
   if (!permit) return;
+  if (permit.applied)
+    throw new ApiError(
+      409,
+      'ISOLATION_APPLIED',
+      `${permit.applied} isolation point${permit.applied === 1 ? ' is' : 's are'} still applied on ${permit.number}. Record each one removed before cancelling this work.`
+    );
+  if (!authority.closesPermits)
+    throw new ApiError(
+      403,
+      'PERMIT_AUTHORITY',
+      `Cancelling this work ends ${permit.number}. Ask someone who may close permits to close it or cancel the work.`
+    );
   const stamp = new Date(now).toISOString();
   db.prepare(
     "UPDATE permits SET status = 'cancelled', closed_by = ?, closed_at = ?, version = version + 1, updated_at = ? WHERE id = ? AND user_id = ?"
@@ -699,11 +721,7 @@ export function cancelOrderPermit(
     userId,
     'permit.cancelled',
     permit.id,
-    {
-      number: permit.number,
-      workOrderId: orderId,
-      stillApplied: permit.applied,
-    },
+    { number: permit.number, workOrderId: orderId },
     now
   );
 }

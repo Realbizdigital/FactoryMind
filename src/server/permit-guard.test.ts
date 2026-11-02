@@ -362,10 +362,25 @@ describe('finishing work under a permit', () => {
     ).toBe('Next job, renamed');
   });
 
-  it('closes the permit when the work is cancelled, counting isolations still applied', async () => {
+  it('cancels work under a permit only once every isolation is removed, ending the permit', async () => {
     const press = asset();
     const { order, permit } = await started(press);
     record(permit, 2, 'removed');
+    expect(
+      await refused(
+        patch(order, { status: 'cancelled' }),
+        409,
+        'ISOLATION_APPLIED'
+      )
+    ).toBe(
+      '1 isolation point is still applied on PTW-000001. Record each one removed before cancelling this work.'
+    );
+    expect(read(order).status).toBe('in_progress');
+    expect(getPermit(fixture.db, alice(), permit.id)).toMatchObject({
+      status: 'issued',
+      restored: false,
+    });
+    record(permit, 1, 'removed');
     fixture.advance(60000);
     const cancelled = await data(patch(order, { status: 'cancelled' }));
     expect(cancelled.isolation.permit).toEqual({
@@ -373,13 +388,16 @@ describe('finishing work under a permit', () => {
       number: 'PTW-000001',
       status: 'cancelled',
       isolated: false,
-      restored: false,
+      restored: true,
     });
     expect(getPermit(fixture.db, alice(), permit.id)).toMatchObject({
       status: 'cancelled',
       closedAt: new Date(fixture.now()).toISOString(),
       closedByName: 'alice',
-      isolations: [{ removed: null }, { removed: { by: 'Ana Ruiz' } }],
+      isolations: [
+        { removed: { by: 'Ana Ruiz' } },
+        { removed: { by: 'Ana Ruiz' } },
+      ],
     });
     expect(
       fixture.db
@@ -400,7 +418,6 @@ describe('finishing work under a permit', () => {
         metadata_json: JSON.stringify({
           number: 'PTW-000001',
           workOrderId: order.id,
-          stillApplied: 1,
         }),
       },
     ]);

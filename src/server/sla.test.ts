@@ -73,6 +73,7 @@ const patch = (order: WorkOrder, changes: Record<string, unknown>) =>
     alice(),
     order.id,
     orderPatchSchema.parse({ ...changes, version: read(order).version }),
+    { closesPermits: true },
     fixture.now()
   );
 const code = (run: () => unknown) => {
