@@ -28,6 +28,9 @@ import { SlaComplianceSection, SlaTargetsSection } from './workspace/sla';
 import { PermitsInForceSection } from './workspace/isolation';
 import { CriticalitySection } from './workspace/criticality';
 import { ReliabilityGrowthSection } from './workspace/reliability-growth';
+import { SummaryCards, type Summary } from './workspace/summary-cards';
+import { AuditEventsCard, type Audit } from './workspace/audit-events';
+import { DeleteReportDialog } from './workspace/delete-report-dialog';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -52,26 +55,6 @@ import type {
 import type { ServerReport } from '@/server/reports';
 import type { WorkspaceSnapshot } from '@/server/workspace-snapshot';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-type Audit = {
-  id: string;
-  event: string;
-  createdAt: string;
-  actorName?: string | null;
-};
-type Summary = ReturnType<
-  typeof import('@/server/operations').dashboardSummary
->;
 export function ServerWorkspace() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [orders, setOrders] = useState<WorkOrder[]>([]);
@@ -278,54 +261,7 @@ export function ServerWorkspace() {
             server. It never uploads camera media or sensor input files. Only
             the signed-in account can access these records.
           </p>
-          {summary && (
-            <div className="grid gap-3 sm:grid-cols-3">
-              {[
-                ['Active critical alerts', summary.alerts.critical],
-                ['Unacknowledged alerts', summary.alerts.open],
-                ['Parts to reorder', summary.inventory.toReorder],
-                ['Assets', summary.assets],
-                ['Overdue work orders', summary.maintenance.overdue],
-                ['Critical open work orders', summary.maintenance.critical],
-                [
-                  'Due in the next 24 hours',
-                  summary.maintenance.dueNext24Hours,
-                ],
-                [
-                  'Unscheduled open work orders',
-                  summary.maintenance.unscheduled,
-                ],
-                [
-                  'Assets without recent telemetry',
-                  summary.telemetryHealth.assetsWithoutRecentSamples,
-                ],
-                ['Offline assets', summary.assetStatus.offline],
-                ['Open work orders', summary.openWorkOrders],
-                ['Reports awaiting review', summary.reportsAwaitingReview],
-                ['Server reports', summary.reports],
-                [
-                  'Samples received in 24 hours',
-                  summary.samplesReceivedLast24Hours,
-                ],
-              ].map(([label, value]) => (
-                <Card key={label}>
-                  <CardContent className="p-4">
-                    <p className="text-sm text-muted-foreground">{label}</p>
-                    <p className="text-2xl font-semibold">{value}</p>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-          {summary && (
-            <p className="text-sm text-muted-foreground">
-              Maintenance counts include open and in-progress work across your
-              entire account. Recent telemetry means a sample recorded in the
-              past 24 hours; retired assets and future-dated samples are
-              excluded from freshness checks. These indicators describe saved
-              records and do not establish machine safety or connectivity.
-            </p>
-          )}
+          {summary && <SummaryCards summary={summary} />}
           <MyWorkSection
             work={myWork}
             assets={assets}
@@ -464,66 +400,23 @@ export function ServerWorkspace() {
             perform={perform}
             onDelete={setPendingDelete}
           />
-          <Card>
-            <CardHeader>
-              <CardTitle>Latest audit events</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-2">
-                {audit.map((event) => (
-                  <li key={event.id} className="break-words text-sm">
-                    <time dateTime={event.createdAt}>
-                      {new Date(event.createdAt).toLocaleString()}
-                    </time>{' '}
-                    - {event.event}
-                    {event.actorName ? ` by ${event.actorName}` : ''}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-3 text-xs text-muted-foreground">
-                Audit entries identify account actions without storing
-                passwords, session tokens, report text, or raw telemetry values.
-              </p>
-            </CardContent>
-          </Card>
+          <AuditEventsCard events={audit} />
         </>
       )}
-      <AlertDialog
-        open={!!pendingDelete}
-        onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this server report?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently removes the account report. Export it first if
-              you need a copy. A deletion audit event is retained.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep report</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const report = pendingDelete;
-                setPendingDelete(null);
-                if (report)
-                  void perform(
-                    () =>
-                      apiRequest(`/reports/${report.id}`, {
-                        method: 'DELETE',
-                        body: JSON.stringify({ version: report.version }),
-                      }),
-                    'Server report deleted.'
-                  );
-              }}
-            >
-              Confirm permanent deletion
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DeleteReportDialog
+        report={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={(report) =>
+          void perform(
+            () =>
+              apiRequest(`/reports/${report.id}`, {
+                method: 'DELETE',
+                body: JSON.stringify({ version: report.version }),
+              }),
+            'Server report deleted.'
+          )
+        }
+      />
     </div>
   );
 }
