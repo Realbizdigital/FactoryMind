@@ -9,7 +9,7 @@ import type {
 import { audit } from '../../audit';
 import { transaction } from '../../database';
 import { ApiError, notFound, versionConflict } from '../../errors';
-import { craft, craftId } from './crafts';
+import { craftId } from './crafts';
 
 /** One page holds every technician, so the workspace can list them all at once. */
 export const TECHNICIAN_LIMIT = 100;

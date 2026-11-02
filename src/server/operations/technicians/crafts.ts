@@ -21,7 +21,7 @@ export type Craft = {
 
 const SELECT_CRAFT =
   'SELECT c.*, (SELECT count(*) FROM technician_crafts tc JOIN technicians t ON t.id = tc.technician_id AND t.user_id = tc.user_id WHERE tc.user_id = c.user_id AND tc.craft_id = c.id AND t.active = 1) AS technician_count FROM crafts c';
-export function craft(row: Record<string, unknown>): Craft {
+function craft(row: Record<string, unknown>): Craft {
   return {
     id: String(row.id),
     name: String(row.name),

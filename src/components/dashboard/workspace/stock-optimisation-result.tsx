@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 
 export const PAGE = 100;
 
-export const quantity = (value: number) =>
+const quantity = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 3 });
 const money = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -13,7 +13,7 @@ const percent = (value: number | null) =>
   value === null ? 'off' : `${(value * 100).toFixed(1)}%`;
 export const plural = (count: number, word: string) =>
   `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
-export const change = (from: number, to: number | null) =>
+const change = (from: number, to: number | null) =>
   to === null || to === from
     ? quantity(from)
     : `${quantity(from)} → ${quantity(to)}`;

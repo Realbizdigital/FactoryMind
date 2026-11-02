@@ -1,5 +1,5 @@
 'use client';
-import type { Asset, Permit } from '@/server/operations';
+import type { Permit } from '@/server/operations';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { isolatedPoints, PrintLink, when } from './shared';
 

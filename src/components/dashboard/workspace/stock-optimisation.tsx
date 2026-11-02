@@ -10,13 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
-import {
-  change,
-  OptimisationResult,
-  PAGE,
-  plural,
-  quantity,
-} from './stock-optimisation-result';
+import { OptimisationResult, PAGE, plural } from './stock-optimisation-result';
 
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 
