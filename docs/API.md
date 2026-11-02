@@ -12,124 +12,124 @@ All API responses carry nosniff and X-Request-ID. Successful GET responses carry
 
 ## Endpoint matrix
 
-All paths below have the `/api/v1` prefix.
+All paths below have the `/api/v1` prefix. Auth names the scope an integration token needs, and a browser session may call the same operation within its workspace role; a row of several methods names each one's scope in turn, once for consecutive methods that share it. Session marks operations only a browser session can call; `x-workspace-access` in OpenAPI says which workspace roles may (see [Shared workspaces and roles](#shared-workspaces-and-roles)).
 
-| Method           | Path                                                     | Auth                    | Body/query                                                  |
-| ---------------- | -------------------------------------------------------- | ----------------------- | ----------------------------------------------------------- |
-| POST             | /auth/register                                           | Invitation              | email, name, password, registrationToken                    |
-| POST             | /auth/login                                              | Public                  | email, password, code with two-factor on                    |
-| GET              | /auth/me                                                 | Optional session        | Returns nullable user, registrationEnabled                  |
-| POST             | /auth/logout                                             | Session                 | No body required                                            |
-| POST             | /auth/logout-all                                         | Session                 | No body required                                            |
-| POST             | /auth/password                                           | Session                 | currentPassword, newPassword, code with two-factor on       |
-| GET              | /auth/mfa                                                | Session                 | Two-factor status                                           |
-| POST             | /auth/mfa/setup                                          | Session                 | password                                                    |
-| POST             | /auth/mfa/enable                                         | Session                 | code (6 digits)                                             |
-| POST             | /auth/mfa/disable                                        | Session                 | password, code                                              |
-| POST             | /auth/mfa/recovery-codes                                 | Session                 | password, code                                              |
-| GET              | /auth/sessions                                           | Session                 | Own unexpired sessions                                      |
-| DELETE           | /auth/sessions/{id}                                      | Session                 | Session UUID                                                |
-| GET              | /account/export                                          | Session                 | JSON download of all owned records                          |
-| GET              | /account/workspace                                       | Session                 | Workspace snapshot in one request                           |
-| GET              | /account/memberships                                     | Session                 | Workspaces you can act in                                   |
-| POST             | /account/memberships/accept                              | Session                 | code                                                        |
-| POST             | /account/memberships/active                              | Session                 | workspaceId                                                 |
-| DELETE           | /account/memberships/{workspaceId}                       | Session                 | Leave a workspace                                           |
-| GET/PATCH        | /account/team                                            | Session (admin / owner) | requireMfa                                                  |
-| POST             | /account/team/invitations                                | Session (admin)         | role, expiresInDays (1-14)                                  |
-| DELETE           | /account/team/invitations/{id}                           | Session (admin)         | Invitation UUID                                             |
-| PATCH/DELETE     | /account/team/members/{userId}                           | Session (admin)         | role / member UUID                                          |
-| GET              | /account/security-posture                                | Session (admin)         | Ranked security findings, score and grade                   |
-| GET/POST         | /account/webhooks                                        | Session                 | name, url, events, password                                 |
-| GET/PATCH/DELETE | /account/webhooks/{id}                                   | Session                 | version and name/url/events/enabled; password to change url |
-| POST             | /account/webhooks/{id}/rotate-secret                     | Session                 | password, version                                           |
-| POST             | /account/webhooks/{id}/test                              | Session                 | No body; delivers a webhook.test event now                  |
-| GET              | /account/webhooks/{id}/deliveries                        | Session                 | limit (1-100), status                                       |
-| POST             | /account/webhooks/{id}/deliveries/{deliveryId}/redeliver | Session                 | No body                                                     |
-| GET              | /reports                                                 | Session                 | limit, offset, kind, status, search, since, until           |
-| POST             | /reports                                                 | Session                 | kind, title, summary, metrics, optional clientId            |
-| GET              | /reports/{id}                                            | Owner                   | UUID                                                        |
-| PATCH            | /reports/{id}                                            | Owner                   | version and title/summary/status changes                    |
-| DELETE           | /reports/{id}                                            | Owner                   | version                                                     |
-| POST             | /reports/import                                          | Session                 | records: 1-200 browser-format records                       |
-| GET              | /reports/export                                          | Session                 | Report filters; pagination ignored for export               |
-| GET              | /reports/scorecard                                       | Session                 | period (month, quarter), at                                 |
-| GET/POST         | /assets                                                  | Session                 | Pagination, parentId, riskClass / asset fields, parentId    |
-| GET/PATCH        | /assets/{id}                                             | Owner                   | UUID / version and changed metadata                         |
-| GET              | /assets/{id}/hierarchy                                   | Owner                   | UUID; not for asset-bound tokens                            |
-| GET              | /assets/health                                           | Session                 | limit, offset, equipmentType, parentId (subtree)            |
-| GET              | /assets/{id}/health                                      | Owner                   | UUID; tokens also need alert, telemetry, work-order reads   |
-| GET/POST         | /assets/{id}/telemetry                                   | Owner                   | Pagination/date-time filters / samples batch                |
-| GET              | /assets/{id}/telemetry/summary                           | Owner                   | metric, bucket, since, until                                |
-| GET              | /assets/{id}/telemetry/anomalies                         | Owner                   | metric, since, until, cutoff, projectTo                     |
-| GET/POST         | /work-orders                                             | Session                 | Pagination, status, assigneeId, craft, week / order fields  |
-| GET/PATCH        | /work-orders/{id}                                        | Owner                   | UUID / version and changed fields/status                    |
-| GET/POST         | /work-requests                                           | Session                 | status, assetId, urgency, sort / asset, title, urgency      |
-| GET              | /work-requests/{id}                                      | Owner                   | UUID                                                        |
-| POST             | /work-requests/{id}/accept                               | Owner                   | version, optional work-order overrides, note                |
-| POST             | /work-requests/{id}/decline                              | Owner                   | version, reason                                             |
-| POST             | /work-orders/{id}/parts                                  | Owner                   | partId, quantity, kind issue/return, note                   |
-| POST             | /work-orders/{id}/labor                                  | Owner                   | technician, hours, hourlyRate, performedAt, note            |
-| DELETE           | /work-orders/{id}/labor/{entryId}                        | Owner                   | UUIDs                                                       |
-| GET              | /work-orders/{id}/costs                                  | Owner                   | UUID                                                        |
-| GET/POST         | /work-orders/{id}/checklist                              | Owner                   | UUID / description, required                                |
-| PATCH/DELETE     | /work-orders/{id}/checklist/{itemId}                     | Owner                   | done, note / UUIDs                                          |
-| GET              | /maintenance-costs                                       | Session                 | since, until, assetId                                       |
-| GET              | /reliability                                             | Session                 | since, until, assetId                                       |
-| GET              | /reliability/pareto                                      | Owner                   | by, since, until, assetId, riskClass                        |
-| GET              | /reliability/weibull                                     | Owner                   | assetId or equipmentType, problemCode, since, until, costs  |
-| GET              | /reliability/growth                                      | Owner                   | scope, problemCode, since, until, confidence, horizonDays   |
-| GET/POST         | /meter-plans                                             | Owner                   | Pagination, assetId, active / plan fields                   |
-| GET/PATCH        | /meter-plans/{id}                                        | Owner                   | UUID / version and changed fields                           |
-| GET/POST         | /failure-codes                                           | Owner                   | — / kind, code, label                                       |
-| PATCH            | /failure-codes/{id}                                      | Owner                   | label, active                                               |
-| GET/POST         | /crafts                                                  | Owner                   | — / name                                                    |
-| PATCH            | /crafts/{id}                                             | Owner                   | version, name, active                                       |
-| GET/POST         | /technicians                                             | Owner                   | Pagination, active, craft / memberId or name, crafts, hours |
-| GET/PATCH        | /technicians/{id}                                        | Owner                   | UUID / version, name, crafts, weeklyHours, active           |
-| GET              | /my-work                                                 | Owner                   | limit, offset; the caller's open assigned work              |
-| GET              | /planning/capacity                                       | Owner                   | weeks (1-12); load by week, craft and technician            |
-| POST             | /planning/schedule/level                                 | Owner                   | weeks, apply, planId; proposes or writes scheduled weeks    |
-| GET              | /sla/targets                                             | Owner                   | Response and resolution targets by priority                 |
-| PATCH            | /sla/targets/{priority}                                  | Owner                   | version, responseHours, resolutionHours                     |
-| GET              | /reports/sla                                             | Owner                   | since, until, assetId; compliance by priority, asset, month |
-| GET/PATCH        | /assets/{id}/isolation-procedure                         | Owner                   | UUID / version, points (replaces all)                       |
-| GET/POST         | /permits                                                 | Session                 | status, assetId, workOrderId / workOrderId, note            |
-| GET              | /permits/{id}                                            | Owner                   | UUID                                                        |
-| POST             | /permits/{id}/steps                                      | Owner                   | position, step, by, version                                 |
-| POST             | /permits/{id}/close                                      | Owner                   | version                                                     |
-| PATCH            | /assets/{id}/criticality                                 | Owner                   | version, five scores of 1-5, note                           |
-| GET              | /reports/criticality                                     | Owner                   | Risk matrix and assets by criticality class                 |
-| GET/POST         | /maintenance-schedules                                   | Session                 | limit, offset, assetId, active / schedule fields            |
-| POST             | /maintenance-schedules/run                               | Session                 | No body; opens due work orders                              |
-| GET/PATCH/DELETE | /maintenance-schedules/{id}                              | Owner                   | UUID / version and changed fields / version                 |
-| GET/POST         | /production-runs                                         | Session                 | limit, offset, assetId, since, until / run fields           |
-| GET/PATCH/DELETE | /production-runs/{id}                                    | Owner                   | UUID / version and changed fields / version                 |
-| GET              | /oee                                                     | Session                 | since, until, assetId                                       |
-| GET              | /energy/performance                                      | Session                 | assetIds, metric, measure, periods, confidence              |
-| GET/POST         | /parts                                                   | Session                 | limit, offset, search, lowStock, active / part fields       |
-| GET/PATCH        | /parts/{id}                                              | Owner                   | UUID / version and changed fields                           |
-| GET/POST         | /parts/{id}/transactions                                 | Owner                   | limit, offset / receive or adjust movement                  |
-| GET/POST         | /purchase-orders                                         | Session                 | limit, offset, status, search, partId / supplier, lines     |
-| POST             | /purchase-orders/from-reorder                            | Session                 | supplier, optional partIds                                  |
-| GET/PATCH        | /purchase-orders/{id}                                    | Owner                   | UUID / version, draft fields or status                      |
-| POST             | /purchase-orders/{id}/receipts                           | Owner                   | lines (lineId, quantity), note, version                     |
-| GET              | /inventory/optimisation                                  | Session                 | period, periods, until, lead time, service level, costs     |
-| POST             | /inventory/optimisation/apply                            | Session                 | parameters from the report, settings, parts with versions   |
-| POST             | /imports/assets                                          | Session                 | csv, dryRun, planHash; asset rows matched by path           |
-| GET              | /imports/assets/template                                 | Session                 | CSV header row of an asset import                           |
-| POST             | /imports/parts                                           | Session                 | csv, dryRun, planHash; part rows matched by SKU             |
-| GET              | /imports/parts/template                                  | Session                 | CSV header row of a part import                             |
-| POST             | /planning/calculate                                      | Session                 | Full capacity plan input                                    |
-| POST             | /planning/line                                           | Session                 | hours, stations, optional demand                            |
-| GET              | /summary                                                 | Session                 | Account totals                                              |
-| GET              | /audit                                                   | Session                 | limit, offset                                               |
-| GET              | /audit/verify                                            | Owner                   | Recomputes the audit hash chain                             |
-| GET              | /audit/stream                                            | Session                 | after, limit, format (json, ndjson or cef)                  |
-| GET/POST         | /alert-rules                                             | Session                 | limit, offset, assetId / rule fields                        |
-| GET/PATCH/DELETE | /alert-rules/{id}                                        | Owner                   | UUID / version and changed fields / version                 |
-| GET              | /alerts                                                  | Session                 | limit, offset, status, severity, assetId                    |
-| GET/PATCH        | /alerts/{id}                                             | Owner                   | UUID / status and version                                   |
+| Method           | Path                                                     | Auth                                 | Body/query                                                                                                       |
+| ---------------- | -------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| POST             | /auth/register                                           | Invitation                           | email, name, password, registrationToken                                                                         |
+| POST             | /auth/login                                              | Public                               | email, password, code with two-factor on                                                                         |
+| GET              | /auth/me                                                 | Optional session                     | Returns nullable user, registrationEnabled                                                                       |
+| POST             | /auth/logout                                             | Session                              | No body required                                                                                                 |
+| POST             | /auth/logout-all                                         | Session                              | No body required                                                                                                 |
+| POST             | /auth/password                                           | Session                              | currentPassword, newPassword, code with two-factor on                                                            |
+| GET              | /auth/mfa                                                | Session                              | Two-factor status                                                                                                |
+| POST             | /auth/mfa/setup                                          | Session                              | password                                                                                                         |
+| POST             | /auth/mfa/enable                                         | Session                              | code (6 digits)                                                                                                  |
+| POST             | /auth/mfa/disable                                        | Session                              | password, code                                                                                                   |
+| POST             | /auth/mfa/recovery-codes                                 | Session                              | password, code                                                                                                   |
+| GET              | /auth/sessions                                           | Session                              | Own unexpired sessions                                                                                           |
+| DELETE           | /auth/sessions/{id}                                      | Session                              | Session UUID                                                                                                     |
+| GET              | /account/export                                          | Session                              | JSON download of all owned records                                                                               |
+| GET              | /account/workspace                                       | Session                              | Workspace snapshot in one request                                                                                |
+| GET              | /account/memberships                                     | Session                              | Workspaces you can act in                                                                                        |
+| POST             | /account/memberships/accept                              | Session                              | code                                                                                                             |
+| POST             | /account/memberships/active                              | Session                              | workspaceId                                                                                                      |
+| DELETE           | /account/memberships/{workspaceId}                       | Session                              | Leave a workspace                                                                                                |
+| GET/PATCH        | /account/team                                            | Session (admin / owner)              | requireMfa                                                                                                       |
+| POST             | /account/team/invitations                                | Session (admin)                      | role, expiresInDays (1-14)                                                                                       |
+| DELETE           | /account/team/invitations/{id}                           | Session (admin)                      | Invitation UUID                                                                                                  |
+| PATCH/DELETE     | /account/team/members/{userId}                           | Session (admin)                      | role / member UUID                                                                                               |
+| GET              | /account/security-posture                                | Session (admin)                      | Ranked security findings, score and grade                                                                        |
+| GET/POST         | /account/webhooks                                        | Session                              | name, url, events, password                                                                                      |
+| GET/PATCH/DELETE | /account/webhooks/{id}                                   | Session                              | version and name/url/events/enabled; password to change url                                                      |
+| POST             | /account/webhooks/{id}/rotate-secret                     | Session                              | password, version                                                                                                |
+| POST             | /account/webhooks/{id}/test                              | Session                              | No body; delivers a webhook.test event now                                                                       |
+| GET              | /account/webhooks/{id}/deliveries                        | Session                              | limit (1-100), status                                                                                            |
+| POST             | /account/webhooks/{id}/deliveries/{deliveryId}/redeliver | Session                              | No body                                                                                                          |
+| GET              | /reports                                                 | reports:read                         | limit, offset, kind, status, search, since, until                                                                |
+| POST             | /reports                                                 | reports:write                        | kind, title, summary, metrics, optional clientId                                                                 |
+| GET              | /reports/{id}                                            | reports:read                         | UUID                                                                                                             |
+| PATCH            | /reports/{id}                                            | reports:write                        | version and title/summary/status changes                                                                         |
+| DELETE           | /reports/{id}                                            | reports:write                        | version                                                                                                          |
+| POST             | /reports/import                                          | reports:write                        | records: 1-200 browser-format records                                                                            |
+| GET              | /reports/export                                          | reports:read                         | Report filters; pagination ignored for export                                                                    |
+| GET              | /reports/scorecard                                       | work-orders:read                     | period (month, quarter), at; tokens also need inventory:read, production:read                                    |
+| GET/POST         | /assets                                                  | assets:read / assets:write           | Pagination, parentId, riskClass / asset fields, parentId                                                         |
+| GET/PATCH        | /assets/{id}                                             | assets:read / assets:write           | UUID / version and changed metadata                                                                              |
+| GET              | /assets/{id}/hierarchy                                   | assets:read                          | UUID; not for asset-bound tokens                                                                                 |
+| GET              | /assets/health                                           | assets:read                          | limit, offset, equipmentType, parentId (subtree); tokens also need alerts:read, telemetry:read, work-orders:read |
+| GET              | /assets/{id}/health                                      | assets:read                          | UUID; tokens also need alerts:read, telemetry:read, work-orders:read                                             |
+| GET/POST         | /assets/{id}/telemetry                                   | telemetry:read / telemetry:write     | Pagination/date-time filters / samples batch                                                                     |
+| GET              | /assets/{id}/telemetry/summary                           | telemetry:read                       | metric, bucket, since, until                                                                                     |
+| GET              | /assets/{id}/telemetry/anomalies                         | telemetry:read                       | metric, since, until, cutoff, projectTo                                                                          |
+| GET/POST         | /work-orders                                             | work-orders:read / work-orders:write | Pagination, status, assigneeId, craft, week / order fields                                                       |
+| GET/PATCH        | /work-orders/{id}                                        | work-orders:read / work-orders:write | UUID / version and changed fields/status                                                                         |
+| GET/POST         | /work-requests                                           | work-orders:read / requests:write    | status, assetId, urgency, sort / asset, title, urgency                                                           |
+| GET              | /work-requests/{id}                                      | work-orders:read                     | UUID                                                                                                             |
+| POST             | /work-requests/{id}/accept                               | work-orders:write                    | version, optional work-order overrides, note                                                                     |
+| POST             | /work-requests/{id}/decline                              | work-orders:write                    | version, reason                                                                                                  |
+| POST             | /work-orders/{id}/parts                                  | inventory:write                      | partId, quantity, kind issue/return, note                                                                        |
+| POST             | /work-orders/{id}/labor                                  | work-orders:write                    | technician, hours, hourlyRate, performedAt, note                                                                 |
+| DELETE           | /work-orders/{id}/labor/{entryId}                        | work-orders:write                    | UUIDs                                                                                                            |
+| GET              | /work-orders/{id}/costs                                  | work-orders:read                     | UUID                                                                                                             |
+| GET/POST         | /work-orders/{id}/checklist                              | work-orders:read / work-orders:write | UUID / description, required                                                                                     |
+| PATCH/DELETE     | /work-orders/{id}/checklist/{itemId}                     | work-orders:write                    | done, note / UUIDs                                                                                               |
+| GET              | /maintenance-costs                                       | work-orders:read                     | since, until, assetId                                                                                            |
+| GET              | /reliability                                             | work-orders:read                     | since, until, assetId                                                                                            |
+| GET              | /reliability/pareto                                      | work-orders:read                     | by, since, until, assetId, riskClass                                                                             |
+| GET              | /reliability/weibull                                     | work-orders:read                     | assetId or equipmentType, problemCode, since, until, costs                                                       |
+| GET              | /reliability/growth                                      | work-orders:read                     | scope, problemCode, since, until, confidence, horizonDays                                                        |
+| GET/POST         | /meter-plans                                             | work-orders:read / work-orders:write | Pagination, assetId, active / plan fields                                                                        |
+| GET/PATCH        | /meter-plans/{id}                                        | work-orders:read / work-orders:write | UUID / version and changed fields                                                                                |
+| GET/POST         | /failure-codes                                           | work-orders:read / assets:write      | — / kind, code, label                                                                                            |
+| PATCH            | /failure-codes/{id}                                      | assets:write                         | label, active                                                                                                    |
+| GET/POST         | /crafts                                                  | work-orders:read / assets:write      | — / name                                                                                                         |
+| PATCH            | /crafts/{id}                                             | assets:write                         | version, name, active                                                                                            |
+| GET/POST         | /technicians                                             | work-orders:read / assets:write      | Pagination, active, craft / memberId or name, crafts, hours                                                      |
+| GET/PATCH        | /technicians/{id}                                        | work-orders:read / assets:write      | UUID / version, name, crafts, weeklyHours, active                                                                |
+| GET              | /my-work                                                 | work-orders:read                     | limit, offset; the caller's open assigned work                                                                   |
+| GET              | /planning/capacity                                       | work-orders:read                     | weeks (1-12); load by week, craft and technician                                                                 |
+| POST             | /planning/schedule/level                                 | work-orders:write                    | weeks, apply, planId; proposes or writes scheduled weeks                                                         |
+| GET              | /sla/targets                                             | work-orders:read                     | Response and resolution targets by priority                                                                      |
+| PATCH            | /sla/targets/{priority}                                  | assets:write                         | version, responseHours, resolutionHours                                                                          |
+| GET              | /reports/sla                                             | work-orders:read                     | since, until, assetId; compliance by priority, asset, month                                                      |
+| GET/PATCH        | /assets/{id}/isolation-procedure                         | assets:read / assets:write           | UUID / version, points (replaces all)                                                                            |
+| GET/POST         | /permits                                                 | work-orders:read / assets:write      | status, assetId, workOrderId / workOrderId, note                                                                 |
+| GET              | /permits/{id}                                            | work-orders:read                     | UUID                                                                                                             |
+| POST             | /permits/{id}/steps                                      | work-orders:write                    | position, step, by, version                                                                                      |
+| POST             | /permits/{id}/close                                      | assets:write                         | version                                                                                                          |
+| PATCH            | /assets/{id}/criticality                                 | assets:write                         | version, five scores of 1-5, note                                                                                |
+| GET              | /reports/criticality                                     | assets:read                          | Risk matrix and assets by criticality class                                                                      |
+| GET/POST         | /maintenance-schedules                                   | work-orders:read / work-orders:write | limit, offset, assetId, active / schedule fields                                                                 |
+| POST             | /maintenance-schedules/run                               | work-orders:write                    | No body; opens due work orders                                                                                   |
+| GET/PATCH/DELETE | /maintenance-schedules/{id}                              | work-orders:read / work-orders:write | UUID / version and changed fields / version                                                                      |
+| GET/POST         | /production-runs                                         | production:read / production:write   | limit, offset, assetId, since, until / run fields                                                                |
+| GET/PATCH/DELETE | /production-runs/{id}                                    | production:read / production:write   | UUID / version and changed fields / version                                                                      |
+| GET              | /oee                                                     | production:read                      | since, until, assetId                                                                                            |
+| GET              | /energy/performance                                      | telemetry:read                       | assetIds, metric, measure, periods, confidence; tokens also need production:read                                 |
+| GET/POST         | /parts                                                   | inventory:read / inventory:write     | limit, offset, search, lowStock, active / part fields                                                            |
+| GET/PATCH        | /parts/{id}                                              | inventory:read / inventory:write     | UUID / version and changed fields                                                                                |
+| GET/POST         | /parts/{id}/transactions                                 | inventory:read / inventory:write     | limit, offset / receive or adjust movement                                                                       |
+| GET/POST         | /purchase-orders                                         | inventory:read / inventory:write     | limit, offset, status, search, partId / supplier, lines                                                          |
+| POST             | /purchase-orders/from-reorder                            | inventory:write                      | supplier, optional partIds                                                                                       |
+| GET/PATCH        | /purchase-orders/{id}                                    | inventory:read / inventory:write     | UUID / version, draft fields or status                                                                           |
+| POST             | /purchase-orders/{id}/receipts                           | inventory:write                      | lines (lineId, quantity), note, version                                                                          |
+| GET              | /inventory/optimisation                                  | inventory:read                       | period, periods, until, lead time, service level, costs                                                          |
+| POST             | /inventory/optimisation/apply                            | inventory:write                      | parameters from the report, settings, parts with versions                                                        |
+| POST             | /imports/assets                                          | assets:write                         | csv, dryRun, planHash; asset rows matched by path                                                                |
+| GET              | /imports/assets/template                                 | assets:write                         | CSV header row of an asset import                                                                                |
+| POST             | /imports/parts                                           | inventory:write                      | csv, dryRun, planHash; part rows matched by SKU                                                                  |
+| GET              | /imports/parts/template                                  | inventory:write                      | CSV header row of a part import                                                                                  |
+| POST             | /planning/calculate                                      | planning:calculate                   | Full capacity plan input                                                                                         |
+| POST             | /planning/line                                           | planning:calculate                   | hours, stations, optional demand                                                                                 |
+| GET              | /summary                                                 | summary:read                         | Account totals                                                                                                   |
+| GET              | /audit                                                   | audit:read                           | limit, offset                                                                                                    |
+| GET              | /audit/verify                                            | audit:read                           | Recomputes the audit hash chain                                                                                  |
+| GET              | /audit/stream                                            | audit:read                           | after, limit, format (json, ndjson or cef)                                                                       |
+| GET/POST         | /alert-rules                                             | alerts:read / alerts:write           | limit, offset, assetId / rule fields                                                                             |
+| GET/PATCH/DELETE | /alert-rules/{id}                                        | alerts:read / alerts:write           | UUID / version and changed fields / version                                                                      |
+| GET              | /alerts                                                  | alerts:read                          | limit, offset, status, severity, assetId                                                                         |
+| GET/PATCH        | /alerts/{id}                                             | alerts:read / alerts:write           | UUID / status and version                                                                                        |
 
 Public routes outside v1: GET /api/health (liveness), GET /api/ready (database readiness), GET /api/openapi (specification). GET /api/metrics serves Prometheus metrics only to a scraper presenting the operator's FACTORYMIND_METRICS_TOKEN and answers 404 when none is configured. Readiness can initialize/apply migrations; liveness and OpenAPI do not open the database.
 
