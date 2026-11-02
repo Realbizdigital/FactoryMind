@@ -2,7 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Factory, LayoutDashboard, FileText, Workflow } from 'lucide-react';
+import {
+  Factory,
+  FileText,
+  Gauge,
+  LayoutDashboard,
+  Workflow,
+} from 'lucide-react';
 import {
   Sidebar,
   SidebarHeader,
@@ -26,6 +32,11 @@ const AppSidebar = () => {
     { href: '/dashboard/planning', label: 'Capacity Planning', icon: Factory },
     { href: '/dashboard/line', label: 'Line Bottlenecks', icon: Workflow },
     { href: '/dashboard/reporting', label: 'Reporting', icon: FileText },
+    {
+      href: '/dashboard/scorecard',
+      label: 'Maintenance Scorecard',
+      icon: Gauge,
+    },
   ];
 
   return (

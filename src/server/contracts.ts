@@ -7,6 +7,7 @@ import {
   MINIMUM_PERIODS,
   type DemandPeriod,
 } from '@/lib/stock-optimisation';
+import { scorecardPeriods } from '@/lib/scorecard';
 export const idSchema = z.string().uuid();
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 export const passwordSchema = z.string().min(12).max(128);
@@ -945,6 +946,13 @@ export const maintenanceCostFiltersSchema = z
     assetId: idSchema.optional(),
     since: z.string().datetime({ offset: true }).optional(),
     until: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+export const scorecardFiltersSchema = z
+  .object({
+    period: z.enum(scorecardPeriods).default('month'),
+    /** Any instant in the period to report; default now. */
+    at: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
 export const checklistPatchSchema = z

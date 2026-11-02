@@ -21586,6 +21586,181 @@
         "x-workspace-roles": ["admin", "planner", "technician"]
       }
     },
+    "/api/v1/reports/scorecard": {
+      "get": {
+        "operationId": "get_reports_scorecard",
+        "summary": "Maintenance KPI scorecard for a month or quarter against the one before",
+        "tags": ["Reports"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "type": "string",
+              "enum": ["month", "quarter"],
+              "default": "month"
+            },
+            "required": false,
+            "description": "UTC calendar month or quarter."
+          },
+          {
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Any instant in the period to report. Default: now. The period must have started."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MaintenanceScorecard"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Computes planned and reactive work, PM and schedule compliance, backlog size and age, work-request response, MTTR, MTBF, OEE, maintenance cost by type and asset, inventory value and turns, and stock-outs for the period and the one before, each with its definition, previous value, trend and status against a documented target band. A period still running is reported to now and compared with the same span of the period before. Integration tokens also need inventory:read and production:read (403 INSUFFICIENT_SCOPE otherwise). 400 INVALID_PERIOD for a period that has not started. Each workspace can open 20 scorecards a minute (429 RATE_LIMITED with Retry-After). Nothing is stored.",
+        "x-required-scope": "work-orders:read",
+        "x-additional-scopes": ["inventory:read", "production:read"],
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
     "/api/v1/imports/assets": {
       "post": {
         "operationId": "post_imports_assets",
@@ -22908,6 +23083,7 @@
         ],
         "description": "Sums the energy of a telemetry metric over the assets, from a cumulative counter (a drop is a reset whose stretch is left unmeasured) or power samples (trapezoidal rule), and the good units of the output assets' production runs, both spread over UTC days in proportion to time. A day is measured when every asset's readings cover all of it. Fits daily energy = b0 + b1 x good units by ordinary least squares over the measured baseline days and compares every measured day with its prediction interval, with the CUSUM of actual less expected energy and the reporting period's savings with their interval. Also needs production:read (403 INSUFFICIENT_SCOPE for a token without it). Reads at most the account's 100,000 telemetry samples and 20,000 runs; each workspace can run 20 analyses a minute (429 RATE_LIMITED with Retry-After). Nothing is stored.",
         "x-required-scope": "telemetry:read",
+        "x-additional-scopes": ["production:read"],
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
     },
@@ -31766,6 +31942,352 @@
           }
         },
         "required": ["items", "next", "head"],
+        "additionalProperties": false
+      },
+      "ScorecardWindow": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "For example \"October 2026\" or \"Q4 2026\"."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last instant of the window, inclusive."
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of the next period."
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "The window covers only the start of the period."
+          }
+        },
+        "required": ["label", "since", "until", "periodEnd", "partial"],
+        "additionalProperties": false
+      },
+      "ScorecardTarget": {
+        "type": "object",
+        "properties": {
+          "better": {
+            "type": "string",
+            "enum": ["higher", "lower", "within"]
+          },
+          "measure": {
+            "type": "string",
+            "enum": ["value", "change"],
+            "description": "change: the ranges apply to the percentage change from the previous period."
+          },
+          "good": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": ["number", "null"]
+              },
+              "max": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": ["min", "max"],
+            "additionalProperties": false,
+            "description": "On target; a null bound is open."
+          },
+          "watch": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": ["number", "null"]
+              },
+              "max": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": ["min", "max"],
+            "additionalProperties": false,
+            "description": "Contains good; values outside it are off target."
+          },
+          "basis": {
+            "type": "string",
+            "description": "Where the band comes from."
+          }
+        },
+        "required": ["better", "measure", "good", "watch", "basis"],
+        "additionalProperties": false
+      },
+      "ScorecardMetric": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "plannedWork",
+              "reactiveWork",
+              "pmCompliance",
+              "scheduleCompliance",
+              "backlogWeeks",
+              "backlogAge",
+              "requestResponse",
+              "mttr",
+              "mtbf",
+              "oee",
+              "maintenanceCost",
+              "inventoryValue",
+              "inventoryTurns",
+              "stockOuts"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "enum": ["work", "reliability", "cost", "stores"]
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "hours",
+              "days",
+              "weeks",
+              "money",
+              "turns",
+              "count"
+            ],
+            "description": "money is in the currency of unit costs and hourly rates; turns are per year."
+          },
+          "reference": {
+            "type": ["string", "null"],
+            "description": "The standard metric this one follows, such as SMRP planned work."
+          },
+          "definition": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ScorecardTarget"
+          },
+          "value": {
+            "type": ["number", "null"]
+          },
+          "previous": {
+            "type": ["number", "null"]
+          },
+          "change": {
+            "type": ["number", "null"],
+            "description": "value minus previous."
+          },
+          "trend": {
+            "type": ["string", "null"],
+            "enum": ["up", "down", "flat", null],
+            "description": "flat within 1% of the previous value."
+          },
+          "improving": {
+            "type": ["boolean", "null"],
+            "description": "Moved the better way or towards the good range; null when flat, not comparable, or for bands on the change."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["on-target", "watch", "off-target", "no-data"]
+          },
+          "note": {
+            "type": ["string", "null"],
+            "description": "Why there is no value or no status."
+          },
+          "facts": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "percent",
+                    "hours",
+                    "days",
+                    "weeks",
+                    "money",
+                    "turns",
+                    "count"
+                  ],
+                  "description": "money is in the currency of unit costs and hourly rates; turns are per year."
+                },
+                "current": {
+                  "type": ["number", "null"]
+                },
+                "previous": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["key", "label", "unit", "current", "previous"],
+              "additionalProperties": false
+            },
+            "description": "The figures behind the value, for both periods."
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "group",
+          "unit",
+          "reference",
+          "definition",
+          "target",
+          "value",
+          "previous",
+          "change",
+          "trend",
+          "improving",
+          "status",
+          "note",
+          "facts"
+        ],
+        "additionalProperties": false
+      },
+      "MaintenanceScorecard": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": ["month", "quarter"]
+          },
+          "current": {
+            "$ref": "#/components/schemas/ScorecardWindow"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ScorecardWindow"
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "onTarget": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
+              },
+              "watch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
+              },
+              "offTarget": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
+              },
+              "noData": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
+              }
+            },
+            "required": ["onTarget", "watch", "offTarget", "noData"],
+            "additionalProperties": false
+          },
+          "metrics": {
+            "type": "array",
+            "minItems": 14,
+            "maxItems": 14,
+            "items": {
+              "$ref": "#/components/schemas/ScorecardMetric"
+            }
+          },
+          "costs": {
+            "type": "object",
+            "properties": {
+              "byType": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "maintenanceType": {
+                      "type": "string",
+                      "enum": [
+                        "corrective",
+                        "preventive",
+                        "inspection",
+                        "unclassified"
+                      ]
+                    },
+                    "current": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "previous": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["maintenanceType", "current", "previous"],
+                  "additionalProperties": false
+                }
+              },
+              "byAsset": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "assetId": {
+                      "type": ["string", "null"],
+                      "format": "uuid",
+                      "description": "Null for work on no asset."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "current": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "previous": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["assetId", "name", "current", "previous"],
+                  "additionalProperties": false
+                },
+                "description": "Highest cost in the period first."
+              },
+              "assets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1001,
+                "description": "Assets (and work on no asset) with cost in either period."
+              }
+            },
+            "required": ["byType", "byAsset", "assets"],
+            "additionalProperties": false
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "period",
+          "current",
+          "previous",
+          "summary",
+          "metrics",
+          "costs",
+          "generatedAt"
+        ],
         "additionalProperties": false
       }
     }

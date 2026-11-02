@@ -61,6 +61,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Stock optimisation      | ABC/XYZ classes from the stock ledger; reorder points for a service level (normal or Poisson) and economic order quantities; apply reviewed ones      | One lead time and cost set per analysis; no pack sizes       |
 | Spreadsheet import      | Assets (as a tree, parents by path) and spare parts with opening stock from CSV; dry-run preview with per-row issues, all-or-nothing apply, templates | 1,000 rows per file; comma-separated CSV only; never deletes |
 | Maintenance cost        | Parts and labor booked to work orders; cost by order, asset and maintenance type                                                                      | Recorded costs and rates; not an accounting system           |
+| Maintenance scorecard   | 14 KPIs (SMRP where defined) for a month or quarter against the one before, with trend, target band and status; printable                             | Derived from recorded work; no custom targets or schedules   |
 | Accounts                | Invited registration, hashed passwords, TOTP two-factor authentication with recovery codes, session list and remote sign-out, password change         | No verification email, recovery email or SSO                 |
 | Teams                   | Shared workspaces with admin, planner, technician and viewer roles; one-time invitations; per-member audit attribution; optional mandatory two-factor | One workspace per owner account; no SSO or SCIM provisioning |
 | Audit stream            | Audit chain in order from a cursor as JSON, NDJSON or CEF for a SIEM; a reference collector that verifies the chain as it reads                       | Pull only, no syslog push; members get no hashes             |
@@ -194,6 +195,10 @@ UI lists show the newest 100 resources; recent telemetry shows 10 samples. The A
 ### Work requests
 
 Everyone in a workspace, viewers included, can report a problem in the **Work requests** panel: a few words, the equipment if known, where it is, how urgent and what they noticed, then **Report problem**. The request gets a number (WR-000001) and waits for triage, most urgent first, with the reporter's name. If an open request for the same equipment with the same title (ignoring case and punctuation) was reported in the last day, the report is refused with that request's number, so ten operators reporting one fault open one request; a reporting-only API token, which cannot read requests, is told only that the problem is already reported. Technicians, planners, admins and the owner choose a work order priority (urgent requests suggest high, normal medium, low low) and **Accept**, which opens a corrective work order linked to the request, or give a reason and **Decline**. Viewers see the queue and the decisions but cannot make them. **Accepted and declined requests** lists the 50 newest decided requests with who decided and why. Integrations can report with an API token that holds `requests:write`. An account keeps 1,000 open and 10,000 requests in all, and each person or token can report 30 times an hour. See the [rules and errors](docs/API.md#work-requests).
+
+### Maintenance scorecard
+
+**Maintenance Scorecard** in the sidebar puts the standard maintenance KPIs on one page for the active workspace, for every role. Choose a month or a quarter and one of the last 12 months or 8 quarters; the current one is shown to date and compared with the same days of the one before, a finished one with the whole period before it. Work management covers planned and reactive work, PM compliance, schedule compliance, backlog in weeks and its age, and how quickly work requests are decided; equipment reliability covers mean time to repair, mean time between failures and OEE; then come maintenance cost (with tables by type and by asset) and stores: inventory value, turns and stock-outs. Each metric shows its value, the previous value, the trend, its target and a status of on target, watch, off target or no data, with its definition, the SMRP metric it follows where one exists, the figures behind it and why a value is missing. Targets are reference points from common practice: repair time, failure interval, cost and stock value are judged by their change from the previous period, because the right level depends on the plant. **Print scorecard** prints the page without the dashboard around it. The figures come from the records FactoryMind keeps today: planned and reactive work are classed from the order type and how soon work began, compliance uses due dates and the backlog is counted in work orders. Each workspace can open 20 scorecards a minute. See the [definitions, targets and what each figure rests on](docs/API.md#maintenance-kpi-scorecard).
 
 ### Weibull life analysis
 
@@ -401,6 +406,7 @@ Limits are persisted in the database and shared by application processes using t
 | 20 stock analyses/minute      | Per workspace; applying recommendations is not counted   |
 | 20 energy analyses/minute     | Per workspace; refused requests are not counted          |
 | 30 audit stream pages/minute  | Per API token or signed-in person                        |
+| 20 scorecards/minute          | Per workspace                                            |
 
 Windows are fixed intervals. A 429 response includes Retry-After. Counters survive restarts; operators can prune expired windows with the retention command.
 
@@ -556,6 +562,7 @@ src/app/api/ready/          Database readiness
 src/app/api/openapi/        Public API specification
 src/app/api/metrics/        Opt-in, token-protected Prometheus metrics
 src/app/dashboard/line/     Offline production line bottleneck planner
+src/app/dashboard/scorecard/ Printable maintenance KPI scorecard
 src/components/dashboard/  Planners, reports, account and operational workspace UI
 src/components/ui/         UI primitives and split sidebar
 src/hooks/                 UI hooks

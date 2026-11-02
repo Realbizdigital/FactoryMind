@@ -384,6 +384,19 @@ try {
   });
   assert.equal(logged.data.totals.totalCost, 84);
   assert.equal((await request('/maintenance-costs')).data.totals.totalCost, 84);
+  // The scorecard reads the same records back: this month's cost and reactive repair,
+  // and OEE for the month the run started in, which may be the previous one.
+  const scorecard = await request('/reports/scorecard');
+  assert.equal(scorecard.response.status, 200);
+  const kpi = (card, key) => card.metrics.find((item) => item.key === key);
+  assert.equal(scorecard.data.metrics.length, 14);
+  assert.equal(kpi(scorecard.data, 'maintenanceCost').value, 84);
+  assert.equal(kpi(scorecard.data, 'reactiveWork').value, 100);
+  const runMonth = await request(
+    '/reports/scorecard?' +
+      new URLSearchParams({ at: production.data.startedAt })
+  );
+  assert.equal(kpi(runMonth.data, 'oee').value, 69.27);
   // Purchasing: draft from the reorder suggestion, place it, receive it into stock.
   const gasket = await request('/parts', {
     method: 'POST',
@@ -932,7 +945,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, energy performance, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, audit stream and collector, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, energy performance, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, maintenance scorecard, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, audit stream and collector, webhooks, team roles and attribution, security posture, work requests and triage, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {
