@@ -14,6 +14,7 @@ function sourceFiles(directory: string): string[] {
 }
 it('documents every literal environment variable used by application and test runners', () => {
   const example = readFileSync('.env.example', 'utf8');
+  const reference = readFileSync('docs/ENVIRONMENT.md', 'utf8');
   const names = new Set<string>();
   for (const filename of [
     ...sourceFiles('src'),
@@ -21,18 +22,22 @@ it('documents every literal environment variable used by application and test ru
     'playwright.config.ts',
   ]) {
     for (const match of readFileSync(filename, 'utf8').matchAll(
-      /process\.env\.([A-Z][A-Z0-9_]*)/g
+      /\b(?:process\.)?env\.([A-Z][A-Z0-9_]*)/g
     ))
       names.add(match[1]);
   }
   names.add('SESSION_HOURS');
   names.add('FACTORYMIND_REGISTRATION_TOKEN');
   names.add('FACTORYMIND_REGISTRATION_TOKEN_FILE');
-  for (const name of names)
+  for (const name of names) {
     expect(
       example,
       `Document ${name}, including runner-managed variables as comments`
     ).toContain(name);
+    expect(reference, `Describe ${name} in docs/ENVIRONMENT.md`).toContain(
+      `| ${name} `
+    );
+  }
   expect(example).not.toMatch(/^NODE_ENV=development$/m);
   expect(example).not.toMatch(
     /^FACTORYMIND_(?:BROWSER_DIRECTORY|SMOKE_INVITATION)=.+$/m

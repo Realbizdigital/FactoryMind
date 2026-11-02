@@ -1,87 +1,29 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   analyzeGrowth,
   expectedFailures,
   failureIntensity,
 } from '@/lib/reliability-growth';
-import { backendFixture } from '@/test/backend-fixtures';
-import { growthFiltersSchema } from './contracts';
-import {
-  GROWTH_PLOT_POINTS,
-  reliabilityGrowth,
-  weibullAnalysis,
-} from './operations';
+import { GROWTH_PLOT_POINTS, weibullAnalysis } from './operations';
 import { LIFE_ORDER_LIMIT } from './operations/service-lives';
 import { ApiError } from './errors';
+import {
+  asset,
+  at,
+  DAY,
+  fixture,
+  growth,
+  HOUR,
+  iso,
+  order,
+  setupReliabilityGrowthFixture,
+  start,
+  window,
+} from './reliability-growth.fixtures';
 
-let fixture: Awaited<ReturnType<typeof backendFixture>>;
-const HOUR = 3600000;
-const DAY = 86400000;
-beforeEach(async () => {
-  fixture = await backendFixture();
-  vi.spyOn(console, 'info').mockImplementation(() => {});
-});
-afterEach(() => {
-  fixture.db.close();
-  vi.restoreAllMocks();
-});
-const iso = (time: number) => new Date(time).toISOString();
-const start = Date.parse('2025-01-01T00:00:00.000Z');
-const at = (hours: number) => start + Math.round(hours * HOUR);
-/** An asset registered `hours` after the start. */
-function asset(name: string, equipmentType = 'Pump', hours = 0, userId = '') {
-  const id = randomUUID();
-  fixture.db
-    .prepare(
-      "INSERT INTO assets (id, user_id, name, equipment_type, location, status, version, created_at, updated_at) VALUES (?, ?, ?, ?, '', 'active', 1, ?, ?)"
-    )
-    .run(
-      id,
-      userId || fixture.alice.id,
-      name,
-      equipmentType,
-      iso(at(hours)),
-      iso(at(hours))
-    );
-  return id;
-}
-/** A completed order on the asset's account, reported (or, when planned, started) and completed at these hours. */
-function order(
-  assetId: string,
-  maintenanceType: string | null,
-  reported: number,
-  completed = reported,
-  problemCode: string | null = null
-) {
-  fixture.db
-    .prepare(
-      "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, maintenance_type, problem_code, started_at, completed_at, version, created_at, updated_at) VALUES (?, (SELECT user_id FROM assets WHERE id = ?), ?, 'Seeded', '', 'medium', 'completed', ?, ?, ?, ?, 1, ?, ?)"
-    )
-    .run(
-      randomUUID(),
-      assetId,
-      assetId,
-      maintenanceType,
-      problemCode,
-      iso(at(reported)),
-      iso(at(completed)),
-      iso(at(reported)),
-      iso(at(completed))
-    );
-}
-const growth = (query: Record<string, string>) =>
-  reliabilityGrowth(
-    fixture.db,
-    fixture.alice.id,
-    growthFiltersSchema.parse(query),
-    fixture.now()
-  );
-const window = (hours: number) => ({
-  since: iso(start),
-  until: iso(at(hours)),
-});
+setupReliabilityGrowthFixture();
 
 describe('reliability growth', () => {
   it('puts the failures of every asset in scope on one operating-time axis', () => {
@@ -443,149 +385,5 @@ describe('reliability growth', () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).code).toBe('INVALID_DATE_RANGE');
     }
-  });
-});
-
-describe('GET /reliability/growth', () => {
-  const PASSWORD = 'Test-only-password-2026';
-  async function data(response: Response | Promise<Response>) {
-    const value = await response;
-    expect(value.status, await value.clone().text()).toBeLessThan(300);
-    return (await value.json()).data;
-  }
-  const get = (query: string, cookie?: string) =>
-    fixture.request('/reliability/growth?' + query, { cookie });
-  /** A pump that failed at 100, 350, 680 and 1280 hours. */
-  function pump(userId = '') {
-    const id = asset('Pump', 'Pump', 0, userId);
-    for (const hours of [100, 350, 680, 1280]) order(id, 'corrective', hours);
-    return id;
-  }
-
-  it('answers the analysis with the documented defaults', async () => {
-    const id = pump();
-    const query = new URLSearchParams({ assetId: id, ...window(2000) });
-    const report = await data(get(query.toString()));
-    expect(report).toEqual(
-      reliabilityGrowth(
-        fixture.db,
-        fixture.alice.id,
-        growthFiltersSchema.parse(Object.fromEntries(query)),
-        fixture.now()
-      )
-    );
-    expect(report).toMatchObject({
-      status: 'fitted',
-      confidence: 0.9,
-      data: { failures: 4, operatingHours: 2000 },
-      projection: { days: 30, operatingHours: 720 },
-    });
-    const tuned = await data(
-      get(`${query}&confidence=0.99&horizonDays=366&problemCode=LEAK`)
-    );
-    expect(tuned).toMatchObject({
-      confidence: 0.99,
-      scope: { problemCode: 'LEAK' },
-      data: { failures: 0 },
-      status: 'insufficient-data',
-    });
-    // The whole workspace is the default scope.
-    expect((await data(get(''))).scope).toEqual({
-      assetId: null,
-      equipmentType: null,
-      problemCode: null,
-      assets: 1,
-    });
-  });
-
-  it('validates the scope, window, confidence and horizon', async () => {
-    const id = pump();
-    for (const query of [
-      `assetId=${id}&equipmentType=Pump`,
-      'equipmentType=',
-      'assetId=not-a-uuid',
-      'problemCode=a',
-      'confidence=0.85',
-      'confidence=90',
-      'horizonDays=0',
-      'horizonDays=367',
-      'horizonDays=1.5',
-      'horizonDays=x',
-      'since=yesterday',
-      'ages=100',
-      'unknown=1',
-    ]) {
-      const response = await get(query);
-      expect(response.status, query).toBe(400);
-      expect((await response.json()).error.code, query).toBe(
-        'VALIDATION_ERROR'
-      );
-    }
-    const backwards = await get(
-      `since=${iso(fixture.now())}&until=${iso(fixture.now() - HOUR)}`
-    );
-    expect(backwards.status).toBe(400);
-    expect((await backwards.json()).error.code).toBe('INVALID_DATE_RANGE');
-  });
-
-  it('keeps accounts apart and requires the work-orders:read scope', async () => {
-    const id = pump();
-    pump(fixture.bob.id);
-    const foreign = await get(`assetId=${id}`, fixture.bob.cookie);
-    expect(foreign.status).toBe(404);
-    expect((await foreign.json()).error.code).toBe('NOT_FOUND');
-    // Bob's workspace holds only his own pump.
-    const own = await data(get('', fixture.bob.cookie));
-    expect(own.scope.assets).toBe(1);
-    expect(own.data.failures).toBe(4);
-    const mint = async (scopes: string[]) =>
-      (
-        await data(
-          fixture.request('/auth/tokens', {
-            method: 'POST',
-            body: {
-              name: scopes.join(' '),
-              password: PASSWORD,
-              scopes,
-              expiresInDays: 1,
-            },
-          })
-        )
-      ).secret as string;
-    const as = (secret: string) =>
-      fixture.request(`/reliability/growth?assetId=${id}`, {
-        cookie: '',
-        origin: '',
-        headers: { Authorization: 'Bearer ' + secret },
-      });
-    const denied = await as(await mint(['assets:read', 'work-orders:write']));
-    expect(denied.status).toBe(403);
-    expect((await denied.json()).error.code).toBe('INSUFFICIENT_SCOPE');
-    const allowed = await as(await mint(['work-orders:read']));
-    expect(allowed.status).toBe(200);
-    expect((await allowed.json()).data.data.failures).toBe(4);
-  });
-
-  it('lets every workspace role read the owner’s history', async () => {
-    pump();
-    const invitation = await data(
-      fixture.request('/account/team/invitations', {
-        method: 'POST',
-        body: { role: 'viewer', expiresInDays: 3 },
-      })
-    );
-    const bob = (path: string, body: unknown) =>
-      data(
-        fixture.request(path, {
-          method: 'POST',
-          cookie: fixture.bob.cookie,
-          body,
-        })
-      );
-    await bob('/account/memberships/accept', { code: invitation.code });
-    await bob('/account/memberships/active', { workspaceId: fixture.alice.id });
-    const report = await data(get('equipmentType=Pump', fixture.bob.cookie));
-    expect(report.scope.assets).toBe(1);
-    expect(report.data.failures).toBe(4);
   });
 });

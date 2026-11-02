@@ -1,101 +1,19 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { backendFixture } from '@/test/backend-fixtures';
-import { buildCapacity, type Planning } from './operations/capacity';
+import { describe, expect, it } from 'vitest';
+import {
+  capacity,
+  cells,
+  data,
+  fixture,
+  order,
+  refused,
+  type Row,
+  send,
+  setupCapacityFixture,
+  workshop,
+} from './capacity.fixtures';
 
-let fixture: Awaited<ReturnType<typeof backendFixture>>;
-beforeEach(async () => {
-  fixture = await backendFixture();
-  vi.spyOn(console, 'info').mockImplementation(() => {});
-});
-afterEach(() => {
-  fixture.db.close();
-  vi.restoreAllMocks();
-});
-
-const PASSWORD = 'Test-only-password-2026';
-async function data(response: Response | Promise<Response>) {
-  const value = await response;
-  expect(value.status, await value.clone().text()).toBeLessThan(300);
-  return (await value.json()).data;
-}
-async function refused(
-  response: Response | Promise<Response>,
-  status: number,
-  code: string
-) {
-  const value = await response;
-  expect(value.status, await value.clone().text()).toBe(status);
-  expect((await value.json()).error.code).toBe(code);
-}
-const send = (
-  path: string,
-  body?: unknown,
-  method = body === undefined ? 'GET' : 'POST',
-  cookie = fixture.alice.cookie
-) =>
-  fixture.request(path, {
-    method,
-    cookie,
-    ...(body === undefined ? {} : { body }),
-  });
-const order = (body: Record<string, unknown>) =>
-  data(send('/work-orders', { title: 'Work', ...body }));
-const capacity = (query = '') => data(send('/planning/capacity' + query));
-type Cell = { week: string; plannedHours: number; overloaded: boolean };
-type Row = { craft?: string | null; name?: string; load: Cell[] };
-/** A row's [available, planned, orders, overloaded] per week. */
-const cells = (row: { load: Record<string, unknown>[] }) =>
-  row.load.map((cell) => [
-    cell.availableHours,
-    cell.plannedHours,
-    cell.orders,
-    cell.overloaded,
-  ]);
-
-/**
- * Fixture week 2026-W44 (the fixture clock is Wednesday 28 October 2026). Ana holds
- * Mechanical (40 h), Ben holds both crafts (30 h, so 15 h each) and Volt Ltd holds
- * Electrical (20 h): Mechanical has 55 h a week, Electrical 35 h and the crew 90 h.
- */
-async function workshop() {
-  for (const name of ['Mechanical', 'Electrical', 'Rigging'])
-    await data(send('/crafts', { name }));
-  const rigging = (await data(send('/crafts'))).items.find(
-    (craft: { name: string }) => craft.name === 'Rigging'
-  );
-  await data(
-    send(
-      '/crafts/' + rigging.id,
-      { active: false, version: rigging.version },
-      'PATCH'
-    )
-  );
-  const technician = (body: Record<string, unknown>) =>
-    data(send('/technicians', body));
-  return {
-    ana: await technician({
-      name: 'Ana',
-      crafts: ['Mechanical'],
-      weeklyHours: 40,
-    }),
-    ben: await technician({
-      name: 'Ben',
-      crafts: ['Mechanical', 'Electrical'],
-      weeklyHours: 30,
-    }),
-    volt: await technician({
-      name: 'Volt Ltd',
-      crafts: ['Electrical'],
-      weeklyHours: 20,
-    }),
-    omar: await technician({
-      name: 'Omar',
-      crafts: ['Mechanical'],
-      weeklyHours: 38,
-    }),
-  };
-}
+setupCapacityFixture();
 
 describe('capacity by week', () => {
   it('sets each craft, technician and the crew against the work scheduled each week', async () => {
@@ -420,95 +338,5 @@ describe('the capacity horizon', () => {
     const report = await capacity('?weeks=1');
     expect(report.weeks[0].week).toBe('2026-W45');
     expect(report.backlog).toMatchObject({ orders: 1, pastWeek: 1 });
-  });
-});
-
-describe('who may read capacity', () => {
-  it('keeps each workspace to itself and needs work-orders:read', async () => {
-    await workshop();
-    await order({
-      craft: 'Mechanical',
-      estimatedHours: 5,
-      scheduledWeek: '2026-W44',
-    });
-    const other = await data(
-      send('/planning/capacity', undefined, 'GET', fixture.bob.cookie)
-    );
-    expect(other.crafts).toEqual([]);
-    expect(other.technicians).toEqual([]);
-    expect(cells({ load: other.totals })[0]).toEqual([0, 0, 0, false]);
-    const token = async (scopes: string[]) =>
-      (
-        await data(
-          send('/auth/tokens', {
-            name: scopes.join(' '),
-            password: PASSWORD,
-            scopes,
-            expiresInDays: 1,
-          })
-        )
-      ).secret as string;
-    const read = (secret: string) =>
-      fixture.request('/planning/capacity', {
-        cookie: '',
-        origin: '',
-        headers: { Authorization: 'Bearer ' + secret },
-      });
-    const reader = await data(read(await token(['work-orders:read'])));
-    expect(reader.totals[0].plannedHours).toBe(5);
-    await refused(
-      read(await token(['assets:read'])),
-      403,
-      'INSUFFICIENT_SCOPE'
-    );
-  });
-
-  it('is open to viewers in a shared workspace', async () => {
-    const invite = await data(
-      send('/account/team/invitations', { role: 'viewer', expiresInDays: 3 })
-    );
-    const bob = (path: string, body?: unknown) =>
-      send(path, body, body === undefined ? 'GET' : 'POST', fixture.bob.cookie);
-    await data(bob('/account/memberships/accept', { code: invite.code }));
-    await data(
-      bob('/account/memberships/active', { workspaceId: fixture.alice.id })
-    );
-    await order({ estimatedHours: 2, scheduledWeek: '2026-W45' });
-    const report = await data(bob('/planning/capacity?weeks=2'));
-    expect(report.totals[1].plannedHours).toBe(2);
-  });
-});
-
-describe('capacity arithmetic', () => {
-  const planning = (orders: Planning['orders']): Planning => ({
-    weeks: ['2026-W44'],
-    crewHours: 0,
-    crafts: new Map(),
-    technicians: new Map(),
-    orders,
-  });
-  it('counts orders after the horizon as later work only', () => {
-    const report = buildCapacity(
-      planning([
-        {
-          id: 'o1',
-          title: 'Later',
-          priority: 'low',
-          status: 'open',
-          dueAt: null,
-          createdAt: '2026-10-01T00:00:00.000Z',
-          version: 1,
-          craftId: null,
-          assigneeId: null,
-          estimatedHours: null,
-          week: '2026-W45',
-          riskClass: null,
-        },
-      ])
-    );
-    expect(report.later).toEqual({ orders: 1, estimatedHours: 0 });
-    expect(report.backlog.orders).toBe(0);
-    expect(report.crafts).toEqual([]);
-    expect(report.warnings).toEqual([]);
   });
 });

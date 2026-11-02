@@ -1,0 +1,293 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { randomUUID } from 'node:crypto';
+
+test('account workspace registers assets, stores telemetry and manages work orders', async ({
+  page,
+  request,
+}) => {
+  const email = `browser-${randomUUID()}@example.test`;
+  const password = 'Browser-test-only-password-2026';
+  const result = await request.post('/api/v1/auth/register', {
+    headers: { Origin: 'http://127.0.0.1:9310' },
+    data: {
+      name: 'Browser fixture',
+      email,
+      password,
+      registrationToken: 'browser-disposable-invitation-2026',
+    },
+  });
+  expect(result.status()).toBe(201);
+  await page.goto('/dashboard/account');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Signed in as Browser fixture')).toBeVisible();
+  await page.getByRole('link', { name: 'Open server workspace' }).click();
+  await page.getByLabel('Asset name').fill('Browser motor');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Motor');
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(page.getByRole('status')).toContainText('Asset registered.');
+  await page.getByLabel('Asset name').fill('Browser bearing');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Bearing');
+  await page
+    .getByLabel('Parent asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(
+    page.getByRole('list', { name: 'Assets under Browser motor' })
+  ).toContainText('Browser bearing');
+  await page
+    .getByLabel('Monitored asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Rule name').fill('Hot motor');
+  await page
+    .getByLabel('Reading key', { exact: true })
+    .fill('temperature_celsius');
+  await page.getByLabel('Threshold').fill('70');
+  await page.getByLabel('Severity').selectOption('critical');
+  await page.getByRole('button', { name: 'Create alert rule' }).click();
+  await expect(page.getByRole('status')).toContainText('Alert rule created.');
+  await page
+    .getByLabel('Telemetry asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByRole('button', { name: 'Store sample' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Telemetry sample stored.'
+  );
+  await expect(
+    page.getByText('Active critical alerts').locator('..')
+  ).toContainText('1');
+  await expect(
+    page.getByText(/Hot motor on Browser motor \(open\)/)
+  ).toBeVisible();
+  const workspaceAudit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(workspaceAudit.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Acknowledge' }).click();
+  await expect(page.getByRole('status')).toContainText('Alert updated.');
+  await page.getByRole('button', { name: 'Load summary' }).click();
+  await expect(page.getByRole('table')).toContainText('75');
+  await page.getByLabel('Work order title').fill('Inspect browser motor');
+  await page
+    .getByLabel('Related asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(
+    page.getByText('Inspect browser motor', { exact: true })
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Start work' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Complete', exact: true })
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole('button', { name: 'Complete', exact: true })
+  ).toBeVisible();
+  await page.getByLabel('Planned task').fill('Grease browser motor');
+  await page
+    .getByLabel('Scheduled asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Repeat every (days)').fill('7');
+  await page.getByLabel('Open this many days early').fill('2');
+  const firstDue = new Date(
+    Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000
+  )
+    .toISOString()
+    .slice(0, 16);
+  await page.getByLabel('First due (your timezone)').fill(firstDue);
+  await page.getByRole('button', { name: 'Create schedule' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Maintenance schedule created.'
+  );
+  await page.getByRole('button', { name: 'Generate due work orders' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    '1 work order generated.'
+  );
+  // The schedule entry plus the work order it generated.
+  await expect(
+    page.getByText('Grease browser motor', { exact: true })
+  ).toHaveCount(2);
+  await page.getByRole('button', { name: 'Calculate reliability' }).click();
+  // The started inspection order and the generated preventive order.
+  await expect(page.getByText('Active backlog').locator('..')).toHaveText(
+    'Active backlog2'
+  );
+  const local = (offset: number) =>
+    new Date(Date.now() + offset - new Date().getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  await page
+    .getByLabel('Producing asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Run start (your timezone)').fill(local(-9 * 3600000));
+  await page.getByLabel('Run end (your timezone)').fill(local(-3600000));
+  await page.getByLabel('Planned production minutes').fill('480');
+  await page.getByLabel('Downtime minutes').fill('60');
+  await page.getByLabel('Ideal cycle time (s/unit)').fill('30');
+  await page.getByLabel('Total units produced').fill('700');
+  await page.getByLabel('Good units').fill('665');
+  await page
+    .getByLabel('Downtime reasons (one "Reason: minutes" per line)')
+    .fill('Changeover: 45');
+  await page.getByRole('button', { name: 'Record production run' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Production run recorded.'
+  );
+  await expect(page.getByText(/OEE 69\.27%/)).toBeVisible();
+  await page.getByRole('button', { name: 'Calculate OEE' }).click();
+  await expect(
+    page.getByRole('table').filter({ hasText: 'Downtime by reason' })
+  ).toContainText('Unclassified');
+  await page.getByLabel('SKU', { exact: true }).fill('BRG-6204');
+  await page.getByLabel('Part name').fill('Bearing 6204');
+  await page.getByLabel('Unit cost', { exact: true }).fill('10');
+  await page.getByLabel('Opening quantity').fill('6');
+  await page.getByLabel('Reorder point', { exact: true }).fill('4');
+  await page.getByLabel('Reorder quantity', { exact: true }).fill('10');
+  await page.getByRole('button', { name: 'Add part' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Part added.' })
+  ).toBeVisible();
+  await page
+    .getByText('Parts, labor and cost for Inspect browser motor')
+    .click();
+  const panel = page.locator('details').filter({
+    hasText: 'Parts, labor and cost for Inspect browser motor',
+  });
+  await expect(panel).toContainText('Total 0');
+  await panel
+    .getByLabel('Part to book')
+    .selectOption({ label: 'BRG-6204 (6 each)' });
+  await panel.getByLabel('Part quantity').fill('3');
+  await panel.getByRole('button', { name: 'Book parts' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Parts issued.' })
+  ).toBeVisible();
+  await panel.getByLabel('Technician').fill('Ana');
+  await panel.getByLabel('Hours worked').fill('2');
+  await panel.getByLabel('Hourly rate').fill('40');
+  await panel.getByRole('button', { name: 'Log labor' }).click();
+  await expect(panel).toContainText('Total 110: parts 30, labor 80 for 2 h.');
+  await expect(page.getByRole('note')).toContainText(
+    '1 at or below the reorder point: BRG-6204.'
+  );
+  await page
+    .getByLabel('Supplier for the reorder draft')
+    .fill('Browser bearings');
+  await page
+    .getByRole('button', { name: 'Draft order from reorder suggestions' })
+    .click();
+  await expect(
+    page.getByRole('status').filter({
+      hasText: 'Drafted PO-000001 with 1 line from the reorder suggestions.',
+    })
+  ).toBeVisible();
+  // A second draft from the same suggestions would order the bearing twice.
+  await page.getByLabel('Supplier for the reorder draft').fill('Second source');
+  await page
+    .getByRole('button', { name: 'Draft order from reorder suggestions' })
+    .click();
+  await expect(
+    page.getByRole('alert').filter({
+      hasText:
+        'Every part that needs ordering is already on an open draft (PO-000001).',
+    })
+  ).toBeVisible();
+  await page.getByText('PO-000001 from Browser bearings: Draft').click();
+  await expect(
+    page.getByLabel('Quantity of BRG-6204 on PO-000001')
+  ).toHaveValue('10');
+  await page.getByRole('button', { name: 'Place order PO-000001' }).click();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'PO-000001 placed with Browser bearings.' })
+  ).toBeVisible();
+  await expect(page.getByRole('note')).toContainText(
+    'Nothing needs reordering. 1 covered by open purchase orders: BRG-6204.'
+  );
+  await page
+    .getByRole('button', { name: 'Post receipt for PO-000001' })
+    .click();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'PO-000001 received in full; stock updated.' })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('row').filter({ hasText: 'BRG-6204' })
+  ).toContainText('13 each');
+  await page.getByText('Checklist for Inspect browser motor').click();
+  const checklist = page.locator('details').filter({
+    hasText: 'Checklist for Inspect browser motor',
+  });
+  await checklist.getByLabel('New checklist step').fill('Lock out motor');
+  await checklist.getByRole('button', { name: 'Add step' }).click();
+  await expect(checklist).toContainText('(0 of 1 done, 1 required open)');
+  // The box follows the saved state, so it ticks once the server confirms the step;
+  // check() would fail when the re-render lands after its own state check.
+  await checklist.getByLabel('Lock out motor').click();
+  await expect(checklist).toContainText('(1 of 1 done)');
+  await expect(checklist.getByLabel('Lock out motor')).toBeChecked();
+  const productionAudit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(productionAudit.violations).toEqual([]);
+  await page.goto('/dashboard/account');
+  await page.getByLabel('Integration name').fill('Browser collector');
+  await page
+    .getByLabel('Restrict to asset')
+    .selectOption({ label: 'Browser motor' });
+  await page.getByLabel('Confirm current password').fill(password);
+  await page.getByRole('button', { name: 'Create API token' }).click();
+  await expect(page.getByLabel('New API token')).toHaveAttribute(
+    'type',
+    'password'
+  );
+  await expect(page.getByLabel('New API token')).toHaveValue(/^fmk_/);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    'fmk_'
+  );
+  await page.getByRole('button', { name: 'Forget displayed token' }).click();
+  await page.getByRole('button', { name: 'Revoke all API tokens' }).click();
+  await page.getByRole('button', { name: 'Confirm revocation' }).click();
+  await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
+  await page.getByLabel('Webhook name').fill('Browser receiver');
+  await page
+    .getByLabel('Endpoint URL')
+    .fill('https://factorymind-browser.invalid/hook');
+  await page.getByLabel('Work order completed').check();
+  await page.getByLabel('Current password for webhooks').fill(password);
+  await page.getByRole('button', { name: 'Create webhook' }).click();
+  await expect(page.getByLabel('Webhook signing secret')).toHaveValue(
+    /^whsec_/
+  );
+  await page
+    .getByRole('button', { name: 'Send test event to Browser receiver' })
+    .click();
+  // The .invalid host never resolves, so the attempt is reported and retried later.
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Test event not delivered' })
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Forget displayed secret' }).click();
+  await page.getByLabel('Role for the new member').selectOption('viewer');
+  await page.getByRole('button', { name: 'Create invitation' }).click();
+  await expect(page.getByLabel('New invitation code')).toHaveValue(/^fmi_/);
+  await expect(
+    page.getByRole('list', { name: 'Pending invitations' })
+  ).toContainText('viewer invitation');
+  await page.getByRole('button', { name: 'Forget displayed code' }).click();
+  await page.getByRole('button', { name: 'Refresh security posture' }).click();
+  await expect(page.getByText('Security posture checked again.')).toBeVisible();
+  const findings = page.getByRole('list', { name: 'Security findings' });
+  await expect(findings).toContainText(
+    'The workspace owner has no two-factor authentication'
+  );
+  await expect(page.getByText(/^Score \d+ of 100$/)).toBeVisible();
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(results.violations).toEqual([]);
+});

@@ -21,10 +21,13 @@ Copy .env.example to .env.local for npm-based development. The default Docker Co
 | FACTORYMIND_PORT                         | 9002                           | Compose host port; update APP_ORIGIN if changing it                                                                        |
 | FACTORYMIND_REGISTRATION_SECRET_PATH     | unset                          | Host file path used only by the explicit Compose secrets overlay                                                           |
 | NEXT_TELEMETRY_DISABLED                  | 1 in container                 | Disables Next.js telemetry                                                                                                 |
-| NODE_ENV                                 | Next.js / test runner          | Framework runtime mode; do not force development in a production env file                                                  |
-| CI                                       | CI provider                    | Makes browser tests reject focused tests and enables bounded retries                                                       |
-| FACTORYMIND_BROWSER_DIRECTORY            | browser runner                 | Disposable directory created and removed by test:e2e; never configure in production                                        |
-| FACTORYMIND_SMOKE_INVITATION             | isolated external smoke runner | Test invitation matching the isolated smoke server; internal smoke runs generate their own                                 |
+| NODE_ENV                                 | runtime                        | Set by the runtime: development in `npm run dev`, test in Vitest, production in builds, the container and smoke            |
+| CI                                       | CI provider                    | Set by the CI provider; makes browser tests reject focused tests and enables bounded retries                               |
+| FACTORYMIND_BROWSER_DIRECTORY            | browser runner                 | Browser server database directory that `npm run test:e2e` creates and removes; never configure it                          |
+| FACTORYMIND_SMOKE_INVITATION             | isolated external smoke runner | Registration token of the server `smoke.mjs --url` checks; runs without `--url` generate their own                         |
+| FACTORYMIND_TOKEN                        | audit collector                | Token with only audit:read for `scripts/audit-collector.mjs`; never read by the application                                |
+
+CI and NODE_ENV are set by the runtime (the CI provider, Next.js, the container image and the test runners), so neither belongs in an env file. The test-runner controls are set by `npm run test:e2e` and the smoke runner, never in production.
 
 ## File-mounted secrets
 
