@@ -237,6 +237,44 @@ describe('part import planning', () => {
       { row: 2, field: 'unit_cost', message: 'Use at most 1,000,000,000.' },
     ]);
   });
+
+  it('refuses long numeric cells before matching them, in linear time', () => {
+    const longest = '1.' + '0'.repeat(30);
+    const report = run(
+      csv(
+        'sku,name,reorder_point',
+        `P-1,Pump,${longest}`,
+        `P-2,Pump,${longest}0`,
+        `P-3,Pump,-${'9'.repeat(32)}`
+      )
+    );
+    expect(report.issues).toEqual([
+      {
+        row: 3,
+        field: 'reorder_point',
+        message: 'Use a number of at most 32 characters.',
+      },
+      {
+        row: 4,
+        field: 'reorder_point',
+        message: 'Use a number of at most 32 characters.',
+      },
+    ]);
+    // A cell of digits that fails to match at its end used to take quadratic time
+    // (100,000 digits blocked the server for ten seconds).
+    const started = performance.now();
+    const digits = run(
+      csv('sku,name,unit_cost', `P-1,Pump,${'1'.repeat(100000)}x`)
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(digits.issues).toEqual([
+      {
+        row: 2,
+        field: 'unit_cost',
+        message: 'Use a number of at most 32 characters.',
+      },
+    ]);
+  });
 });
 
 describe('part import limits and concurrency', () => {

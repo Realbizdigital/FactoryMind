@@ -454,21 +454,21 @@ Windows are fixed intervals. A 429 response includes Retry-After. Counters survi
 
 ## Validation and concurrency
 
-| Input / resource       | Limit                                                           |
-| ---------------------- | --------------------------------------------------------------- |
-| Report title / summary | 120 / 2000 characters                                           |
-| Server reports         | 5000 per account                                                |
-| Browser reports        | Newest 200 per browser/origin                                   |
-| Browser import         | 1-200 validated records and bounded JSON body                   |
-| Assets                 | 1000 per account                                                |
-| CSV import             | 1000 rows and 500,000 characters per file; 500 issues listed    |
-| Work orders            | 5000 per account; descriptions at most 4000 characters          |
-| Telemetry storage      | 100000 samples per account before pruning                       |
-| Telemetry batch        | 1-100 samples, each with 1-64 named finite readings             |
-| Telemetry timestamp    | Past 366 days through five minutes in the future                |
-| Telemetry values       | Finite numbers from -1e12 to 1e12                               |
-| Pagination             | Limit 1-100; offset 0-10000                                     |
-| HTTP JSON              | Endpoint-specific streamed byte limits, not just Content-Length |
+| Input / resource       | Limit                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| Report title / summary | 120 / 2000 characters                                                                     |
+| Server reports         | 5000 per account                                                                          |
+| Browser reports        | Newest 200 per browser/origin                                                             |
+| Browser import         | 1-200 validated records and bounded JSON body                                             |
+| Assets                 | 1000 per account                                                                          |
+| CSV import             | 1000 rows and 500,000 characters per file; numbers up to 32 characters; 500 issues listed |
+| Work orders            | 5000 per account; descriptions at most 4000 characters                                    |
+| Telemetry storage      | 100000 samples per account before pruning                                                 |
+| Telemetry batch        | 1-100 samples, each with 1-64 named finite readings                                       |
+| Telemetry timestamp    | Past 366 days through five minutes in the future                                          |
+| Telemetry values       | Finite numbers from -1e12 to 1e12                                                         |
+| Pagination             | Limit 1-100; offset 0-10000                                                               |
+| HTTP JSON              | Endpoint-specific streamed byte limits, not just Content-Length                           |
 
 PATCH and report DELETE requests require the last-read positive integer version. Edits increment it. Stale edits/deletes return 409 and preserve current data. Reload and reconcile rather than blindly retrying.
 

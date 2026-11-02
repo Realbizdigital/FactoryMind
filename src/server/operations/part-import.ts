@@ -73,8 +73,28 @@ const IMPORTED = { source: 'import' };
 // SKUs are unique under SQLite's NOCASE, which folds only ASCII letters.
 const skuKey = (sku: string) =>
   sku.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-/** A number as a spreadsheet writes it (12.5, -3, 1E+06), without grouping or symbols. */
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+/**
+ * A number as a spreadsheet writes it (12.5, -3, 1E+06), without grouping or symbols. The
+ * digits after a decimal point can only follow the point, never the digits before it, so
+ * a failed match takes time linear in the text rather than quadratic.
+ */
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+/**
+ * Characters of a numeric cell. Spreadsheets write at most 17 significant digits with a
+ * sign, point and exponent, so longer cells are refused before any pattern sees them.
+ */
+const NUMBER_LENGTH = 32;
+const NOT_A_NUMBER =
+  'Use a plain number such as 12.5, without thousands separators or currency symbols.';
+
+/** Why a numeric cell is not a plain number, or null when it is one. */
+function numberIssue(text: string) {
+  if (text.length > NUMBER_LENGTH)
+    return `Use a number of at most ${NUMBER_LENGTH} characters.`;
+  return NUMBER.test(text) && Number.isFinite(Number(text))
+    ? null
+    : NOT_A_NUMBER;
+}
 
 /** Every part of the account by SKU; at most PART_LIMIT. */
 function storedParts(db: DatabaseSync, userId: string) {
@@ -103,15 +123,9 @@ function readFields(line: ImportLine<Column>) {
   for (const column of Object.keys(FIELDS) as (keyof typeof FIELDS)[]) {
     const text = line.values[column];
     if (!text) continue;
-    if (
-      NUMBERS.has(column) &&
-      !(NUMBER.test(text) && Number.isFinite(Number(text)))
-    ) {
-      flag(
-        line,
-        column,
-        'Use a plain number such as 12.5, without thousands separators or currency symbols.'
-      );
+    const issue = NUMBERS.has(column) ? numberIssue(text) : null;
+    if (issue) {
+      flag(line, column, issue);
       continue;
     }
     const parsed = partSchema.shape[FIELDS[column]].safeParse(
