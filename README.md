@@ -94,7 +94,7 @@ Browser and server reports are separate destinations. Existing local history is 
 
 ## Published private releases
 
-Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). Each release tag publishes `ghcr.io/realbizdigital/factorymind:<tag>` (for example `v0.8.0`); repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
+Tagged releases are available on the [GitHub releases page](https://github.com/Realbizdigital/FactoryMind/releases). Each release tag publishes `ghcr.io/realbizdigital/factorymind:<tag>` (for example `v0.9.0`); repository access and package read access are required. Authenticate to GHCR through Docker's credential helper, then pull the image. For a pinned deployment, use the immutable reference in the release's `image-digest.txt` instead of a mutable tag.
 
 Release assets include the database CLI, its license and `SHA256SUMS`. Download them into the same directory and verify with `sha256sum --check SHA256SUMS` before use. Release CI pulls the uploaded image by digest and checks its version/source labels. This publishes software artifacts; running a production host, configuring HTTPS and protecting persistent data remain operator responsibilities.
 
