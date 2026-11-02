@@ -171,9 +171,10 @@ Registration/password changes require 12-128 characters. Use a password manager.
 | `SESSION_HOURS`                  | `8`                         | Fixed login session lifetime, integer 1-168. Changes apply to new sessions.                                                                                                       |
 | `PORT`                           | `3000` for production       | Production listening port; the dev script uses 9002.                                                                                                                              |
 | `HOSTNAME`                       | Container: `0.0.0.0`        | Production bind address.                                                                                                                                                          |
-| `NODE_ENV`                       | Managed by Next.js          | Production enforces HTTPS origins outside localhost.                                                                                                                              |
+| `NODE_ENV`                       | Set by the runtime          | Production enforces HTTPS origins outside localhost. `npm run dev` runs in development, Vitest in test, and builds, `npm start` and the container in production.                  |
+| `CI`                             | Set by the CI provider      | Makes browser tests reject focused tests and retry once.                                                                                                                          |
 
-Process environment takes precedence over dotenv files. Use a secret manager for production account provisioning.
+Process environment takes precedence over dotenv files. Use a secret manager for production account provisioning. `CI` and `NODE_ENV` are set by the runtime, so leave them out of env files; [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) lists every variable, including secret files and test-runner controls.
 
 ## Using the application
 
