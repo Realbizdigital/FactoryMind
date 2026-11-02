@@ -19,7 +19,12 @@ export default defineConfig({
         'src/app/api/**/route.ts',
         'src/app/error.tsx',
       ],
-      exclude: ['**/*.test.*', 'src/lib/placeholder-images.ts'],
+      exclude: [
+        '**/*.test.*',
+        // Fixtures shared by the test suites next to them.
+        '**/*.fixtures.{ts,tsx}',
+        'src/lib/placeholder-images.ts',
+      ],
       reporter: ['text', 'json-summary', 'lcov'],
       thresholds: {
         lines: 90,
