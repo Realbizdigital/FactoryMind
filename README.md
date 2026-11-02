@@ -63,6 +63,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Maintenance cost        | Parts and labor booked to work orders; cost by order, asset and maintenance type                                                                      | Recorded costs and rates; not an accounting system           |
 | Accounts                | Invited registration, hashed passwords, TOTP two-factor authentication with recovery codes, session list and remote sign-out, password change         | No verification email, recovery email or SSO                 |
 | Teams                   | Shared workspaces with admin, planner, technician and viewer roles; one-time invitations; per-member audit attribution; optional mandatory two-factor | One workspace per owner account; no SSO or SCIM provisioning |
+| Audit stream            | Audit chain in order from a cursor as JSON, NDJSON or CEF for a SIEM; a reference collector that verifies the chain as it reads                       | Pull only, no syslog push; members get no hashes             |
 | Security posture        | Ranked findings with fixes for owners and admins: two-factor coverage, token, webhook, secret and invitation hygiene; score and grade                 | Point-in-time and read-only; no alerts or enforcement        |
 | Operations              | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics                                                                   | Single-host persistent SQLite, not horizontal scaling        |
 | Data portability        | Account JSON export of every owned record (bounded telemetry and audit history)                                                                       | Export only; no import of the export format                  |
@@ -224,6 +225,10 @@ Onboarding a plant from spreadsheets uses the **Import from a spreadsheet** pane
 
 Assets are matched by their place in the tree: the `parent` column is a path such as `Plant / Line 1`, and a row updates the asset with that name there or creates it, parents before children whatever the order of the rows. An import never moves or deletes an asset. Parts are matched by SKU, and `initial_quantity` becomes the opening stock of a new part; the stock of existing parts only changes through receipts, issues and counts. Blank cells keep what is stored, so re-importing a file changes nothing. Planners and admins import assets; technicians and up import spare parts. Each file takes up to 1,000 rows, and a workspace can apply 30 imports an hour. See the [columns, rules and errors](docs/API.md#csv-imports).
 
+### Audit stream for security monitoring
+
+Security teams can feed the audit log to a SIEM from GET `/api/v1/audit/stream`. Create an API token with only `audit:read` on the owner's account, and point a collector at the stream: it asks for the events after the last position it read and receives them in chain order, as JSON, as one JSON record per line (NDJSON) or as CEF lines for SIEMs that expect ArcSight's format, each with its sequence number and the hashes that link it to the event before. Positions it may not see come as gaps, `pruned` for history removed by retention and `withheld` for events hidden from the caller, so a missing sequence number always means a deleted event. `scripts/audit-collector.mjs` is a ready collector with no dependencies beyond Node.js: run it from a scheduler with the token in `FACTORYMIND_TOKEN`, a state file and an output file for the SIEM's shipper. It checks every position, link and hash as it reads, keeps the position and hash it reached, and exits 1 naming the first problem when events were altered, deleted, truncated or pruned behind its back; treat that as a security alert. Planners and admins can read the stream too, but like GET `/api/v1/audit` it withholds the owner's sign-in, two-factor, token and webhook events, and it gives them no hashes, which would let them test guesses about what was withheld; so a member's collector checks positions only. Each token or person can read 30 pages of up to 1,000 events a minute. See the [records, the checks and a worked example](docs/API.md#audit-stream-for-security-monitoring).
+
 ### Security posture
 
 Owners and admins see a **Security posture** panel on the account page: a score out of 100, a grade from A to F and the findings ranked by severity, each saying what was found and how to fix it. It covers two-factor authentication for the owner and members, unused, broad and expiring API tokens, webhooks disabled by failures or with old or unreadable signing secrets, secrets stored without encryption, lingering and admin invitations, the owner's session count and audit events from before the hash chain. Select **Refresh security posture** after fixing something. Some fixes belong to the server operator, such as setting the encryption key or pruning old audit history; those findings say so. The report never contains secrets and names the owner's API tokens and webhooks only to the owner. The owner's own two-factor and session checks, and the owner's two-factor seeds among unencrypted secrets, are shown to the owner only, as the audit log keeps the owner's sign-in events from admins. See the [checks and scoring](docs/API.md#security-posture).
@@ -356,7 +361,7 @@ The command changes nothing unless every value opens. At startup the server logs
 npm run db:verify-audit
 ```
 
-Prints one line per account with `verified`, the number of events checked, the first broken link if any, and the head hash, then a summary; it exits unsuccessfully when any chain is broken. Each prune appends an `audit.pruned` event that names the new anchor, and verification fails with `unattested_anchor` when the anchor does not match it. Keep the head hashes from scheduled runs outside the database, and compare `audit.pruned` events with your prune schedule, to detect a rebuilt chain, removed newest events or a forged prune record.
+Prints one line per account with `verified`, the number of events checked, the first broken link if any, and the head hash, then a summary; it exits unsuccessfully when any chain is broken. Each prune appends an `audit.pruned` event that names the new anchor, and verification fails with `unattested_anchor` when the anchor does not match it. Keep the head hashes from scheduled runs outside the database, and compare `audit.pruned` events with your prune schedule, to detect a rebuilt chain, removed newest events or a forged prune record. The [audit stream](#audit-stream-for-security-monitoring) and its collector do this continuously from another host.
 
 ### Two-factor lockout recovery
 
@@ -395,6 +400,7 @@ Limits are persisted in the database and shared by application processes using t
 | 30 applied CSV imports/hour   | Per workspace, refused imports included; not dry runs    |
 | 20 stock analyses/minute      | Per workspace; applying recommendations is not counted   |
 | 20 energy analyses/minute     | Per workspace; refused requests are not counted          |
+| 30 audit stream pages/minute  | Per API token or signed-in person                        |
 
 Windows are fixed intervals. A 429 response includes Retry-After. Counters survive restarts; operators can prune expired windows with the retention command.
 
@@ -479,13 +485,14 @@ Compose down retains named volumes by default. Do not add volume-removal flags u
 
 ## Health checks and observability
 
-| Probe               | Meaning                             | Response                                                                            |
-| ------------------- | ----------------------------------- | ----------------------------------------------------------------------------------- |
-| GET /api/health     | Process liveness; no database call  | 200 status=ok                                                                       |
-| GET /api/ready      | Open/migrate DB and execute a query | 200 status=ready and schema version; generic 503 on failure                         |
-| GET /api/v1/summary | Account-owned persisted counts      | Assets, reports, awaiting review, open work orders and samples received in 24 hours |
-| GET /api/v1/audit   | Account action metadata             | Paginated audit records                                                             |
-| GET /api/metrics    | Prometheus scrape (opt-in)          | 404 until FACTORYMIND_METRICS_TOKEN is set; then Bearer-protected text exposition   |
+| Probe                    | Meaning                             | Response                                                                              |
+| ------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------- |
+| GET /api/health          | Process liveness; no database call  | 200 status=ok                                                                         |
+| GET /api/ready           | Open/migrate DB and execute a query | 200 status=ready and schema version; generic 503 on failure                           |
+| GET /api/v1/summary      | Account-owned persisted counts      | Assets, reports, awaiting review, open work orders and samples received in 24 hours   |
+| GET /api/v1/audit        | Account action metadata             | Paginated audit records                                                               |
+| GET /api/v1/audit/stream | Audit chain for a SIEM              | Events in chain order from a cursor as JSON, NDJSON or CEF, with hashes for the owner |
+| GET /api/metrics         | Prometheus scrape (opt-in)          | 404 until FACTORYMIND_METRICS_TOKEN is set; then Bearer-protected text exposition     |
 
 Readiness initializes/migrates the configured database if needed; liveness does not.
 
@@ -590,7 +597,7 @@ This is a functioning account backend, not a complete enterprise identity servic
 - Use one durable SQLite host. High write volume, multiple hosts, shared organizations or advanced recovery need a separate database/deployment design.
 - No SSO, verification email, password recovery, administrator console, service-account tokens, organization hierarchy beyond one workspace per owner, email or chat notifications (webhooks are signed HTTP only), distributed queue, socket streaming or industrial connector is implemented.
 - Metric names/units are caller-defined. Numeric validation does not establish calibration, provenance or trusted sensor identity.
-- Audit rows are hash-chained per account, so edits, insertions and deletions of past events show up in `npm run db:verify-audit`, but they share the database: someone with write access can rebuild a whole chain, drop the newest events or append a forged prune record unless the head hash is kept elsewhere and prune events are reviewed. They are not a compliance-grade immutable ledger.
+- Audit rows are hash-chained per account, so edits, insertions and deletions of past events show up in `npm run db:verify-audit`, but they share the database: someone with write access can rebuild a whole chain, drop the newest events or append a forged prune record unless the head hash is kept elsewhere (the audit stream collector keeps it) and prune events are reviewed. They are not a compliance-grade immutable ledger.
 - Dependency advisories change over time. Run the blocking audit and review the latest CI result before deployment.
 - Host filesystem access can reveal the database/environment; secure the deployment boundary and backup copies.
 
