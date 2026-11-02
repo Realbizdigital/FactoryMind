@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
+import type { RiskClass } from '@/lib/criticality';
 import { addWeeks, isoWeekOf, weekStart } from '@/lib/iso-week';
 import type { capacityFiltersSchema } from '../contracts';
 
@@ -97,6 +98,8 @@ export type PlannedOrder = {
   assigneeId: string | null;
   estimatedHours: number | null;
   week: string | null;
+  /** The criticality class of the order's asset. */
+  riskClass: RiskClass | null;
 };
 type CraftCapacity = {
   id: string;
@@ -188,7 +191,7 @@ export function loadPlanning(
   }
   const orders = db
     .prepare(
-      "SELECT id, title, priority, status, due_at, created_at, version, craft_id, assignee_id, estimated_hours, scheduled_week FROM work_orders WHERE user_id = ? AND status IN ('open','in_progress')"
+      "SELECT w.id, w.title, w.priority, w.status, w.due_at, w.created_at, w.version, w.craft_id, w.assignee_id, w.estimated_hours, w.scheduled_week, c.risk_class FROM work_orders w LEFT JOIN asset_criticality c ON c.asset_id = w.asset_id AND c.user_id = w.user_id WHERE w.user_id = ? AND w.status IN ('open','in_progress')"
     )
     .all(userId)
     .map((row): PlannedOrder => ({
@@ -204,6 +207,8 @@ export function loadPlanning(
       estimatedHours:
         row.estimated_hours === null ? null : Number(row.estimated_hours),
       week: row.scheduled_week === null ? null : String(row.scheduled_week),
+      riskClass:
+        row.risk_class === null ? null : (String(row.risk_class) as RiskClass),
     }));
   return {
     weeks: Array.from({ length: weeks }, (_, index) =>

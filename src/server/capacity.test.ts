@@ -502,6 +502,7 @@ describe('capacity arithmetic', () => {
           assigneeId: null,
           estimatedHours: null,
           week: '2026-W45',
+          riskClass: null,
         },
       ])
     );

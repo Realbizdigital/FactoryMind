@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
+import type { RiskClass } from '@/lib/criticality';
 import { isoWeekOf } from '@/lib/iso-week';
 import type { scheduleLevelSchema } from '../contracts';
 import { audit } from '../audit';
@@ -24,8 +25,9 @@ import { auditScheduledWeek } from './work-orders';
  * - Levelled work is open (not started), has an estimate, is unassigned or assigned to an
  *   active technician, and has no week, a week that has ended or a week in the horizon.
  *   Everything else scheduled in the horizon stays put and its hours are taken first.
- * - Orders go in order of priority, then due date (undated last), then age. Each must fit
- *   its craft's hours, its assignee's hours and the crew's hours that week.
+ * - Orders go in order of priority, then their asset's criticality class (A, B, C, then
+ *   work on no assessed asset), then due date (undated last), then age. Each must fit its
+ *   craft's hours, its assignee's hours and the crew's hours that week.
  * - An order keeps its week when it still fits there and is not after its due week.
  *   Otherwise it goes to the earliest week with room on or before its due week, then to
  *   its own week if that still fits, then to the earliest week with room at all (late).
@@ -37,6 +39,7 @@ export type LevelChange = {
   workOrderId: string;
   title: string;
   priority: string;
+  riskClass: RiskClass | null;
   craft: string | null;
   assigneeId: string | null;
   estimatedHours: number;
@@ -52,6 +55,7 @@ export type LevelUnplaced = {
   workOrderId: string;
   title: string;
   priority: string;
+  riskClass: RiskClass | null;
   craft: string | null;
   estimatedHours: number;
   dueAt: string | null;
@@ -78,11 +82,16 @@ const PRIORITY: Record<string, number> = {
   medium: 2,
   low: 3,
 };
+/** Among work of one priority, work on the assets whose failure costs most goes first. */
+const RISK: Record<RiskClass, number> = { A: 0, B: 1, C: 2 };
+const riskRank = (order: PlannedOrder) =>
+  order.riskClass === null ? 3 : RISK[order.riskClass];
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-/** Most urgent first: priority, then due date with undated work last, then age. */
+/** Most urgent first: priority, then risk class, then due date with undated work last, then age. */
 function byUrgency(a: PlannedOrder, b: PlannedOrder) {
   return (
     PRIORITY[a.priority] - PRIORITY[b.priority] ||
+    riskRank(a) - riskRank(b) ||
     (a.dueAt === b.dueAt
       ? 0
       : a.dueAt === null
@@ -202,6 +211,7 @@ export function levelPlan(planning: Planning) {
         workOrderId: order.id,
         title: order.title,
         priority: order.priority,
+        riskClass: order.riskClass,
         craft: craftName(order),
         estimatedHours: order.estimatedHours!,
         dueAt: order.dueAt,
@@ -219,6 +229,7 @@ export function levelPlan(planning: Planning) {
         workOrderId: order.id,
         title: order.title,
         priority: order.priority,
+        riskClass: order.riskClass,
         craft: craftName(order),
         assigneeId: order.assigneeId,
         estimatedHours: order.estimatedHours!,

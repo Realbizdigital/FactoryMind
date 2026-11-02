@@ -27,6 +27,7 @@ const permit: Permit = {
   workOrderTitle: 'Replace die',
   assetId: 'press',
   assetName: 'Press 4',
+  riskClass: null,
   procedureVersion: 3,
   status: 'issued',
   note: 'Night shift; ram on blocks',

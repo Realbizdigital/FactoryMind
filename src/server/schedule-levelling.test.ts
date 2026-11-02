@@ -137,6 +137,7 @@ describe('proposing a levelled schedule', () => {
       workOrderId: orders.critical.id,
       title: 'critical',
       priority: 'critical',
+      riskClass: null,
       craft: 'Mechanical',
       assigneeId: null,
       estimatedHours: 30,
@@ -164,6 +165,60 @@ describe('proposing a levelled schedule', () => {
     // The same state proposes the same plan.
     expect((await data(level({ weeks: 4 }))).planId).toBe(proposal.planId);
     expect((await data(level({ weeks: 3 }))).planId).not.toBe(proposal.planId);
+  });
+
+  it('puts work on the most critical assets first among orders of one priority', async () => {
+    await data(send('/crafts', { name: 'Mechanical' }));
+    await technician({ name: 'Ana', crafts: ['Mechanical'], weeklyHours: 40 });
+    const assessed = async (name: string, likelihood: number) => {
+      const asset = await data(
+        send('/assets', { name, equipmentType: 'Pump' })
+      );
+      await data(
+        send(
+          `/assets/${asset.id}/criticality`,
+          {
+            safety: 5,
+            environment: 1,
+            production: 3,
+            cost: 1,
+            likelihood,
+            version: 0,
+          },
+          'PATCH'
+        )
+      );
+      return asset.id;
+    };
+    const work = {
+      craft: 'Mechanical',
+      priority: 'medium',
+      estimatedHours: 40,
+    };
+    // The fan's work is the oldest and due first, but a pump failure costs more.
+    const orders = {
+      fan: await order('fan', {
+        ...work,
+        assetId: await assessed('Fan', 1),
+        dueAt: '2026-10-30T12:00:00.000Z',
+      }),
+      plain: await order('plain', work),
+      pump: await order('pump', {
+        ...work,
+        assetId: await assessed('Pump', 4),
+      }),
+    };
+    const proposal = await data(level());
+    expect(moves(proposal, titlesOf(orders))).toEqual([
+      ['pump', null, '2026-W44', false],
+      ['fan', null, '2026-W45', true],
+      ['plain', null, '2026-W46', false],
+    ]);
+    expect(
+      proposal.changes.map(
+        (change: { riskClass: string | null }) => change.riskClass
+      )
+    ).toEqual(['A', 'C', null]);
   });
 
   it('keeps weeks that fit, pulls work back to its due week and empties overloaded weeks', async () => {

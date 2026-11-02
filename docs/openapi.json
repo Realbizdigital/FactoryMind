@@ -23273,7 +23273,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Places open work with an estimate into the weeks of the horizon, most urgent first (priority, then due date with undated work last, then age), so that no week takes a craft, an assignee or the crew over its hours. An order keeps its week when it still fits and is not after its due week; otherwise it goes to the earliest week with room on or before its due week, then its own week, then the earliest week with room (late). In-progress, unestimated and later work, and work assigned to inactive technicians, stays put. A dry run by default; with apply and the proposal's planId it writes the same changes in one transaction, audited as work_order.scheduled or work_order.unscheduled (levelled: true) per order and work_schedule.levelled. 409 VERSION_CONFLICT when the proposal no longer matches the work; 429 RATE_LIMITED after 30 applies an hour per workspace.",
+        "description": "Places open work with an estimate into the weeks of the horizon, most urgent first (priority, then the criticality class of the order's asset, A to C and then unassessed, then due date with undated work last, then age), so that no week takes a craft, an assignee or the crew over its hours. An order keeps its week when it still fits and is not after its due week; otherwise it goes to the earliest week with room on or before its due week, then its own week, then the earliest week with room (late). In-progress, unestimated and later work, and work assigned to inactive technicians, stays put. A dry run by default; with apply and the proposal's planId it writes the same changes in one transaction, audited as work_order.scheduled or work_order.unscheduled (levelled: true) per order and work_schedule.levelled. 409 VERSION_CONFLICT when the proposal no longer matches the work; 429 RATE_LIMITED after 30 applies an hour per workspace.",
         "x-required-scope": "work-orders:write",
         "requestBody": {
           "required": true,
@@ -24502,7 +24502,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Copies the isolation procedure of the order's asset. Open or in-progress work only (409 ORDER_CLOSED), on an asset with a procedure (409 NO_ISOLATION_PROCEDURE), one permit in force per order (409 PERMIT_OPEN); at most 20 per order (409 PERMIT_LIMIT) and 10,000 per account (409 STORAGE_LIMIT). Audited as permit.issued.",
+        "description": "Copies the isolation procedure of the order's asset. Open or in-progress work only (409 ORDER_CLOSED), on an asset with a procedure (409 NO_ISOLATION_PROCEDURE), one permit in force per order (409 PERMIT_OPEN); at most 20 per order (409 PERMIT_LIMIT) and 10,000 per account (409 STORAGE_LIMIT). Audited as permit.issued. The permit records the asset's criticality class at issue as riskClass.",
         "x-required-scope": "assets:write",
         "requestBody": {
           "required": true,
@@ -25991,7 +25991,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 25,
-            "description": "consequence \u00d7 likelihood."
+            "description": "consequence × likelihood."
           },
           "riskClass": {
             "type": "string",
@@ -33447,6 +33447,11 @@
             "type": "string",
             "enum": ["low", "medium", "high", "critical"]
           },
+          "riskClass": {
+            "type": ["string", "null"],
+            "enum": ["A", "B", "C", null],
+            "description": "The criticality class of the order's asset; null without an assessed asset."
+          },
           "craft": {
             "type": ["string", "null"],
             "minLength": 1,
@@ -33502,6 +33507,7 @@
           "workOrderId",
           "title",
           "priority",
+          "riskClass",
           "craft",
           "assigneeId",
           "estimatedHours",
@@ -33526,6 +33532,11 @@
           "priority": {
             "type": "string",
             "enum": ["low", "medium", "high", "critical"]
+          },
+          "riskClass": {
+            "type": ["string", "null"],
+            "enum": ["A", "B", "C", null],
+            "description": "The criticality class of the order's asset; null without an assessed asset."
           },
           "craft": {
             "type": ["string", "null"],
@@ -33562,6 +33573,7 @@
           "workOrderId",
           "title",
           "priority",
+          "riskClass",
           "craft",
           "estimatedHours",
           "dueAt",
@@ -34295,6 +34307,11 @@
           "assetName": {
             "type": "string"
           },
+          "riskClass": {
+            "type": ["string", "null"],
+            "enum": ["A", "B", "C", null],
+            "description": "The asset's criticality class when the permit was issued; null for an asset not assessed then."
+          },
           "procedureVersion": {
             "type": "integer",
             "minimum": 1,
@@ -34355,6 +34372,7 @@
           "workOrderTitle",
           "assetId",
           "assetName",
+          "riskClass",
           "procedureVersion",
           "status",
           "note",
@@ -34468,6 +34486,11 @@
           "assetName": {
             "type": "string"
           },
+          "riskClass": {
+            "type": ["string", "null"],
+            "enum": ["A", "B", "C", null],
+            "description": "The asset's criticality class when the permit was issued; null for an asset not assessed then."
+          },
           "procedureVersion": {
             "type": "integer",
             "minimum": 1,
@@ -34521,6 +34544,7 @@
           "workOrderTitle",
           "assetId",
           "assetName",
+          "riskClass",
           "procedureVersion",
           "status",
           "note",

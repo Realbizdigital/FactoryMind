@@ -296,6 +296,12 @@ CREATE TABLE asset_criticality (asset_id TEXT PRIMARY KEY REFERENCES assets(id),
 CREATE INDEX asset_criticality_class ON asset_criticality(user_id, risk_class);
 `,
   },
+  {
+    version: 25,
+    sql: `
+ALTER TABLE permits ADD COLUMN risk_class TEXT CHECK(risk_class IS NULL OR risk_class IN ('A','B','C'));
+`,
+  },
 ];
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { z } from 'zod';
+import type { RiskClass } from '@/lib/criticality';
 import type {
   energyTypes,
   isolationProcedurePatchSchema,
@@ -65,6 +66,11 @@ export type Permit = {
   workOrderTitle: string;
   assetId: string;
   assetName: string;
+  /**
+   * The asset's criticality class when the permit was issued, kept as part of the record
+   * like the points it copied; null for an asset not assessed then.
+   */
+  riskClass: RiskClass | null;
   /** The version of the asset's procedure the permit copied. */
   procedureVersion: number;
   /** `issued` while in force; `cancelled` when its work order was cancelled. */
@@ -246,6 +252,8 @@ function permitRecord(row: Record<string, unknown>): PermitRecord {
     workOrderTitle: String(row.work_order_title),
     assetId: String(row.asset_id),
     assetName: String(row.asset_name),
+    riskClass:
+      row.risk_class == null ? null : (String(row.risk_class) as RiskClass),
     procedureVersion: Number(row.procedure_version),
     status: String(row.status) as PermitStatus,
     note: String(row.note),
@@ -385,14 +393,17 @@ export function issuePermit(
     const id = randomUUID();
     const number = Number(counts.last) + 1;
     const stamp = new Date(now).toISOString();
+    const riskClass =
+      getAsset(db, userId, procedure.assetId).criticality?.riskClass ?? null;
     db.prepare(
-      "INSERT INTO permits (id, user_id, number, work_order_id, asset_id, procedure_version, status, note, issued_by, closed_by, closed_at, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'issued', ?, ?, NULL, NULL, 1, ?, ?)"
+      "INSERT INTO permits (id, user_id, number, work_order_id, asset_id, risk_class, procedure_version, status, note, issued_by, closed_by, closed_at, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?, NULL, NULL, 1, ?, ?)"
     ).run(
       id,
       userId,
       number,
       input.workOrderId,
       procedure.assetId,
+      riskClass,
       procedure.version,
       input.note,
       recorder(userId),
@@ -422,6 +433,7 @@ export function issuePermit(
         workOrderId: input.workOrderId,
         assetId: procedure.assetId,
         points: procedure.points.length,
+        riskClass,
       },
       now
     );

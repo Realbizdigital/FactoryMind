@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFixture } from '@/test/backend-fixtures';
 import { runAsActor } from './audit';
 import {
+  assessCriticality,
   closePermit,
   createAsset,
   createOrder,
@@ -20,6 +21,7 @@ import {
 } from './operations';
 import {
   assetSchema,
+  criticalityAssessmentSchema,
   isolationProcedurePatchSchema,
   isolationStepSchema,
   orderPatchSchema,
@@ -261,6 +263,7 @@ describe('permits', () => {
       workOrderTitle: 'Replace die',
       assetId: press.id,
       assetName: 'Press 4',
+      riskClass: null,
       procedureVersion: 1,
       status: 'issued',
       note: 'Die change on night shift',
@@ -288,6 +291,7 @@ describe('permits', () => {
           workOrderId: work.id,
           assetId: press.id,
           points: 3,
+          riskClass: null,
         },
       },
     ]);
@@ -300,6 +304,37 @@ describe('permits', () => {
       procedureVersion: 2,
       isolations: [{ position: 1, energyType: 'electrical' }],
     });
+  });
+
+  it('records the class of the asset as it was assessed when the permit was issued', () => {
+    const press = asset();
+    procedure(press.id);
+    const assess = (likelihood: number, version: number) =>
+      assessCriticality(
+        fixture.db,
+        alice(),
+        press.id,
+        criticalityAssessmentSchema.parse({
+          safety: 5,
+          environment: 1,
+          production: 3,
+          cost: 2,
+          likelihood,
+          version,
+        }),
+        fixture.now()
+      );
+    assess(4, 0);
+    const issued = issue(order(press.id).id);
+    expect(issued.riskClass).toBe('A');
+    expect(events('permit.issued')[0].metadata.riskClass).toBe('A');
+    // A reassessment while the work goes on leaves the record as it was issued.
+    assess(1, 1);
+    expect(current(issued).riskClass).toBe('A');
+    expect(
+      listPermits(fixture.db, alice(), permitFiltersSchema.parse({})).items[0]
+        .riskClass
+    ).toBe('A');
   });
 
   it('issues only for open work on an asset with a procedure, one at a time', () => {
