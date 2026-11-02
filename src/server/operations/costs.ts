@@ -274,38 +274,31 @@ export function orderCosts(
   };
 }
 
+/** Cost booked to one asset (null for work on no asset) and maintenance type. */
+export type BookedCost = {
+  asset: string | null;
+  type: string;
+  parts: number;
+  hours: number;
+  labor: number;
+};
+
 /**
- * Parts cost booked (issues net of returns) and labor performed in a window (default the
- * 90 days before now, at most 366 days), overall, by asset and by maintenance type.
+ * Parts booked (issues net of returns, by movement time) and labor performed (by
+ * performedAt) between two inclusive instants, in rows per asset and maintenance type;
+ * an asset and type can have one row for parts and one for labor.
  */
-export function maintenanceCosts(
+export function bookedCosts(
   db: DatabaseSync,
   userId: string,
-  filters: z.infer<typeof maintenanceCostFiltersSchema>,
-  now = Date.now()
-): MaintenanceCostReport {
-  const until = filters.until ? Date.parse(filters.until) : now;
-  const since = filters.since ? Date.parse(filters.since) : until - 90 * DAY;
-  if (since >= until || until - since > 366 * DAY || until > now + 300000)
-    throw new ApiError(
-      400,
-      'INVALID_DATE_RANGE',
-      'Choose an ordered time range of up to 366 days, ending no more than five minutes in the future.'
-    );
-  if (filters.assetId) getAsset(db, userId, filters.assetId);
-  const first = new Date(since).toISOString();
-  const last = new Date(until).toISOString();
-  const scope = filters.assetId ? ' AND w.asset_id = ?' : '';
+  first: string,
+  last: string,
+  assetId?: string
+): BookedCost[] {
+  const scope = assetId ? ' AND w.asset_id = ?' : '';
   const args = (...values: SQLInputValue[]): SQLInputValue[] =>
-    filters.assetId ? [...values, filters.assetId] : values;
-  type Row = {
-    asset: string | null;
-    type: string;
-    parts: number;
-    hours: number;
-    labor: number;
-  };
-  const rows: Row[] = [
+    assetId ? [...values, assetId] : values;
+  return [
     ...db
       .prepare(
         "SELECT w.asset_id AS asset, coalesce(w.maintenance_type, 'unclassified') AS type, sum(-t.quantity * t.unit_cost) AS amount FROM part_transactions t JOIN work_orders w ON w.id = t.work_order_id AND w.user_id = t.user_id WHERE t.user_id = ? AND t.kind IN ('issue','return') AND t.created_at >= ? AND t.created_at <= ?" +
@@ -335,7 +328,31 @@ export function maintenanceCosts(
         labor: Number(row.amount),
       })),
   ];
-  const combine = <K>(key: (row: Row) => K) => {
+}
+
+/**
+ * Parts cost booked (issues net of returns) and labor performed in a window (default the
+ * 90 days before now, at most 366 days), overall, by asset and by maintenance type.
+ */
+export function maintenanceCosts(
+  db: DatabaseSync,
+  userId: string,
+  filters: z.infer<typeof maintenanceCostFiltersSchema>,
+  now = Date.now()
+): MaintenanceCostReport {
+  const until = filters.until ? Date.parse(filters.until) : now;
+  const since = filters.since ? Date.parse(filters.since) : until - 90 * DAY;
+  if (since >= until || until - since > 366 * DAY || until > now + 300000)
+    throw new ApiError(
+      400,
+      'INVALID_DATE_RANGE',
+      'Choose an ordered time range of up to 366 days, ending no more than five minutes in the future.'
+    );
+  if (filters.assetId) getAsset(db, userId, filters.assetId);
+  const first = new Date(since).toISOString();
+  const last = new Date(until).toISOString();
+  const rows = bookedCosts(db, userId, first, last, filters.assetId);
+  const combine = <K>(key: (row: BookedCost) => K) => {
     const groups = new Map<
       K,
       { parts: number; hours: number; labor: number }

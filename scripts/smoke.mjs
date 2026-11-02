@@ -7,6 +7,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { createHmac, randomUUID, randomBytes } from 'node:crypto';
+import { collect, initialState } from './audit-collector.mjs';
 
 const exec = promisify(execFile);
 const root = process.cwd();
@@ -310,6 +311,47 @@ try {
   const oee = await request('/oee');
   assert.equal(oee.data.runCount, 1);
   assert.equal(oee.data.downtime[0].reason, 'Changeover');
+  // Energy performance: an energy counter read over the last hours has no whole day
+  // yet, so there is no baseline model, but its readings and the shift's run are found.
+  const metered = await request(`/assets/${id}/telemetry`, {
+    method: 'POST',
+    bearer,
+    body: {
+      samples: [3, 2, 1].map((hoursAgo, index) => ({
+        recordedAt: new Date(Date.now() - hoursAgo * 3600000).toISOString(),
+        readings: { energy_kwh: 1000 + 40 * index },
+      })),
+    },
+  });
+  assert.equal(metered.data.accepted, 3);
+  const today = new Date().toISOString().slice(0, 10);
+  const energy = await request(
+    `/energy/performance?assetIds=${id}&metric=energy_kwh&reportingEnd=${today}`
+  );
+  assert.equal(energy.response.status, 200);
+  assert.equal(energy.data.status, 'insufficient-data');
+  assert.equal(energy.data.reason, 'too-few-days');
+  assert.equal(energy.data.parameters.baseline.days, 56);
+  assert.equal(energy.data.daily.length, 84);
+  assert.equal(energy.data.data.assets[0].readings, 3);
+  assert.equal(energy.data.data.output[0].runs, 1);
+  // The collector's token is bound to its asset and holds no production scope.
+  assert.equal(
+    (
+      await request(`/energy/performance?assetIds=${id}&metric=energy_kwh`, {
+        bearer,
+      })
+    ).response.status,
+    404
+  );
+  assert.equal(
+    (
+      await request(
+        `/energy/performance?assetIds=${id}&metric=energy_kwh&reportingEnd=2099-01-01`
+      )
+    ).error.code,
+    'INVALID_DATE_RANGE'
+  );
   const part = await request('/parts', {
     method: 'POST',
     body: {
@@ -342,6 +384,19 @@ try {
   });
   assert.equal(logged.data.totals.totalCost, 84);
   assert.equal((await request('/maintenance-costs')).data.totals.totalCost, 84);
+  // The scorecard reads the same records back: this month's cost and reactive repair,
+  // and OEE for the month the run started in, which may be the previous one.
+  const scorecard = await request('/reports/scorecard');
+  assert.equal(scorecard.response.status, 200);
+  const kpi = (card, key) => card.metrics.find((item) => item.key === key);
+  assert.equal(scorecard.data.metrics.length, 14);
+  assert.equal(kpi(scorecard.data, 'maintenanceCost').value, 84);
+  assert.equal(kpi(scorecard.data, 'reactiveWork').value, 100);
+  const runMonth = await request(
+    '/reports/scorecard?' +
+      new URLSearchParams({ at: production.data.startedAt })
+  );
+  assert.equal(kpi(runMonth.data, 'oee').value, 69.27);
   // Purchasing: draft from the reorder suggestion, place it, receive it into stock.
   const gasket = await request('/parts', {
     method: 'POST',
@@ -398,6 +453,79 @@ try {
   const restocked = await request(`/parts/${gasket.data.id}`);
   assert.equal(restocked.data.onHand, 6);
   assert.equal(restocked.data.onOrder, 0);
+  // Spreadsheet onboarding: preview an asset tree, apply the reviewed plan, import parts.
+  const template = await fetch(url + '/api/v1/imports/assets/template', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(template.headers.get('content-type'), 'text/csv; charset=utf-8');
+  assert.match(
+    Buffer.from(await template.arrayBuffer()).toString('utf8'),
+    /^\uFEFF"name","equipment_type","location","status","parent"\r\n$/
+  );
+  const sheet =
+    'name,equipment_type,parent\r\nSmoke press,Press,Smoke line\r\nSmoke line,Line,\r\n';
+  const preview = await request('/imports/assets', {
+    method: 'POST',
+    body: { csv: sheet },
+  });
+  assert.equal(preview.data.summary.create, 2);
+  const imported = await request('/imports/assets', {
+    method: 'POST',
+    body: { csv: sheet, dryRun: false, planHash: preview.data.planHash },
+  });
+  assert.equal(imported.data.applied, true);
+  const registry = (await request('/assets?limit=100')).data.items;
+  const line = registry.find((item) => item.name === 'Smoke line');
+  assert.equal(
+    registry.find((item) => item.name === 'Smoke press').parentId,
+    line.id
+  );
+  // The reviewed plan was used up: applying it again is refused, not repeated.
+  const replayedImport = await request('/imports/assets', {
+    method: 'POST',
+    body: { csv: sheet, dryRun: false, planHash: preview.data.planHash },
+  });
+  assert.equal(replayedImport.error.code, 'PLAN_CHANGED');
+  const stocked = await request('/imports/parts', {
+    method: 'POST',
+    body: {
+      csv: 'sku,name,unit_cost,initial_quantity\r\nSMOKE-3,Smoke seal,2.5,6\r\n',
+      dryRun: false,
+    },
+  });
+  assert.equal(stocked.data.summary.create, 1);
+  const seal = (await request('/parts?search=SMOKE-3')).data.items[0];
+  assert.equal(seal.onHand, 6);
+  assert.equal(seal.unitCost, 2.5);
+  // Stock optimisation: parts registered just now have no whole period of history yet.
+  const optimised = await request(
+    '/inventory/optimisation?period=week&leadTimeDays=7&serviceLevel=0.99'
+  );
+  assert.equal(optimised.response.status, 200);
+  assert.equal(optimised.data.parameters.periods, 52);
+  assert.equal(optimised.data.parameters.serviceLevel, 0.99);
+  const smokeBearing = optimised.data.items.find(
+    (item) => item.sku === 'SMOKE-1'
+  );
+  assert.equal(smokeBearing.status, 'short-history');
+  assert.equal(smokeBearing.demand.periods, 0);
+  assert.equal(smokeBearing.recommended, null);
+  assert.ok(optimised.data.summary.shortHistory >= 3);
+  const apply = (version) =>
+    request('/inventory/optimisation/apply', {
+      method: 'POST',
+      body: {
+        parameters: optimised.data.parameters,
+        parts: [{ partId: smokeBearing.partId, version }],
+      },
+    });
+  assert.equal(
+    (await apply(smokeBearing.version)).error.code,
+    'NO_RECOMMENDATION'
+  );
+  assert.equal((await apply(1)).error.code, 'VERSION_CONFLICT');
+  const outOfRange = await request('/inventory/optimisation?serviceLevel=0.5');
+  assert.equal(outOfRange.response.status, 400);
   const privateHook = await request('/account/webhooks', {
     method: 'POST',
     body: {
@@ -512,9 +640,68 @@ try {
   assert.equal(life.data.data.failures + life.data.data.excluded, 2);
   assert.equal(life.data.headline, null);
   assert.equal(life.data.interval, null);
+  // Reliability growth counts the same failures, and pools the whole workspace by default.
+  const growth = await request(
+    `/reliability/growth?assetId=${pump.data.id}&confidence=0.95&horizonDays=7`
+  );
+  assert.equal(growth.response.status, 200);
+  assert.equal(growth.data.data.failures, life.data.data.failures);
+  assert.equal(growth.data.data.excluded, life.data.data.excluded);
+  assert.equal(growth.data.status, 'insufficient-data');
+  assert.equal(growth.data.fit, null);
+  const fleet = await request('/reliability/growth');
+  assert.equal(fleet.response.status, 200);
+  assert.equal(fleet.data.scope.equipmentType, null);
+  assert.ok(fleet.data.scope.assets >= 2);
+  assert.ok(fleet.data.data.failures >= growth.data.data.failures);
+  const ambiguous = await request(
+    `/reliability/growth?assetId=${pump.data.id}&equipmentType=Smoke%20pump`
+  );
+  assert.equal(ambiguous.response.status, 400);
+  assert.equal(ambiguous.error.code, 'VALIDATION_ERROR');
   const chain = await request('/audit/verify');
   assert.equal(chain.data.verified, true);
   assert.ok(chain.data.checked > 10);
+  // A SIEM collector with an audit:read token follows the stream and reaches the head
+  // the server verifies.
+  const siem = await request('/auth/tokens', {
+    method: 'POST',
+    body: {
+      name: 'Smoke SIEM',
+      password,
+      expiresInDays: 1,
+      scopes: ['audit:read'],
+    },
+  });
+  assert.equal(siem.response.status, 201);
+  const collected = [];
+  const collection = await collect({
+    origin: url,
+    token: siem.data.secret,
+    state: initialState(),
+    fetch,
+    sleep: (milliseconds) =>
+      new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    write: (records) => collected.push(...records),
+    save: () => {},
+  });
+  assert.equal(collection.problem, null);
+  assert.equal(collected.length, collection.head);
+  assert.equal(collected.at(-1).event, 'api_token.created');
+  const verifiedHead = (await request('/audit/verify')).data.head;
+  assert.deepEqual(
+    { seq: collection.state.next, hash: collection.state.hash },
+    verifiedHead
+  );
+  const cef = await fetch(url + '/api/v1/audit/stream?format=cef&limit=1', {
+    headers: { Authorization: 'Bearer ' + siem.data.secret },
+  });
+  assert.equal(cef.status, 200);
+  assert.equal(cef.headers.get('x-audit-next'), '1');
+  assert.match(
+    await cef.text(),
+    /^CEF:0\|FactoryMind\|FactoryMind\|\d+\.\d+\.\d+\|account\.created\|account\.created\|5\|rt=\d+ .* cs4Label=hash cs4=[0-9a-f]{64}\n$/
+  );
   const alerts = await request('/alerts?status=active');
   assert.equal(alerts.data.total, 1);
   assert.equal(alerts.data.items[0].lastValue, 50);
@@ -949,6 +1136,15 @@ try {
     1
   );
   assert.equal(riskMatrix.classes[0].items[0].assetId, smokePress.data.id);
+  // The planner's stream withholds the owner's sign-ins and tokens and has no hashes.
+  const memberStream = await request('/audit/stream?limit=1000');
+  assert.equal(memberStream.response.status, 200);
+  assert.ok(memberStream.data.items.some((item) => item.gap === 'withheld'));
+  assert.ok(
+    memberStream.data.items.every(
+      (item) => item.hash === null && !/^(session|api_token)\./.test(item.event)
+    )
+  );
   cookie = ownerCookie;
   assert.equal((await request('/my-work')).data.technician, null);
   const recent = (await request('/audit?limit=80')).data.items;
@@ -1049,7 +1245,7 @@ try {
     assert.ok(values.every((value) => value.startsWith('enc:v1:')));
   }
   console.log(
-    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, inventory, purchase orders and receiving, maintenance cost, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, audit chain, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, capacity planning and schedule levelling, service-level targets and compliance, lockout/tagout permits to work, asset criticality and the risk matrix, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
+    'Production smoke passed: security headers, login, Origin checks, scoped tokens, replay protection, summaries, alerts, anomaly screening, OEE, energy performance, inventory, purchase orders and receiving, spreadsheet imports, stock optimisation, maintenance cost, maintenance scorecard, checklists, asset hierarchy, usage-based maintenance, failure Pareto, Weibull life analysis, reliability growth, audit chain, audit stream and collector, webhooks, team roles and attribution, security posture, work requests and triage, crafts, technicians and work assignment, capacity planning and schedule levelling, service-level targets and compliance, lockout/tagout permits to work, asset criticality and the risk matrix, two-factor sign-in, encrypted secrets, session list, account export, metrics access, reports, work orders' +
       (external ? '.' : ', backup, integrity and restored persistence.')
   );
 } finally {

@@ -326,6 +326,105 @@ it("shows the member's own work and lets only roles that edit work orders start 
     screen.queryByRole('button', { name: 'Start Lubricate chain' })
   ).not.toBeInTheDocument();
 });
+it('offers spreadsheet imports of what each role may write', async () => {
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) =>
+      path === '/account/workspace'
+        ? ({
+            ...snapshot,
+            workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+          } as never)
+        : (empty as never)
+    );
+  const options = async () =>
+    Array.from(
+      ((await screen.findByLabelText('Records to import')) as HTMLSelectElement)
+        .options
+    ).map((option) => option.text);
+  as('owner');
+  render(<ServerWorkspace />);
+  expect(await options()).toEqual(['Assets', 'Spare parts']);
+  cleanup();
+  as('technician');
+  render(<ServerWorkspace />);
+  expect(await options()).toEqual(['Spare parts']);
+  cleanup();
+  as('viewer');
+  render(<ServerWorkspace />);
+  expect(await screen.findByText(/as viewer/)).toBeInTheDocument();
+  expect(screen.queryByLabelText('Records to import')).not.toBeInTheDocument();
+});
+it('lets every role analyse spare-parts stock but only writers apply it', async () => {
+  const totals = { parts: 1, annualUsageValue: 100 };
+  const optimisation = {
+    parameters: {
+      period: 'month',
+      periods: 12,
+      until: '2026-10-28T00:00:00.000Z',
+    },
+    summary: {
+      parts: 1,
+      recommended: 1,
+      noDemand: 0,
+      shortHistory: 0,
+      changes: 1,
+      annualUsageValue: 100,
+      classes: { A: totals, B: totals, C: totals },
+      matrix: { AX: 1 },
+      reorderNeeded: { current: 0, recommended: 0 },
+    },
+    items: [
+      {
+        partId: 'p1',
+        sku: 'BELT',
+        name: 'V-belt',
+        unit: 'each',
+        abc: 'A',
+        xyz: 'X',
+        demand: { mean: 4, coefficientOfVariation: 0.2 },
+        leadTimeDemand: { model: 'normal', mean: 2 },
+        current: { reorderPoint: 1, reorderQuantity: 0, serviceLevel: 0.2 },
+        recommended: {
+          reorderPoint: 4,
+          reorderQuantity: 9,
+          serviceLevel: 0.96,
+          reorderNeeded: false,
+        },
+        changes: true,
+      },
+    ],
+    total: 1,
+    offset: 0,
+  };
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) => {
+      if (path === '/account/workspace')
+        return {
+          ...snapshot,
+          workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+        } as never;
+      return (
+        path.startsWith('/inventory/optimisation?') ? optimisation : empty
+      ) as never;
+    });
+  const analyse = async () => {
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Analyse spare-parts stock' })
+    );
+    expect(await screen.findByText(/V-belt/)).toBeInTheDocument();
+  };
+  as('viewer');
+  render(<ServerWorkspace />);
+  expect(await screen.findByText(/as viewer/)).toBeInTheDocument();
+  await analyse();
+  expect(screen.queryByLabelText('Apply to BELT')).not.toBeInTheDocument();
+  cleanup();
+  as('technician');
+  render(<ServerWorkspace />);
+  expect(await screen.findByText(/as technician/)).toBeInTheDocument();
+  await analyse();
+  expect(screen.getByLabelText('Apply to BELT')).toBeInTheDocument();
+});
 it('offers sign-in after an expired session instead of pretending records are empty', async () => {
   vi.mocked(apiRequest).mockRejectedValue(
     new BackendRequestError('Sign in again.', 401)

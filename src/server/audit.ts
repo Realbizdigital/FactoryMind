@@ -142,6 +142,31 @@ export type ChainReport = {
 /** The event every prune appends to the chain, naming the anchor it left behind. */
 export const PRUNE_EVENT = 'audit.pruned';
 
+/**
+ * An event's metadata for a caller who may not see chain hashes: the anchorHash a prune
+ * record names is a chain hash like any other.
+ */
+export function metadataWithoutHashes(
+  event: string,
+  metadata: Record<string, unknown>
+) {
+  if (event !== PRUNE_EVENT || !('anchorHash' in metadata)) return metadata;
+  const shown = { ...metadata };
+  delete shown.anchorHash;
+  return shown;
+}
+
+/** A verification report for a caller who may not see chain hashes: positions only. */
+export function reportWithoutHashes(report: ChainReport) {
+  const position = (link: { seq: number } | null) =>
+    link && { seq: link.seq, hash: null };
+  return {
+    ...report,
+    anchor: position(report.anchor),
+    head: position(report.head),
+  };
+}
+
 function anchorOf(db: DatabaseSync, userId: string) {
   const row = db
     .prepare('SELECT seq, hash FROM audit_anchors WHERE user_id = ?')

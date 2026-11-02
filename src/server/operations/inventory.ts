@@ -66,25 +66,30 @@ const PLACED = "o.status IN ('ordered','partially_received')";
  */
 const SELECT_PART = `SELECT parts.*, (SELECT coalesce(sum(l.quantity - l.received_quantity), 0) FROM purchase_orders o CROSS JOIN purchase_order_lines l ON l.user_id = o.user_id AND l.purchase_order_id = o.id WHERE o.user_id = parts.user_id AND ${PLACED} AND l.part_id = parts.id) AS on_order FROM parts`;
 
-function part(row: Record<string, unknown>): Part {
-  const onHand = Number(row.on_hand);
-  const onOrder = clean(Number(row.on_order));
-  const reorderPoint = Number(row.reorder_point);
-  const reorderQuantity = Number(row.reorder_quantity);
-  const active = Number(row.active) === 1;
-  const below = active && reorderPoint > 0 && onHand <= reorderPoint;
-  // Reorder on the inventory position (stock plus what is on order), and order enough to
-  // lift it above the reorder point: whole reorder quantities when one is set, otherwise
-  // the gap plus one unit. Ordering exactly the gap would land on the reorder point and
-  // flag the part again the moment the delivery arrives.
-  const position = onHand + onOrder;
-  const reorderNeeded = active && reorderPoint > 0 && position <= reorderPoint;
+/**
+ * The reorder rule. An active part with a reorder point above zero needs ordering when its
+ * inventory position, stock plus what is on order, is at or below the reorder point. The
+ * suggestion lifts the position above it: whole reorder quantities when one is set,
+ * otherwise the gap plus one unit. Ordering exactly the gap would land on the reorder
+ * point and flag the part again the moment the delivery arrives.
+ */
+export function reorderState(part: {
+  active: boolean;
+  onHand: number;
+  onOrder: number;
+  reorderPoint: number;
+  reorderQuantity: number;
+}) {
+  const { reorderPoint, reorderQuantity } = part;
+  const position = part.onHand + part.onOrder;
+  const reorderNeeded =
+    part.active && reorderPoint > 0 && position <= reorderPoint;
   const gap = reorderPoint - position;
   // EPSILON keeps a gap of whole decimal multiples (1.2 / 0.4 = 2.9999999999999996) from
   // rounding down to one multiple too few, which would land on the reorder point again.
   // The cap keeps the suggestion orderable, and finite for reorder quantities stored
   // before the 0.001 minimum.
-  const suggested = !reorderNeeded
+  const suggestedOrderQuantity = !reorderNeeded
     ? 0
     : Math.min(
         ORDER_QUANTITY_LIMIT,
@@ -92,6 +97,15 @@ function part(row: Record<string, unknown>): Part {
           ? reorderQuantity * (Math.floor(gap / reorderQuantity + EPSILON) + 1)
           : gap + 1
       );
+  return { reorderNeeded, suggestedOrderQuantity };
+}
+
+function part(row: Record<string, unknown>): Part {
+  const onHand = Number(row.on_hand);
+  const onOrder = clean(Number(row.on_order));
+  const reorderPoint = Number(row.reorder_point);
+  const reorderQuantity = Number(row.reorder_quantity);
+  const active = Number(row.active) === 1;
   return {
     id: String(row.id),
     sku: String(row.sku),
@@ -104,9 +118,14 @@ function part(row: Record<string, unknown>): Part {
     location: String(row.location),
     active,
     onOrder,
-    belowReorderPoint: below,
-    reorderNeeded,
-    suggestedOrderQuantity: suggested,
+    belowReorderPoint: active && reorderPoint > 0 && onHand <= reorderPoint,
+    ...reorderState({
+      active,
+      onHand,
+      onOrder,
+      reorderPoint,
+      reorderQuantity,
+    }),
     stockValue: money(onHand * Number(row.unit_cost)),
     version: Number(row.version),
     createdAt: String(row.created_at),
@@ -223,6 +242,33 @@ export function announceReorder(
   );
 }
 
+export function movementCount(db: DatabaseSync, userId: string) {
+  return Number(
+    db
+      .prepare(
+        'SELECT count(*) AS total FROM part_transactions WHERE user_id = ?'
+      )
+      .get(userId)!.total
+  );
+}
+
+function assertMovementCapacity(db: DatabaseSync, userId: string) {
+  if (movementCount(db, userId) >= PART_TRANSACTION_LIMIT)
+    throw new ApiError(
+      409,
+      'STORAGE_LIMIT',
+      'The account stock movement limit was reached.'
+    );
+}
+
+type Movement = {
+  kind: MovementKind;
+  quantity: number;
+  unitCost?: number;
+  workOrderId?: string | null;
+  note: string;
+};
+
 /**
  * Apply one stock movement inside the caller's transaction and record it in the ledger.
  * Receipts and returns blend their cost into the part's moving average; issues and
@@ -232,29 +278,21 @@ export function postMovement(
   db: DatabaseSync,
   userId: string,
   current: Part,
-  change: {
-    kind: MovementKind;
-    quantity: number;
-    unitCost?: number;
-    workOrderId?: string | null;
-    note: string;
-  },
+  change: Movement,
   now: number
 ) {
-  if (
-    Number(
-      db
-        .prepare(
-          'SELECT count(*) AS total FROM part_transactions WHERE user_id = ?'
-        )
-        .get(userId)!.total
-    ) >= PART_TRANSACTION_LIMIT
-  )
-    throw new ApiError(
-      409,
-      'STORAGE_LIMIT',
-      'The account stock movement limit was reached.'
-    );
+  assertMovementCapacity(db, userId);
+  return recordMovement(db, userId, current, change, now);
+}
+
+/** postMovement without the ledger limit, for callers that checked it for a batch. */
+function recordMovement(
+  db: DatabaseSync,
+  userId: string,
+  current: Part,
+  change: Movement,
+  now: number
+) {
   const balance = clean(current.onHand + change.quantity);
   if (balance < 0)
     throw new ApiError(
@@ -304,6 +342,61 @@ export function postMovement(
   );
 }
 
+export function partCount(db: DatabaseSync, userId: string) {
+  return Number(
+    db
+      .prepare('SELECT count(*) AS total FROM parts WHERE user_id = ?')
+      .get(userId)!.total
+  );
+}
+
+/**
+ * Insert a part inside the caller's transaction, with its opening balance as a receipt.
+ * The caller checks the part limit and, for an opening balance, the ledger limit.
+ * Returns the new part's ID.
+ */
+export function insertPart(
+  db: DatabaseSync,
+  userId: string,
+  input: PartInput,
+  now: number,
+  metadata: Record<string, string> = {}
+) {
+  assertUniqueSku(db, userId, input.sku);
+  const id = randomUUID();
+  const stamp = new Date(now).toISOString();
+  db.prepare(
+    'INSERT INTO parts (id, user_id, sku, name, unit, unit_cost, on_hand, reorder_point, reorder_quantity, location, active, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, 1, ?, ?)'
+  ).run(
+    id,
+    userId,
+    input.sku,
+    input.name,
+    input.unit,
+    input.unitCost,
+    input.reorderPoint,
+    input.reorderQuantity,
+    input.location,
+    stamp,
+    stamp
+  );
+  audit(db, userId, 'part.created', id, metadata, now);
+  if (input.initialQuantity > 0)
+    recordMovement(
+      db,
+      userId,
+      getPart(db, userId, id),
+      {
+        kind: 'receive',
+        quantity: input.initialQuantity,
+        unitCost: input.unitCost,
+        note: 'Opening balance',
+      },
+      now
+    );
+  return id;
+}
+
 export function createPart(
   db: DatabaseSync,
   userId: string,
@@ -311,52 +404,67 @@ export function createPart(
   now = Date.now()
 ) {
   return transaction(db, () => {
-    if (
-      Number(
-        db
-          .prepare('SELECT count(*) AS total FROM parts WHERE user_id = ?')
-          .get(userId)!.total
-      ) >= PART_LIMIT
-    )
+    if (partCount(db, userId) >= PART_LIMIT)
       throw new ApiError(
         409,
         'STORAGE_LIMIT',
         `The account part limit of ${PART_LIMIT} was reached.`
       );
-    assertUniqueSku(db, userId, input.sku);
-    const id = randomUUID();
-    const stamp = new Date(now).toISOString();
-    db.prepare(
-      'INSERT INTO parts VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, 1, ?, ?)'
-    ).run(
-      id,
-      userId,
-      input.sku,
-      input.name,
-      input.unit,
-      input.unitCost,
-      input.reorderPoint,
-      input.reorderQuantity,
-      input.location,
-      stamp,
-      stamp
-    );
-    audit(db, userId, 'part.created', id, {}, now);
-    if (input.initialQuantity > 0)
-      postMovement(
-        db,
-        userId,
-        getPart(db, userId, id),
-        {
-          kind: 'receive',
-          quantity: input.initialQuantity,
-          unitCost: input.unitCost,
-          note: 'Opening balance',
-        },
-        now
-      );
-    return getPart(db, userId, id);
+    if (input.initialQuantity > 0) assertMovementCapacity(db, userId);
+    return getPart(db, userId, insertPart(db, userId, input, now));
   });
+}
+
+export type PartDetails = Pick<
+  Part,
+  | 'sku'
+  | 'name'
+  | 'unit'
+  | 'unitCost'
+  | 'reorderPoint'
+  | 'reorderQuantity'
+  | 'location'
+  | 'active'
+>;
+/**
+ * Write a part's details (never its stock) inside the caller's transaction and audit the
+ * change. `old` is the part as read in that transaction; the caller checks a new SKU.
+ */
+export function writePart(
+  db: DatabaseSync,
+  userId: string,
+  old: Part,
+  next: PartDetails,
+  now: number,
+  metadata: Record<string, string> = {}
+) {
+  db.prepare(
+    'UPDATE parts SET sku = ?, name = ?, unit = ?, unit_cost = ?, reorder_point = ?, reorder_quantity = ?, location = ?, active = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
+  ).run(
+    next.sku,
+    next.name,
+    next.unit,
+    next.unitCost,
+    next.reorderPoint,
+    next.reorderQuantity,
+    next.location,
+    next.active ? 1 : 0,
+    new Date(now).toISOString(),
+    old.id,
+    userId
+  );
+  audit(
+    db,
+    userId,
+    'part.updated',
+    old.id,
+    {
+      version: old.version + 1,
+      revalued: next.unitCost !== old.unitCost,
+      ...metadata,
+    },
+    now
+  );
 }
 
 export function patchPart(
@@ -375,30 +483,19 @@ export function patchPart(
         'This part changed. Reload before editing.'
       );
     if (input.sku !== undefined) assertUniqueSku(db, userId, input.sku, id);
-    db.prepare(
-      'UPDATE parts SET sku = ?, name = ?, unit = ?, unit_cost = ?, reorder_point = ?, reorder_quantity = ?, location = ?, active = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?'
-    ).run(
-      input.sku ?? old.sku,
-      input.name ?? old.name,
-      input.unit ?? old.unit,
-      input.unitCost ?? old.unitCost,
-      input.reorderPoint ?? old.reorderPoint,
-      input.reorderQuantity ?? old.reorderQuantity,
-      input.location ?? old.location,
-      (input.active ?? old.active) ? 1 : 0,
-      new Date(now).toISOString(),
-      id,
-      userId
-    );
-    audit(
+    writePart(
       db,
       userId,
-      'part.updated',
-      id,
+      old,
       {
-        version: old.version + 1,
-        revalued:
-          input.unitCost !== undefined && input.unitCost !== old.unitCost,
+        sku: input.sku ?? old.sku,
+        name: input.name ?? old.name,
+        unit: input.unit ?? old.unit,
+        unitCost: input.unitCost ?? old.unitCost,
+        reorderPoint: input.reorderPoint ?? old.reorderPoint,
+        reorderQuantity: input.reorderQuantity ?? old.reorderQuantity,
+        location: input.location ?? old.location,
+        active: input.active ?? old.active,
       },
       now
     );
@@ -461,12 +558,15 @@ export function listPartTransactions(
 }
 
 /**
- * Active parts that need ordering, by name; at most the account's part limit. What is on
- * order only adds to stock, so they are all at or below the reorder point on the shelf.
- * The open quantities are totalled once from the placed orders' lines (at most the
- * open-order limit times 200) rather than per part.
+ * Parts from rows of the parts table, with their open quantities on placed orders
+ * totalled once from those orders' lines (at most the open-order limit times 200)
+ * rather than per part.
  */
-export function partsToReorder(db: DatabaseSync, userId: string) {
+function withOpenQuantities(
+  db: DatabaseSync,
+  userId: string,
+  rows: Record<string, unknown>[]
+) {
   const onOrder = new Map(
     db
       .prepare(
@@ -475,13 +575,38 @@ export function partsToReorder(db: DatabaseSync, userId: string) {
       .all(userId)
       .map((row) => [String(row.part_id), Number(row.quantity)])
   );
-  return db
-    .prepare(
-      'SELECT * FROM parts WHERE user_id = ? AND active = 1 AND reorder_point > 0 AND on_hand <= reorder_point ORDER BY name COLLATE NOCASE, sku, id'
-    )
-    .all(userId)
-    .map((row) => part({ ...row, on_order: onOrder.get(String(row.id)) ?? 0 }))
-    .filter((item) => item.reorderNeeded);
+  return rows.map((row) =>
+    part({ ...row, on_order: onOrder.get(String(row.id)) ?? 0 })
+  );
+}
+
+/**
+ * Active parts that need ordering, by name; at most the account's part limit. What is on
+ * order only adds to stock, so they are all at or below the reorder point on the shelf.
+ */
+export function partsToReorder(db: DatabaseSync, userId: string) {
+  return withOpenQuantities(
+    db,
+    userId,
+    db
+      .prepare(
+        'SELECT * FROM parts WHERE user_id = ? AND active = 1 AND reorder_point > 0 AND on_hand <= reorder_point ORDER BY name COLLATE NOCASE, sku, id'
+      )
+      .all(userId)
+  ).filter((item) => item.reorderNeeded);
+}
+
+/** Every active part, by SKU, with what is on order; at most the account's part limit. */
+export function activeParts(db: DatabaseSync, userId: string) {
+  return withOpenQuantities(
+    db,
+    userId,
+    db
+      .prepare(
+        'SELECT * FROM parts WHERE user_id = ? AND active = 1 ORDER BY sku, id'
+      )
+      .all(userId)
+  );
 }
 
 export function inventorySummary(db: DatabaseSync, userId: string) {

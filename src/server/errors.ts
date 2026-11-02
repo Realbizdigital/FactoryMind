@@ -1,7 +1,7 @@
 export class ApiError extends Error {
   allow?: string;
   /** Extra fields for the error body, such as the record a conflict refers to. */
-  details?: Record<string, string>;
+  details?: Record<string, unknown>;
   constructor(
     public status: number,
     public code: string,

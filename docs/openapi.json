@@ -4692,7 +4692,7 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "description": "Members acting in a shared workspace do not see the owner's account, session, two-factor, API-token and webhook events.",
+        "description": "Members acting in a shared workspace do not see the owner's account, session, two-factor, API-token and webhook events, and audit.pruned events they see leave out anchorHash.",
         "x-workspace-roles": ["admin", "planner"]
       }
     },
@@ -19438,7 +19438,7 @@
           }
         ],
         "x-required-scope": "audit:read",
-        "description": "Allowed 20 times per workspace per hour.",
+        "description": "Allowed 20 times per workspace per hour. Workspace members get positions without hashes.",
         "x-workspace-roles": ["admin", "planner"]
       }
     },
@@ -25372,6 +25372,1951 @@
         "description": "Counts the workspace's assets in each cell of the 5x5 risk matrix and lists them by class, highest risk first, with those not yet assessed; at most 100 assets per group (truncated says when there are more). Retired assets are left out. Asset-bound tokens receive 404.",
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
       }
+    },
+    "/api/v1/reliability/growth": {
+      "get": {
+        "operationId": "get_reliability_growth",
+        "summary": "Crow-AMSAA reliability growth: are failures becoming rarer?",
+        "tags": ["Maintenance"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "assetId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "description": "Analyse one owned asset. Give at most one of assetId and equipmentType; neither analyses the whole workspace."
+          },
+          {
+            "in": "query",
+            "name": "equipmentType",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "description": "Pool every asset of this equipment type on one operating-time axis."
+          },
+          {
+            "in": "query",
+            "name": "problemCode",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{2,20}$"
+            },
+            "required": false,
+            "description": "Count only failures of this mode."
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: until minus 3653 days, the whole recorded history; range up to 3653 days."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "confidence",
+            "schema": {
+              "type": "string",
+              "enum": ["0.8", "0.9", "0.95", "0.99"],
+              "default": "0.9"
+            },
+            "required": false,
+            "description": "Two-sided level of the interval for beta; one minus it is the significance of the goodness-of-fit test."
+          },
+          {
+            "in": "query",
+            "name": "horizonDays",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 366,
+              "default": 30
+            },
+            "required": false,
+            "description": "Days of service ahead for the projected failures."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReliabilityGrowth"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Fits the Crow-AMSAA model N(t) = lambda t^beta to cumulative failures over cumulative operating hours of one asset, an equipment type or the whole workspace, by time-terminated maximum likelihood. Failures and service are traced from completed work orders exactly as in the Weibull analysis, and the service of every asset in scope is summed on one time axis. Returns beta with an exact confidence interval and the trend it shows (improving, steady or deteriorating), the Cramer-von Mises goodness of fit, the instantaneous and cumulative MTBF, the failures expected over the next horizonDays and, when two power laws fit markedly better, the change point and both segments. At most 20,000 orders are read.",
+        "x-required-scope": "work-orders:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/reports/scorecard": {
+      "get": {
+        "operationId": "get_reports_scorecard",
+        "summary": "Maintenance KPI scorecard for a month or quarter against the one before",
+        "tags": ["Reports"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "type": "string",
+              "enum": ["month", "quarter"],
+              "default": "month"
+            },
+            "required": false,
+            "description": "UTC calendar month or quarter."
+          },
+          {
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "Any instant in the period to report. Default: now. The period must have started."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MaintenanceScorecard"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Computes planned and reactive work, PM and schedule compliance, backlog size and age, work-request response, MTTR, MTBF, OEE, maintenance cost by type and asset, inventory value and turns, and stock-outs for the period and the one before, each with its definition, previous value, trend and status against a documented target band. A period still running is reported to now and compared with the same span of the period before. Integration tokens also need inventory:read and production:read (403 INSUFFICIENT_SCOPE otherwise). 400 INVALID_PERIOD for a period that has not started. Each workspace can open 20 scorecards a minute (429 RATE_LIMITED with Retry-After). Nothing is stored.",
+        "x-required-scope": "work-orders:read",
+        "x-additional-scopes": ["inventory:read", "production:read"],
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/imports/assets": {
+      "post": {
+        "operationId": "post_imports_assets",
+        "summary": "Preview or apply an asset import from CSV",
+        "tags": ["Assets"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ImportReport"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Columns: name (required), equipment_type, location, status, parent. A row updates the asset at its path, the parent path such as \"Plant / Line 1\" followed by the name, compared without case, or creates one there; a parent must exist or be created by another row, and parents are created first. An import never moves an asset. Blank cells keep stored values, and take the defaults of the create endpoint for new records, so an import never clears a field. Values meet the same limits as the create endpoint. Applying (dryRun false) plans again inside one transaction and writes all or nothing: any issue answers 400 IMPORT_INVALID with error.issues, and a planHash that no longer matches answers 409 PLAN_CHANGED. Creates count toward the 1,000-asset limit. Audited as asset.created and asset.updated with source import, and import.applied. Each workspace can apply 30 imports an hour, refused ones included (429 RATE_LIMITED with Retry-After); dry runs are not counted.",
+        "x-required-scope": "assets:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvImport"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner"]
+      }
+    },
+    "/api/v1/imports/assets/template": {
+      "get": {
+        "operationId": "get_imports_assets_template",
+        "summary": "Download the asset import template",
+        "tags": ["Assets"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "A UTF-8 CSV attachment with a byte-order mark and the header row of an import.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "assets:write",
+        "x-workspace-roles": ["admin", "planner"]
+      }
+    },
+    "/api/v1/imports/parts": {
+      "post": {
+        "operationId": "post_imports_parts",
+        "summary": "Preview or apply a spare-part import from CSV",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ImportReport"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Columns: sku (required), name, unit, unit_cost, initial_quantity, reorder_point, reorder_quantity, location. A row updates the part with its SKU, compared without case, or creates one; initial_quantity is received as the opening balance of a new part and ignored for stored parts, whose stock changes only through the ledger. Numbers are plain decimals such as 12.5. Blank cells keep stored values, and take the defaults of the create endpoint for new records, so an import never clears a field. Values meet the same limits as the create endpoint. Applying (dryRun false) plans again inside one transaction and writes all or nothing: any issue answers 400 IMPORT_INVALID with error.issues, and a planHash that no longer matches answers 409 PLAN_CHANGED. Creates count toward the 5,000-part limit and opening balances toward the 200,000-movement ledger limit. Audited as part.created, part.receive and part.updated with source import, and import.applied. Each workspace can apply 30 imports an hour, refused ones included (429 RATE_LIMITED with Retry-After); dry runs are not counted.",
+        "x-required-scope": "inventory:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvImport"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/imports/parts/template": {
+      "get": {
+        "operationId": "get_imports_parts_template",
+        "summary": "Download the part import template",
+        "tags": ["Inventory"],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "A UTF-8 CSV attachment with a byte-order mark and the header row of an import.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "x-required-scope": "inventory:write",
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/inventory/optimisation": {
+      "get": {
+        "operationId": "get_inventory_optimisation",
+        "summary": "Spare-parts stock optimisation: ABC/XYZ classes, reorder points and order quantities",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "type": "string",
+              "enum": ["week", "month"],
+              "default": "month"
+            },
+            "required": false,
+            "description": "Length of a demand period: 7 days, or a month of 30.4375 days (a twelfth of a year)."
+          },
+          {
+            "in": "query",
+            "name": "periods",
+            "schema": {
+              "type": "integer",
+              "minimum": 6,
+              "maximum": 156
+            },
+            "required": false,
+            "description": "Whole periods analysed: 6-156 weeks or 6-36 months; default 52 weeks or 12 months."
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "description": "End of the last period. Default: now; at most five minutes ahead."
+          },
+          {
+            "in": "query",
+            "name": "leadTimeDays",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 14
+            },
+            "required": false,
+            "description": "Supplier lead time."
+          },
+          {
+            "in": "query",
+            "name": "serviceLevel",
+            "schema": {
+              "type": "number",
+              "minimum": 0.8,
+              "maximum": 0.999,
+              "default": 0.95
+            },
+            "required": false,
+            "description": "Cycle service level: the chance that a replenishment arrives before stock runs out."
+          },
+          {
+            "in": "query",
+            "name": "orderingCost",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000,
+              "default": 50
+            },
+            "required": false,
+            "description": "Cost of placing one order, in the currency of unit costs."
+          },
+          {
+            "in": "query",
+            "name": "holdingRate",
+            "schema": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1,
+              "default": 0.25
+            },
+            "required": false,
+            "description": "Yearly cost of holding a part, as a fraction of its unit cost."
+          },
+          {
+            "in": "query",
+            "name": "abc",
+            "schema": {
+              "type": "string",
+              "enum": ["A", "B", "C"]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "xyz",
+            "schema": {
+              "type": "string",
+              "enum": ["X", "Y", "Z"]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "changed",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
+            },
+            "required": false,
+            "description": "Only parts whose recommendation would change a setting, or only the others."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StockOptimisation"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Analyses every active part's demand in the stock ledger over whole weeks or months ending at until: a work order's issues less its returns, dated by its first issue. Returns demand per period with its mean and variability, ABC classes by annual usage value and XYZ classes by variability, and a recommended reorder point (mean lead-time demand plus safety stock at the cycle service level, normal or Poisson for slow movers) and economic order quantity beside the current settings. Items are ranked by annual usage value and paged; the summary covers every active part. Nothing is stored. Each workspace can run 20 analyses a minute (429 RATE_LIMITED with Retry-After).",
+        "x-required-scope": "inventory:read",
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/inventory/optimisation/apply": {
+      "post": {
+        "operationId": "post_inventory_optimisation_apply",
+        "summary": "Write reviewed stock recommendations to parts",
+        "tags": ["Inventory"],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cookie-authenticated writes must send the configured APP_ORIGIN; Bearer requests may omit it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StockOptimisationApplied"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Works each recommendation out again from the parameters and writes the chosen settings in one transaction, all or nothing. 409 VERSION_CONFLICT when a part changed after the analysis, NO_RECOMMENDATION for a part without one, PART_INACTIVE for a deactivated part. Parts already at their recommendation are listed as unchanged. Audited as part.updated with source optimisation per part and inventory.optimisation_applied; parts the new settings make need ordering are announced as part.reorder_needed.",
+        "x-required-scope": "inventory:write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockOptimisationApply"
+              }
+            }
+          }
+        },
+        "x-workspace-roles": ["admin", "planner", "technician"]
+      }
+    },
+    "/api/v1/energy/performance": {
+      "get": {
+        "operationId": "get_energy_performance",
+        "summary": "Energy performance indicators: energy per good unit, baseline model, savings and CUSUM",
+        "tags": ["Production"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "assetIds",
+            "schema": {
+              "type": "string",
+              "maxLength": 740
+            },
+            "required": false,
+            "description": "Required. 1-20 distinct asset UUIDs, comma-separated, whose meters are summed."
+          },
+          {
+            "in": "query",
+            "name": "outputAssetIds",
+            "schema": {
+              "type": "string",
+              "maxLength": 740
+            },
+            "required": false,
+            "description": "1-20 distinct asset UUIDs, comma-separated, whose production runs count as output. Default: assetIds."
+          },
+          {
+            "in": "query",
+            "name": "metric",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": false,
+            "description": "Required. The telemetry reading key."
+          },
+          {
+            "in": "query",
+            "name": "measure",
+            "schema": {
+              "type": "string",
+              "enum": ["counter", "power"],
+              "default": "counter"
+            },
+            "required": false,
+            "description": "A cumulative energy counter (kWh), or power samples (kW) integrated over time."
+          },
+          {
+            "in": "query",
+            "name": "baselineStart",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "description": "Default: 55 days before baselineEnd. The baseline lasts 10-366 days."
+          },
+          {
+            "in": "query",
+            "name": "baselineEnd",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "description": "Default: the day before reportingStart."
+          },
+          {
+            "in": "query",
+            "name": "reportingStart",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "description": "Default: 27 days before reportingEnd. After baselineEnd; the period lasts 1-366 days."
+          },
+          {
+            "in": "query",
+            "name": "reportingEnd",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "description": "Default: yesterday (UTC); at most today. At most 732 days after baselineStart."
+          },
+          {
+            "in": "query",
+            "name": "confidence",
+            "schema": {
+              "type": "string",
+              "enum": ["0.9", "0.95", "0.99"],
+              "default": "0.95"
+            },
+            "required": false,
+            "description": "Probability that a day whose performance has not changed lies within its prediction interval."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EnergyPerformance"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Sums the energy of a telemetry metric over the assets, from a cumulative counter (a drop is a reset whose stretch is left unmeasured) or power samples (trapezoidal rule), and the good units of the output assets' production runs, both spread over UTC days in proportion to time. A day is measured when every asset's readings cover all of it. Fits daily energy = b0 + b1 x good units by ordinary least squares over the measured baseline days and compares every measured day with its prediction interval, with the CUSUM of actual less expected energy and the reporting period's savings with their interval. Also needs production:read (403 INSUFFICIENT_SCOPE for a token without it). Reads at most the account's 100,000 telemetry samples and 20,000 runs; each workspace can run 20 analyses a minute (429 RATE_LIMITED with Retry-After). Nothing is stored.",
+        "x-required-scope": "telemetry:read",
+        "x-additional-scopes": ["production:read"],
+        "x-workspace-roles": ["admin", "planner", "technician", "viewer"]
+      }
+    },
+    "/api/v1/audit/stream": {
+      "get": {
+        "operationId": "get_audit_stream",
+        "summary": "Read the audit chain in order from a cursor",
+        "tags": ["Operations"],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "default": 0
+            },
+            "required": false,
+            "description": "The last position already read (next of the previous page); 0 from the start."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "required": false,
+            "description": "Stored positions to read."
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "type": "string",
+              "enum": ["json", "ndjson", "cef"],
+              "default": "json"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the chain in the chosen format.",
+            "headers": {
+              "X-Audit-Next": {
+                "description": "The page's next cursor, in every format.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "X-Audit-Head": {
+                "description": "The chain's head position, in every format.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AuditStreamPage"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["data", "requestId"],
+                  "additionalProperties": false
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "format=ndjson: one AuditStreamEvent or AuditStreamGap per line."
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "format=cef: one CEF line per event or gap."
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required or incorrect credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin or invitation rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Unsupported method; inspect Allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version, state, idempotency or capacity conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request limit; inspect Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure; retain requestId.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Backend configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "integrationToken": []
+          }
+        ],
+        "description": "Returns the events after position after in chain order, with every field the hash covers, so a collector can pull incrementally and verify the chain itself. Every position up to next is covered once, by an event or a gap; a position skipped without a gap was deleted. Workspace members (planners and admins) get the events GET /audit shows them, with the owner's account, API-token, two-factor, session and webhook events as withheld gaps, no hashes and audit.pruned events without anchorHash. Events recorded before the 0.7 chain are not streamed. Each API token or signed-in person can read 30 pages a minute (429 RATE_LIMITED with Retry-After); malformed parameters are refused first and not counted.",
+        "x-required-scope": "audit:read",
+        "x-workspace-roles": ["admin", "planner"]
+      }
     }
   },
   "components": {
@@ -25991,7 +27936,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 25,
-            "description": "consequence × likelihood."
+            "description": "consequence \u00d7 likelihood."
           },
           "riskClass": {
             "type": "string",
@@ -26882,6 +28827,14 @@
                 "type": "string",
                 "format": "uuid",
                 "description": "With 409 DUPLICATE_REQUEST, for callers who may read requests (work-orders:read): the open request that already reports the problem."
+              },
+              "issues": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                  "$ref": "#/components/schemas/ImportIssue"
+                },
+                "description": "With 400 IMPORT_INVALID: the issues that stopped the import (the first 500)."
               }
             },
             "required": ["code", "message"],
@@ -31700,7 +33653,8 @@
                     "minimum": 0
                   },
                   "hash": {
-                    "type": "string"
+                    "type": ["string", "null"],
+                    "description": "Null for workspace members, who see no chain hashes."
                   }
                 },
                 "required": ["seq", "hash"],
@@ -31722,7 +33676,8 @@
                     "minimum": 0
                   },
                   "hash": {
-                    "type": "string"
+                    "type": ["string", "null"],
+                    "description": "Null for workspace members, who see no chain hashes."
                   }
                 },
                 "required": ["seq", "hash"],
@@ -34564,6 +36519,2149 @@
         ],
         "additionalProperties": false,
         "description": "A permit without its isolation records."
+      },
+      "ReliabilityGrowth": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "assetId": {
+                "type": ["string", "null"],
+                "format": "uuid"
+              },
+              "equipmentType": {
+                "type": ["string", "null"]
+              },
+              "problemCode": {
+                "type": ["string", "null"]
+              },
+              "assets": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Assets registered by until."
+              }
+            },
+            "required": ["assetId", "equipmentType", "problemCode", "assets"],
+            "additionalProperties": false
+          },
+          "window": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Where service is traced from: the oldest order read when truncated."
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["since", "until"],
+            "additionalProperties": false
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "failures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "excluded": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Orders with no service of their own: reported while earlier work was unfinished or before the window."
+              },
+              "ordersRead": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "More than 20,000 orders matched; the oldest were left out."
+              },
+              "operatingHours": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Service hours summed over the assets in scope: the end T of the time axis."
+              },
+              "assetsInService": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Assets in scope that are not retired; they set the operating hours of the projection."
+              }
+            },
+            "required": [
+              "failures",
+              "excluded",
+              "ordersRead",
+              "truncated",
+              "operatingHours",
+              "assetsInService"
+            ],
+            "additionalProperties": false
+          },
+          "status": {
+            "type": "string",
+            "enum": ["fitted", "insufficient-data"],
+            "description": "A fit needs at least 3 failures and a shape between 0.1 and 20; interpretation says why otherwise."
+          },
+          "confidence": {
+            "type": "number",
+            "enum": [0.8, 0.9, 0.95, 0.99]
+          },
+          "fit": {
+            "type": ["object", "null"],
+            "properties": {
+              "beta": {
+                "type": "number",
+                "description": "Maximum likelihood shape; below 1 means failures are becoming rarer."
+              },
+              "betaUnbiased": {
+                "type": "number",
+                "description": "(n - 1)/n times beta, used by the goodness-of-fit test."
+              },
+              "lambda": {
+                "type": "number",
+                "description": "Scale of N(t) = lambda t^beta, with t in operating hours."
+              },
+              "betaLower": {
+                "type": "number"
+              },
+              "betaUpper": {
+                "type": "number",
+                "description": "Exact bounds from the chi-square distribution of 2n beta / beta-hat."
+              },
+              "trend": {
+                "type": "string",
+                "enum": ["improving", "steady", "deteriorating"],
+                "description": "The interval for beta lies below 1, includes 1, or lies above 1."
+              }
+            },
+            "required": [
+              "beta",
+              "betaUnbiased",
+              "lambda",
+              "betaLower",
+              "betaUpper",
+              "trend"
+            ],
+            "additionalProperties": false,
+            "description": "Time-terminated maximum likelihood fit of the whole history."
+          },
+          "goodnessOfFit": {
+            "type": ["object", "null"],
+            "properties": {
+              "statistic": {
+                "type": "number",
+                "description": "Crow's Cramer-von Mises statistic."
+              },
+              "criticalValue": {
+                "type": "number"
+              },
+              "significance": {
+                "type": "number",
+                "enum": [0.2, 0.1, 0.05, 0.01]
+              },
+              "rejected": {
+                "type": "boolean",
+                "description": "A single power law does not fit at this significance."
+              }
+            },
+            "required": [
+              "statistic",
+              "criticalValue",
+              "significance",
+              "rejected"
+            ],
+            "additionalProperties": false
+          },
+          "changePoint": {
+            "type": ["object", "null"],
+            "properties": {
+              "operatingHours": {
+                "type": "number",
+                "description": "Where the first segment ends: at a failure."
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When that failure was reported."
+              },
+              "likelihoodRatio": {
+                "type": "number",
+                "description": "Twice the log-likelihood gained over one power law; above both 16 and 3 ln n."
+              },
+              "segments": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fromHours": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "toHours": {
+                      "type": "number"
+                    },
+                    "failures": {
+                      "type": "integer",
+                      "minimum": 5
+                    },
+                    "beta": {
+                      "type": "number"
+                    },
+                    "lambda": {
+                      "type": "number"
+                    },
+                    "betaLower": {
+                      "type": "number"
+                    },
+                    "betaUpper": {
+                      "type": "number",
+                      "description": "Approximate bounds, normal in ln beta from the observed information."
+                    },
+                    "trend": {
+                      "type": "string",
+                      "enum": ["improving", "steady", "deteriorating"],
+                      "description": "The interval for beta lies below 1, includes 1, or lies above 1."
+                    }
+                  },
+                  "required": [
+                    "fromHours",
+                    "toHours",
+                    "failures",
+                    "beta",
+                    "lambda",
+                    "betaLower",
+                    "betaUpper",
+                    "trend"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["operatingHours", "at", "likelihoodRatio", "segments"],
+            "additionalProperties": false,
+            "description": "The split into two power laws that fits markedly better than one, with a later segment that is a power law itself, or null."
+          },
+          "current": {
+            "type": ["object", "null"],
+            "properties": {
+              "basis": {
+                "type": "string",
+                "enum": ["whole-history", "latest-segment"],
+                "description": "latest-segment when the history splits at a change point."
+              },
+              "mtbfHours": {
+                "type": "number",
+                "description": "Instantaneous MTBF at the end of the history."
+              },
+              "cumulativeMtbfHours": {
+                "type": "number",
+                "description": "Operating hours per failure over the whole history."
+              }
+            },
+            "required": ["basis", "mtbfHours", "cumulativeMtbfHours"],
+            "additionalProperties": false
+          },
+          "projection": {
+            "type": ["object", "null"],
+            "properties": {
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 366
+              },
+              "operatingHours": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Assets in service times days times 24."
+              },
+              "expectedFailures": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": ["days", "operatingHours", "expectedFailures"],
+            "additionalProperties": false
+          },
+          "interpretation": {
+            "type": "string"
+          },
+          "plot": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hours": {
+                      "type": "number",
+                      "description": "Cumulative operating hours."
+                    },
+                    "failures": {
+                      "type": "number",
+                      "description": "Cumulative failures."
+                    }
+                  },
+                  "required": ["hours", "failures"],
+                  "additionalProperties": false
+                }
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "curves": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "hours": {
+                        "type": "number",
+                        "description": "Cumulative operating hours."
+                      },
+                      "failures": {
+                        "type": "number",
+                        "description": "Cumulative failures."
+                      }
+                    },
+                    "required": ["hours", "failures"],
+                    "additionalProperties": false
+                  }
+                },
+                "description": "The whole-history fit, then the two segments when the history splits."
+              }
+            },
+            "required": ["points", "truncated", "curves"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "scope",
+          "window",
+          "data",
+          "status",
+          "confidence",
+          "fit",
+          "goodnessOfFit",
+          "changePoint",
+          "current",
+          "projection",
+          "interpretation",
+          "plot"
+        ],
+        "additionalProperties": false
+      },
+      "ImportIssue": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "description": "Spreadsheet row, counting the header as row 1 and blank rows; null for the file as a whole."
+          },
+          "field": {
+            "type": ["string", "null"],
+            "description": "The column, such as parent or unit_cost; null for the row or the file as a whole."
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": ["row", "field", "message"],
+        "additionalProperties": false
+      },
+      "CsvImport": {
+        "type": "object",
+        "properties": {
+          "csv": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500000,
+            "description": "RFC 4180 CSV text: a header row naming the columns, then up to 1,000 rows. Quoted cells may hold commas, doubled quotes and line breaks; a UTF-8 byte-order mark and CRLF or LF line breaks are accepted."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "default": true,
+            "description": "True (the default) only reports what the import would do."
+          },
+          "planHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Only with dryRun false: the planHash of the dry run that was reviewed. 409 PLAN_CHANGED when the import would now make different writes."
+          }
+        },
+        "required": ["csv"],
+        "additionalProperties": false
+      },
+      "ImportReport": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["assets", "parts"]
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean",
+            "description": "True when the writes were made."
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "create": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "update": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "unchanged": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "invalid": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000,
+                "description": "Rows with at least one issue."
+              },
+              "issues": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Every issue, including those beyond the 500 listed."
+              }
+            },
+            "required": [
+              "rows",
+              "create",
+              "update",
+              "unchanged",
+              "invalid",
+              "issues"
+            ],
+            "additionalProperties": false
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "integer",
+                  "minimum": 2
+                },
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The asset path (parent path / name) or the part SKU, as written in the file."
+                },
+                "action": {
+                  "type": "string",
+                  "enum": ["create", "update", "unchanged", "invalid"]
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Columns an update changes."
+                }
+              },
+              "required": ["row", "key", "action", "changes"],
+              "additionalProperties": false
+            }
+          },
+          "issues": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "description": "The first 500 issues in row order."
+          },
+          "planHash": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 of the writes the import makes and the versions of the records it updates; null while there are issues."
+          }
+        },
+        "required": [
+          "kind",
+          "dryRun",
+          "applied",
+          "summary",
+          "rows",
+          "issues",
+          "planHash"
+        ],
+        "additionalProperties": false
+      },
+      "StockOptimisationParameters": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": ["week", "month"],
+            "description": "Length of a demand period: 7 days, or a month of 30.4375 days (a twelfth of a year)."
+          },
+          "periods": {
+            "type": "integer",
+            "minimum": 6,
+            "maximum": 156,
+            "description": "Whole periods analysed, ending at until: 6-156 weeks or 6-36 months."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "leadTimeDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "Supplier lead time."
+          },
+          "serviceLevel": {
+            "type": "number",
+            "minimum": 0.8,
+            "maximum": 0.999,
+            "description": "Cycle service level: the chance that a replenishment arrives before stock runs out."
+          },
+          "orderingCost": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "Cost of placing one order, in the currency of unit costs."
+          },
+          "holdingRate": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1,
+            "description": "Yearly cost of holding a part, as a fraction of its unit cost."
+          }
+        },
+        "required": [
+          "period",
+          "periods",
+          "until",
+          "leadTimeDays",
+          "serviceLevel",
+          "orderingCost",
+          "holdingRate"
+        ],
+        "additionalProperties": false
+      },
+      "PartOptimisation": {
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "unitCost": {
+            "type": "number",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Send it back to apply the recommendation."
+          },
+          "onHand": {
+            "type": "number",
+            "minimum": 0
+          },
+          "onOrder": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Position by annual usage value, 1 for the highest."
+          },
+          "abc": {
+            "type": "string",
+            "enum": ["A", "B", "C"],
+            "description": "A while the parts ranked above hold less than 80% of the annual usage value, B below 95%, C after."
+          },
+          "xyz": {
+            "type": ["string", "null"],
+            "enum": ["X", "Y", "Z", null],
+            "description": "By coefficient of variation of demand per period: X up to 0.5, Y up to 1, Z above. Null without a recommendation."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["recommended", "no-demand", "short-history"],
+            "description": "short-history: fewer than 6 whole periods since the part was created; no-demand: none in the periods analysed."
+          },
+          "note": {
+            "type": ["string", "null"],
+            "description": "Why there is no recommendation."
+          },
+          "demand": {
+            "type": "object",
+            "properties": {
+              "periods": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 156,
+                "description": "Whole periods since the part was created, up to the periods analysed."
+              },
+              "values": {
+                "type": "array",
+                "maxItems": 156,
+                "items": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "description": "Net demand in each period, oldest first."
+              },
+              "mean": {
+                "type": "number",
+                "minimum": 0
+              },
+              "standardDeviation": {
+                "type": "number",
+                "minimum": 0
+              },
+              "coefficientOfVariation": {
+                "type": ["number", "null"],
+                "minimum": 0
+              },
+              "annual": {
+                "type": "number",
+                "minimum": 0
+              },
+              "annualUsageValue": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Value issued per period at the ledger costs, annualised."
+              },
+              "wholeUnits": {
+                "type": "boolean",
+                "description": "Every issue and return was a whole number of units."
+              }
+            },
+            "required": [
+              "periods",
+              "values",
+              "mean",
+              "standardDeviation",
+              "coefficientOfVariation",
+              "annual",
+              "annualUsageValue",
+              "wholeUnits"
+            ],
+            "additionalProperties": false
+          },
+          "leadTimeDemand": {
+            "type": ["object", "null"],
+            "properties": {
+              "model": {
+                "type": "string",
+                "enum": ["normal", "poisson"],
+                "description": "Poisson for whole-unit slow movers (mean below 10) whose demand passes the index-of-dispersion test."
+              },
+              "mean": {
+                "type": "number",
+                "minimum": 0
+              },
+              "standardDeviation": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": ["model", "mean", "standardDeviation"],
+            "additionalProperties": false
+          },
+          "current": {
+            "type": "object",
+            "properties": {
+              "reorderPoint": {
+                "type": "number",
+                "minimum": 0
+              },
+              "reorderQuantity": {
+                "type": "number",
+                "minimum": 0
+              },
+              "serviceLevel": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "maximum": 1,
+                "description": "What the current reorder point achieves under the model; null without a recommendation or with reordering off."
+              },
+              "reorderNeeded": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "reorderPoint",
+              "reorderQuantity",
+              "serviceLevel",
+              "reorderNeeded"
+            ],
+            "additionalProperties": false
+          },
+          "recommended": {
+            "type": ["object", "null"],
+            "properties": {
+              "reorderPoint": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000,
+                "description": "Mean lead-time demand plus safety stock, rounded up; at least 1 unit."
+              },
+              "safetyStock": {
+                "type": "number",
+                "description": "The reorder point less the mean lead-time demand."
+              },
+              "reorderQuantity": {
+                "type": ["number", "null"],
+                "minimum": 0.001,
+                "maximum": 1000000000,
+                "description": "Economic order quantity; null for a part without a unit cost."
+              },
+              "serviceLevel": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "reorderNeeded": {
+                "type": "boolean",
+                "description": "With both recommended settings, by the reorder rule net of open orders."
+              },
+              "suggestedOrderQuantity": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "reorderPoint",
+              "safetyStock",
+              "reorderQuantity",
+              "serviceLevel",
+              "reorderNeeded",
+              "suggestedOrderQuantity"
+            ],
+            "additionalProperties": false
+          },
+          "changes": {
+            "type": "boolean",
+            "description": "Applying the recommendation would change a setting."
+          }
+        },
+        "required": [
+          "partId",
+          "sku",
+          "name",
+          "unit",
+          "unitCost",
+          "version",
+          "onHand",
+          "onOrder",
+          "rank",
+          "abc",
+          "xyz",
+          "status",
+          "note",
+          "demand",
+          "leadTimeDemand",
+          "current",
+          "recommended",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "StockOptimisation": {
+        "type": "object",
+        "properties": {
+          "parameters": {
+            "$ref": "#/components/schemas/StockOptimisationParameters"
+          },
+          "window": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "periodDays": {
+                "type": "number",
+                "enum": [7, 30.4375]
+              }
+            },
+            "required": ["since", "until", "periodDays"],
+            "additionalProperties": false
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "parts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "recommended": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "noDemand": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "shortHistory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "changes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
+              },
+              "annualUsageValue": {
+                "type": "number",
+                "minimum": 0
+              },
+              "classes": {
+                "type": "object",
+                "properties": {
+                  "A": {
+                    "type": "object",
+                    "properties": {
+                      "parts": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "annualUsageValue": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["parts", "annualUsageValue"],
+                    "additionalProperties": false
+                  },
+                  "B": {
+                    "type": "object",
+                    "properties": {
+                      "parts": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "annualUsageValue": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["parts", "annualUsageValue"],
+                    "additionalProperties": false
+                  },
+                  "C": {
+                    "type": "object",
+                    "properties": {
+                      "parts": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "annualUsageValue": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["parts", "annualUsageValue"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["A", "B", "C"],
+                "additionalProperties": false
+              },
+              "matrix": {
+                "type": "object",
+                "properties": {
+                  "AX": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "AY": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "AZ": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "BX": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "BY": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "BZ": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "CX": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "CY": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "CZ": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "AX",
+                  "AY",
+                  "AZ",
+                  "BX",
+                  "BY",
+                  "BZ",
+                  "CX",
+                  "CY",
+                  "CZ"
+                ],
+                "additionalProperties": false,
+                "description": "Parts by ABC and XYZ class together; parts without an XYZ class are left out."
+              },
+              "reorderNeeded": {
+                "type": "object",
+                "properties": {
+                  "current": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5000
+                  },
+                  "recommended": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5000,
+                    "description": "With every recommendation applied."
+                  }
+                },
+                "required": ["current", "recommended"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "parts",
+              "recommended",
+              "noDemand",
+              "shortHistory",
+              "changes",
+              "annualUsageValue",
+              "classes",
+              "matrix",
+              "reorderNeeded"
+            ],
+            "additionalProperties": false
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/PartOptimisation"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "parameters",
+          "window",
+          "summary",
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "additionalProperties": false
+      },
+      "StockOptimisationApply": {
+        "type": "object",
+        "properties": {
+          "parameters": {
+            "$ref": "#/components/schemas/StockOptimisationParameters",
+            "description": "The report's parameters as returned; the recommendations are worked out again from them."
+          },
+          "settings": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["reorderPoint", "reorderQuantity"]
+            },
+            "default": ["reorderPoint", "reorderQuantity"]
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "partId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["partId", "version"],
+              "additionalProperties": false
+            },
+            "description": "Each part once, at the version the analysis read."
+          }
+        },
+        "required": ["parameters", "parts"],
+        "additionalProperties": false
+      },
+      "StockOptimisationApplied": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "previous": {
+                  "type": "object",
+                  "properties": {
+                    "reorderPoint": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "reorderQuantity": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["reorderPoint", "reorderQuantity"],
+                  "additionalProperties": false
+                },
+                "part": {
+                  "$ref": "#/components/schemas/Part"
+                }
+              },
+              "required": ["previous", "part"],
+              "additionalProperties": false
+            }
+          },
+          "unchanged": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "partId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sku": {
+                  "type": "string"
+                }
+              },
+              "required": ["partId", "sku"],
+              "additionalProperties": false
+            },
+            "description": "Parts already at their recommendation; nothing was written."
+          },
+          "reorderNeeded": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "Changed parts that now need ordering."
+          }
+        },
+        "required": ["changed", "unchanged", "reorderNeeded"],
+        "additionalProperties": false
+      },
+      "EnergyPerformance": {
+        "type": "object",
+        "properties": {
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "assetIds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "outputAssetIds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "metric": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "measure": {
+                "type": "string",
+                "enum": ["counter", "power"]
+              },
+              "confidence": {
+                "type": "number",
+                "enum": [0.9, 0.95, 0.99]
+              },
+              "baseline": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "end": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 366
+                  }
+                },
+                "required": ["start", "end", "days"],
+                "additionalProperties": false
+              },
+              "reporting": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "end": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 366
+                  }
+                },
+                "required": ["start", "end", "days"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "assetIds",
+              "outputAssetIds",
+              "metric",
+              "measure",
+              "confidence",
+              "baseline",
+              "reporting"
+            ],
+            "additionalProperties": false
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "assets": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "assetId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "readings": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Numeric readings of the metric read for the asset."
+                    },
+                    "resets": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Counter drops; the stretch across each is left unmeasured."
+                    },
+                    "gaps": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Stretches between readings longer than maximumGapHours, left unmeasured."
+                    }
+                  },
+                  "required": ["assetId", "name", "readings", "resets", "gaps"],
+                  "additionalProperties": false
+                },
+                "description": "The energy boundary: the meters summed."
+              },
+              "output": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "assetId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Production runs overlapping the analysed days."
+                    }
+                  },
+                  "required": ["assetId", "name", "runs"],
+                  "additionalProperties": false
+                },
+                "description": "The assets whose good units count as output."
+              },
+              "maximumGapHours": {
+                "type": "number",
+                "enum": [26, 2],
+                "description": "26 for a counter, 2 for power samples."
+              }
+            },
+            "required": ["assets", "output", "maximumGapHours"],
+            "additionalProperties": false
+          },
+          "status": {
+            "type": "string",
+            "enum": ["fitted", "insufficient-data"]
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "enum": ["too-few-days", "no-production-variation", null],
+            "description": "Why there is no model: fewer than 10 measured baseline days, or good units that never varied."
+          },
+          "model": {
+            "type": ["object", "null"],
+            "properties": {
+              "days": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 366
+              },
+              "degreesOfFreedom": {
+                "type": "integer",
+                "minimum": 8
+              },
+              "intercept": {
+                "type": "object",
+                "properties": {
+                  "estimate": {
+                    "type": "number"
+                  },
+                  "standardError": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "tStatistic": {
+                    "type": ["number", "null"],
+                    "description": "Estimate over its standard error; null for a perfect fit."
+                  },
+                  "pValue": {
+                    "type": ["number", "null"],
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Two-sided, from Student t with the model's degrees of freedom; null for a perfect fit."
+                  }
+                },
+                "required": [
+                  "estimate",
+                  "standardError",
+                  "tStatistic",
+                  "pValue"
+                ],
+                "additionalProperties": false,
+                "description": "b0: the energy of a day without production, its base load."
+              },
+              "slope": {
+                "type": "object",
+                "properties": {
+                  "estimate": {
+                    "type": "number"
+                  },
+                  "standardError": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "tStatistic": {
+                    "type": ["number", "null"],
+                    "description": "Estimate over its standard error; null for a perfect fit."
+                  },
+                  "pValue": {
+                    "type": ["number", "null"],
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Two-sided, from Student t with the model's degrees of freedom; null for a perfect fit."
+                  }
+                },
+                "required": [
+                  "estimate",
+                  "standardError",
+                  "tStatistic",
+                  "pValue"
+                ],
+                "additionalProperties": false,
+                "description": "b1: the energy of one more good unit."
+              },
+              "rSquared": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "residualStandardError": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Standard deviation of the daily residuals."
+              },
+              "production": {
+                "type": "object",
+                "properties": {
+                  "minimum": {
+                    "type": "number"
+                  },
+                  "maximum": {
+                    "type": "number"
+                  },
+                  "mean": {
+                    "type": "number"
+                  }
+                },
+                "required": ["minimum", "maximum", "mean"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "days",
+              "degreesOfFreedom",
+              "intercept",
+              "slope",
+              "rSquared",
+              "residualStandardError",
+              "production"
+            ],
+            "additionalProperties": false,
+            "description": "Ordinary least squares of daily energy on daily good units over the measured baseline days."
+          },
+          "baseline": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 366,
+                "description": "Measured days."
+              },
+              "energy": {
+                "type": "number"
+              },
+              "goodUnits": {
+                "type": "number",
+                "minimum": 0
+              },
+              "energyPerUnit": {
+                "type": ["number", "null"],
+                "description": "Energy over good units of the measured days; null without output."
+              },
+              "flagged": {
+                "type": "object",
+                "properties": {
+                  "above": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "below": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": ["above", "below"],
+                "additionalProperties": false,
+                "description": "Measured days above or below their prediction interval."
+              }
+            },
+            "required": [
+              "days",
+              "energy",
+              "goodUnits",
+              "energyPerUnit",
+              "flagged"
+            ],
+            "additionalProperties": false
+          },
+          "reporting": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 366,
+                "description": "Measured days."
+              },
+              "energy": {
+                "type": "number"
+              },
+              "goodUnits": {
+                "type": "number",
+                "minimum": 0
+              },
+              "energyPerUnit": {
+                "type": ["number", "null"],
+                "description": "Energy over good units of the measured days; null without output."
+              },
+              "flagged": {
+                "type": "object",
+                "properties": {
+                  "above": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "below": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": ["above", "below"],
+                "additionalProperties": false,
+                "description": "Measured days above or below their prediction interval."
+              },
+              "expected": {
+                "type": ["number", "null"],
+                "description": "The model's energy for the measured days' production."
+              },
+              "expectedEnergyPerUnit": {
+                "type": ["number", "null"]
+              },
+              "savings": {
+                "type": ["number", "null"],
+                "description": "Expected less actual energy: positive is energy saved."
+              },
+              "savingsLower": {
+                "type": ["number", "null"]
+              },
+              "savingsUpper": {
+                "type": ["number", "null"],
+                "description": "The savings interval at the confidence level; it excludes 0 when performance changed."
+              },
+              "savingsPercent": {
+                "type": ["number", "null"],
+                "description": "Savings over expected energy; null when nothing is expected."
+              },
+              "extrapolated": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Measured days whose output lies outside the baseline's range."
+              }
+            },
+            "required": [
+              "days",
+              "energy",
+              "goodUnits",
+              "energyPerUnit",
+              "flagged",
+              "expected",
+              "expectedEnergyPerUnit",
+              "savings",
+              "savingsLower",
+              "savingsUpper",
+              "savingsPercent",
+              "extrapolated"
+            ],
+            "additionalProperties": false
+          },
+          "daily": {
+            "type": "array",
+            "maxItems": 732,
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "period": {
+                  "type": "string",
+                  "enum": ["baseline", "reporting"]
+                },
+                "coverage": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "The share of the day covered by measured readings on every asset; the day is measured at 1."
+                },
+                "energy": {
+                  "type": ["number", "null"],
+                  "description": "Null unless measured."
+                },
+                "goodUnits": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Good units of the output assets' runs, spread over the days by time."
+                },
+                "energyPerUnit": {
+                  "type": ["number", "null"]
+                },
+                "expected": {
+                  "type": ["number", "null"]
+                },
+                "lower": {
+                  "type": ["number", "null"]
+                },
+                "upper": {
+                  "type": ["number", "null"],
+                  "description": "The prediction interval at the confidence level."
+                },
+                "flag": {
+                  "type": ["string", "null"],
+                  "enum": ["above", "below", null]
+                },
+                "cusum": {
+                  "type": ["number", "null"],
+                  "description": "Running sum of actual less expected energy from the baseline start; 0 at its end."
+                },
+                "extrapolated": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "date",
+                "period",
+                "coverage",
+                "energy",
+                "goodUnits",
+                "energyPerUnit",
+                "expected",
+                "lower",
+                "upper",
+                "flag",
+                "cusum",
+                "extrapolated"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Every day of both periods, in order."
+          },
+          "weekly": {
+            "type": "array",
+            "maxItems": 108,
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "The Monday of the ISO week."
+                },
+                "period": {
+                  "type": "string",
+                  "enum": ["baseline", "reporting"]
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 7,
+                  "description": "Measured days of the week in the period; the totals cover only these."
+                },
+                "energy": {
+                  "type": "number"
+                },
+                "goodUnits": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "energyPerUnit": {
+                  "type": ["number", "null"]
+                },
+                "expected": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": [
+                "start",
+                "period",
+                "days",
+                "energy",
+                "goodUnits",
+                "energyPerUnit",
+                "expected"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "interpretation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parameters",
+          "data",
+          "status",
+          "reason",
+          "model",
+          "baseline",
+          "reporting",
+          "daily",
+          "weekly",
+          "interpretation"
+        ],
+        "additionalProperties": false
+      },
+      "AuditStreamEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Position in the account chain."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The workspace owner whose log this is; part of the hash."
+          },
+          "event": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": ["string", "null"]
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "metadataJson": {
+            "type": "string",
+            "description": "The metadata exactly as hashed. Hash this text, not metadata serialised again."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "As stored, to the millisecond; part of the hash."
+          },
+          "actorId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The workspace member who acted; null when the owner did or nobody did."
+          },
+          "actorName": {
+            "type": ["string", "null"],
+            "description": "The member's current name; not part of the hash."
+          },
+          "prevHash": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The hash of the position before; null for workspace members."
+          },
+          "hash": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 over prevHash, a line break and the JSON array [seq, accountId, event, resourceId, metadataJson, createdAt, actorId]; null for workspace members."
+          }
+        },
+        "required": [
+          "seq",
+          "id",
+          "accountId",
+          "event",
+          "resourceId",
+          "metadata",
+          "metadataJson",
+          "createdAt",
+          "actorId",
+          "actorName",
+          "prevHash",
+          "hash"
+        ],
+        "additionalProperties": false
+      },
+      "AuditStreamGap": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "throughSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The last position the gap covers."
+          },
+          "gap": {
+            "type": "string",
+            "enum": ["pruned", "withheld"],
+            "description": "pruned: removed by retention up to the anchor. withheld: events of the owner a workspace member may not see."
+          },
+          "hash": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The hash of throughSeq (the anchor of a pruned gap); null for workspace members."
+          }
+        },
+        "required": ["seq", "throughSeq", "gap", "hash"],
+        "additionalProperties": false
+      },
+      "AuditStreamPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 1001,
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AuditStreamEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/AuditStreamGap"
+                }
+              ]
+            },
+            "description": "Events and gaps covering every position from after + 1 to next exactly once, in order."
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The last position this page covers; send it as after. Equals after when nothing is new."
+          },
+          "head": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The newest position of the chain (the anchor when every event was pruned, 0 for none)."
+          }
+        },
+        "required": ["items", "next", "head"],
+        "additionalProperties": false
+      },
+      "ScorecardWindow": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "For example \"October 2026\" or \"Q4 2026\"."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last instant of the window, inclusive."
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of the next period."
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "The window covers only the start of the period."
+          }
+        },
+        "required": ["label", "since", "until", "periodEnd", "partial"],
+        "additionalProperties": false
+      },
+      "ScorecardTarget": {
+        "type": "object",
+        "properties": {
+          "better": {
+            "type": "string",
+            "enum": ["higher", "lower", "within"]
+          },
+          "measure": {
+            "type": "string",
+            "enum": ["value", "change"],
+            "description": "change: the ranges apply to the percentage change from the previous period."
+          },
+          "good": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": ["number", "null"]
+              },
+              "max": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": ["min", "max"],
+            "additionalProperties": false,
+            "description": "On target; a null bound is open."
+          },
+          "watch": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": ["number", "null"]
+              },
+              "max": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": ["min", "max"],
+            "additionalProperties": false,
+            "description": "Contains good; values outside it are off target."
+          },
+          "basis": {
+            "type": "string",
+            "description": "Where the band comes from."
+          }
+        },
+        "required": ["better", "measure", "good", "watch", "basis"],
+        "additionalProperties": false
+      },
+      "ScorecardMetric": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "plannedWork",
+              "reactiveWork",
+              "pmCompliance",
+              "scheduleCompliance",
+              "backlogWeeks",
+              "backlogAge",
+              "requestResponse",
+              "mttr",
+              "mtbf",
+              "oee",
+              "maintenanceCost",
+              "inventoryValue",
+              "inventoryTurns",
+              "stockOuts"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "enum": ["work", "reliability", "cost", "stores"]
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "hours",
+              "days",
+              "weeks",
+              "money",
+              "turns",
+              "count"
+            ],
+            "description": "money is in the currency of unit costs and hourly rates; turns are per year."
+          },
+          "reference": {
+            "type": ["string", "null"],
+            "description": "The standard metric this one follows, such as SMRP planned work."
+          },
+          "definition": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ScorecardTarget"
+          },
+          "value": {
+            "type": ["number", "null"]
+          },
+          "previous": {
+            "type": ["number", "null"]
+          },
+          "change": {
+            "type": ["number", "null"],
+            "description": "value minus previous."
+          },
+          "trend": {
+            "type": ["string", "null"],
+            "enum": ["up", "down", "flat", null],
+            "description": "flat within 1% of the previous value."
+          },
+          "improving": {
+            "type": ["boolean", "null"],
+            "description": "Moved the better way or towards the good range; null when flat, not comparable, or for bands on the change."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["on-target", "watch", "off-target", "no-data"]
+          },
+          "note": {
+            "type": ["string", "null"],
+            "description": "Why there is no value or no status."
+          },
+          "facts": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "percent",
+                    "hours",
+                    "days",
+                    "weeks",
+                    "money",
+                    "turns",
+                    "count"
+                  ],
+                  "description": "money is in the currency of unit costs and hourly rates; turns are per year."
+                },
+                "current": {
+                  "type": ["number", "null"]
+                },
+                "previous": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["key", "label", "unit", "current", "previous"],
+              "additionalProperties": false
+            },
+            "description": "The figures behind the value, for both periods."
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "group",
+          "unit",
+          "reference",
+          "definition",
+          "target",
+          "value",
+          "previous",
+          "change",
+          "trend",
+          "improving",
+          "status",
+          "note",
+          "facts"
+        ],
+        "additionalProperties": false
+      },
+      "MaintenanceScorecard": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": ["month", "quarter"]
+          },
+          "current": {
+            "$ref": "#/components/schemas/ScorecardWindow"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ScorecardWindow"
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "onTarget": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
+              },
+              "watch": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
+              },
+              "offTarget": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
+              },
+              "noData": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 14
+              }
+            },
+            "required": ["onTarget", "watch", "offTarget", "noData"],
+            "additionalProperties": false
+          },
+          "metrics": {
+            "type": "array",
+            "minItems": 14,
+            "maxItems": 14,
+            "items": {
+              "$ref": "#/components/schemas/ScorecardMetric"
+            }
+          },
+          "costs": {
+            "type": "object",
+            "properties": {
+              "byType": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "maintenanceType": {
+                      "type": "string",
+                      "enum": [
+                        "corrective",
+                        "preventive",
+                        "inspection",
+                        "unclassified"
+                      ]
+                    },
+                    "current": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "previous": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["maintenanceType", "current", "previous"],
+                  "additionalProperties": false
+                }
+              },
+              "byAsset": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "assetId": {
+                      "type": ["string", "null"],
+                      "format": "uuid",
+                      "description": "Null for work on no asset."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "current": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "previous": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["assetId", "name", "current", "previous"],
+                  "additionalProperties": false
+                },
+                "description": "Highest cost in the period first."
+              },
+              "assets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1001,
+                "description": "Assets (and work on no asset) with cost in either period."
+              }
+            },
+            "required": ["byType", "byAsset", "assets"],
+            "additionalProperties": false
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "period",
+          "current",
+          "previous",
+          "summary",
+          "metrics",
+          "costs",
+          "generatedAt"
+        ],
+        "additionalProperties": false
       }
     }
   }

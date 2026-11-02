@@ -8,7 +8,7 @@ Base path: `/api/v1`. Private resources accept the `factorymind_session` cookie 
 
 Every cookie-authenticated mutation requires `Origin` equal to APP_ORIGIN. Bearer requests may omit Origin; any supplied Origin must match APP_ORIGIN. Missing/wrong Origin returns 403 before mutation. JSON writes require application/json. Duplicate query keys are rejected. There is no open CORS policy.
 
-All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?,existingId?},requestId}`. CSV is raw text with attachment metadata. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
+All API responses carry no-store, nosniff and X-Request-ID. JSON success is `{data, requestId}`; errors are `{error:{code,message,fields?,existingId?},requestId}`. CSV is raw text with attachment metadata, and audit stream pages in NDJSON or CEF are raw lines with their cursor in headers. Report deletion returns empty 204. Unsupported methods return 405 with Allow.
 
 ## Endpoint matrix
 
@@ -53,6 +53,7 @@ All paths below have the `/api/v1` prefix.
 | DELETE           | /reports/{id}                                            | Owner                   | version                                                     |
 | POST             | /reports/import                                          | Session                 | records: 1-200 browser-format records                       |
 | GET              | /reports/export                                          | Session                 | Report filters; pagination ignored for export               |
+| GET              | /reports/scorecard                                       | Session                 | period (month, quarter), at                                 |
 | GET/POST         | /assets                                                  | Session                 | Pagination, parentId, riskClass / asset fields, parentId    |
 | GET/PATCH        | /assets/{id}                                             | Owner                   | UUID / version and changed metadata                         |
 | GET              | /assets/{id}/hierarchy                                   | Owner                   | UUID; not for asset-bound tokens                            |
@@ -75,6 +76,7 @@ All paths below have the `/api/v1` prefix.
 | GET              | /reliability                                             | Session                 | since, until, assetId                                       |
 | GET              | /reliability/pareto                                      | Owner                   | by, since, until, assetId, riskClass                        |
 | GET              | /reliability/weibull                                     | Owner                   | assetId or equipmentType, problemCode, since, until, costs  |
+| GET              | /reliability/growth                                      | Owner                   | scope, problemCode, since, until, confidence, horizonDays   |
 | GET/POST         | /meter-plans                                             | Owner                   | Pagination, assetId, active / plan fields                   |
 | GET/PATCH        | /meter-plans/{id}                                        | Owner                   | UUID / version and changed fields                           |
 | GET/POST         | /failure-codes                                           | Owner                   | — / kind, code, label                                       |
@@ -102,6 +104,7 @@ All paths below have the `/api/v1` prefix.
 | GET/POST         | /production-runs                                         | Session                 | limit, offset, assetId, since, until / run fields           |
 | GET/PATCH/DELETE | /production-runs/{id}                                    | Owner                   | UUID / version and changed fields / version                 |
 | GET              | /oee                                                     | Session                 | since, until, assetId                                       |
+| GET              | /energy/performance                                      | Session                 | assetIds, metric, measure, periods, confidence              |
 | GET/POST         | /parts                                                   | Session                 | limit, offset, search, lowStock, active / part fields       |
 | GET/PATCH        | /parts/{id}                                              | Owner                   | UUID / version and changed fields                           |
 | GET/POST         | /parts/{id}/transactions                                 | Owner                   | limit, offset / receive or adjust movement                  |
@@ -109,11 +112,18 @@ All paths below have the `/api/v1` prefix.
 | POST             | /purchase-orders/from-reorder                            | Session                 | supplier, optional partIds                                  |
 | GET/PATCH        | /purchase-orders/{id}                                    | Owner                   | UUID / version, draft fields or status                      |
 | POST             | /purchase-orders/{id}/receipts                           | Owner                   | lines (lineId, quantity), note, version                     |
+| GET              | /inventory/optimisation                                  | Session                 | period, periods, until, lead time, service level, costs     |
+| POST             | /inventory/optimisation/apply                            | Session                 | parameters from the report, settings, parts with versions   |
+| POST             | /imports/assets                                          | Session                 | csv, dryRun, planHash; asset rows matched by path           |
+| GET              | /imports/assets/template                                 | Session                 | CSV header row of an asset import                           |
+| POST             | /imports/parts                                           | Session                 | csv, dryRun, planHash; part rows matched by SKU             |
+| GET              | /imports/parts/template                                  | Session                 | CSV header row of a part import                             |
 | POST             | /planning/calculate                                      | Session                 | Full capacity plan input                                    |
 | POST             | /planning/line                                           | Session                 | hours, stations, optional demand                            |
 | GET              | /summary                                                 | Session                 | Account totals                                              |
 | GET              | /audit                                                   | Session                 | limit, offset                                               |
 | GET              | /audit/verify                                            | Owner                   | Recomputes the audit hash chain                             |
+| GET              | /audit/stream                                            | Session                 | after, limit, format (json, ndjson or cef)                  |
 | GET/POST         | /alert-rules                                             | Session                 | limit, offset, assetId / rule fields                        |
 | GET/PATCH/DELETE | /alert-rules/{id}                                        | Owner                   | UUID / version and changed fields / version                 |
 | GET              | /alerts                                                  | Session                 | limit, offset, status, severity, assetId                    |
@@ -387,21 +397,21 @@ POST /planning/calculate requires hours, machines, cycleSeconds, availability, p
 
 ## Errors and client behavior
 
-| Status | Typical codes                                                                            | Client action                                                        |
-| ------ | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 400    | VALIDATION_ERROR, INVALID_JSON, INVALID_QUERY, INVALID_TIMESTAMP                         | Correct input; do not retry unchanged                                |
-| 401    | AUTH_REQUIRED, INVALID_CREDENTIALS                                                       | Sign in or correct credentials                                       |
-| 403    | ORIGIN_REJECTED, REGISTRATION_DISABLED                                                   | Match configured origin or obtain valid invitation                   |
-| 404    | NOT_FOUND                                                                                | Treat as missing/unavailable; foreign IDs intentionally look missing |
-| 405    | METHOD_NOT_ALLOWED                                                                       | Follow Allow and documented method                                   |
-| 409    | VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, STORAGE_LIMIT, ASSET_RETIRED | Reload/reconcile or resolve resource/retention policy                |
-| 413    | BODY_TOO_LARGE                                                                           | Reduce the actual streamed request size                              |
-| 415    | UNSUPPORTED_MEDIA_TYPE                                                                   | Use application/json                                                 |
-| 429    | RATE_LIMITED                                                                             | Back off using Retry-After; avoid retry storms                       |
-| 500    | INTERNAL_ERROR                                                                           | Retain requestId for operator diagnostics                            |
-| 503    | BACKEND_UNAVAILABLE                                                                      | Operator must fix configuration or storage                           |
+| Status | Typical codes                                                                                          | Client action                                                        |
+| ------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| 400    | VALIDATION_ERROR, INVALID_JSON, INVALID_QUERY, INVALID_TIMESTAMP, IMPORT_INVALID                       | Correct input; do not retry unchanged                                |
+| 401    | AUTH_REQUIRED, INVALID_CREDENTIALS                                                                     | Sign in or correct credentials                                       |
+| 403    | ORIGIN_REJECTED, REGISTRATION_DISABLED                                                                 | Match configured origin or obtain valid invitation                   |
+| 404    | NOT_FOUND                                                                                              | Treat as missing/unavailable; foreign IDs intentionally look missing |
+| 405    | METHOD_NOT_ALLOWED                                                                                     | Follow Allow and documented method                                   |
+| 409    | VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, INVALID_TRANSITION, STORAGE_LIMIT, ASSET_RETIRED, PLAN_CHANGED | Reload/reconcile or resolve resource/retention policy                |
+| 413    | BODY_TOO_LARGE                                                                                         | Reduce the actual streamed request size                              |
+| 415    | UNSUPPORTED_MEDIA_TYPE                                                                                 | Use application/json                                                 |
+| 429    | RATE_LIMITED                                                                                           | Back off using Retry-After; avoid retry storms                       |
+| 500    | INTERNAL_ERROR                                                                                         | Retain requestId for operator diagnostics                            |
+| 503    | BACKEND_UNAVAILABLE                                                                                    | Operator must fix configuration or storage                           |
 
-Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), crafts 2000, technicians 4000, SLA targets 2000, telemetry 256000, planning 8000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
+Body byte caps: auth 8000, report create/patch 12000, report delete 1000, import 900000, assets 8000, work orders 12000, work requests 16000 (accept and decline 8000), crafts 2000, technicians 4000, SLA targets 2000, telemetry 256000, planning 8000, CSV imports 1600000. Schema field bounds can reject smaller payloads too. Read limits apply to the real stream even if Content-Length is absent or false.
 
 Private API traffic also uses a 120/minute account cap. Login, registration and password changes have separate persisted limits detailed in README. No Retry-After guarantee is provided for infrastructure/proxy failures outside this application.
 
@@ -422,28 +432,28 @@ Session-only operations:
 
 Name: 1-80 characters; expiry: integer 1-90 days; scopes: unique nonempty array. Limits: 20 active tokens; five creation attempts per 15 minutes; 60 API requests per minute per token and 120 per minute per account. Current password proof is required for creation. Password replacement revokes every token. Browser logout does not. Full secrets are returned once; listings contain only metadata, a prefix and timestamps.
 
-| Scope              | Operations                                                                                                           |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| assets:read        | List/get owned assets                                                                                                |
-| assets:write       | Create/edit owned assets, isolation procedures; failure codes, crafts, technicians, SLA targets; issue/close permits |
-| telemetry:read     | List telemetry, summaries and anomaly scans                                                                          |
-| telemetry:write    | Ingest telemetry                                                                                                     |
-| reports:read       | List/get/export reports                                                                                              |
-| reports:write      | Create/import/edit/delete reports                                                                                    |
-| work-orders:read   | Work orders, requests, schedules, reliability, costs, crews, capacity, SLA, permits                                  |
-| work-orders:write  | Work orders, schedules, runs, levelling; labor; accept/decline requests; isolation steps                             |
-| planning:calculate | POST /planning/calculate and /planning/line                                                                          |
-| summary:read       | GET /summary                                                                                                         |
-| audit:read         | GET /audit                                                                                                           |
-| alerts:read        | List/get alert rules and alerts                                                                                      |
-| alerts:write       | Create/edit/delete rules; change alert status                                                                        |
-| production:read    | List/get production runs; OEE report                                                                                 |
-| production:write   | Record/edit/delete production runs                                                                                   |
-| inventory:read     | List/get parts and their stock ledger                                                                                |
-| inventory:write    | Parts, stock movements, issue/return to orders                                                                       |
-| requests:write     | POST /work-requests (report a problem)                                                                               |
+| Scope              | Operations                                                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| assets:read        | List/get owned assets                                                                                                                        |
+| assets:write       | Create/edit owned assets, isolation procedures; import assets from CSV; failure codes, crafts, technicians, SLA targets; issue/close permits |
+| telemetry:read     | List telemetry, summaries, anomaly scans; energy performance                                                                                 |
+| telemetry:write    | Ingest telemetry                                                                                                                             |
+| reports:read       | List/get/export reports                                                                                                                      |
+| reports:write      | Create/import/edit/delete reports                                                                                                            |
+| work-orders:read   | Work orders, requests, schedules, reliability, costs, crews, capacity, SLA, permits, scorecard                                               |
+| work-orders:write  | Work orders, schedules, runs, levelling; labor; accept/decline requests; isolation steps                                                     |
+| planning:calculate | POST /planning/calculate and /planning/line                                                                                                  |
+| summary:read       | GET /summary                                                                                                                                 |
+| audit:read         | GET /audit; verify and stream the audit hash chain                                                                                           |
+| alerts:read        | List/get alert rules and alerts                                                                                                              |
+| alerts:write       | Create/edit/delete rules; change alert status                                                                                                |
+| production:read    | List/get production runs; OEE report; energy performance                                                                                     |
+| production:write   | Record/edit/delete production runs                                                                                                           |
+| inventory:read     | List/get parts and their stock ledger; stock optimisation                                                                                    |
+| inventory:write    | Parts, stock movements, issue/return to orders; CSV import; apply stock                                                                      |
+| requests:write     | POST /work-requests (report a problem)                                                                                                       |
 
-Each operation's required scope is also published as `x-required-scope` in OpenAPI.
+Each operation's required scope is also published as `x-required-scope` in OpenAPI. Operations that read beyond it list the further scopes a token needs in `x-additional-scopes`: production:read for energy performance, inventory:read and production:read for the maintenance scorecard.
 
 Optional asset binding accepts only assets:read, telemetry:read and telemetry:write. It filters asset listing and rejects other asset IDs with 404. All scopes retain account ownership checks. Tokens cannot call /auth routes. Send only `Authorization: Bearer <secret>`; query-string tokens are ignored. Cookie plus Authorization returns 400 AMBIGUOUS_CREDENTIALS. Invalid/expired/revoked tokens return 401 INVALID_TOKEN. Missing permissions return 403 INSUFFICIENT_SCOPE. These errors carry a Bearer WWW-Authenticate challenge. This is opaque API-token authentication, not an OAuth authorization server.
 
@@ -570,6 +580,20 @@ Every run carries `oee` figures, and GET `/oee` (production:read) combines runs 
 
 Figures are only as accurate as the recorded times and counts; FactoryMind does not read them from machines.
 
+## Energy performance indicators
+
+GET `/energy/performance` (telemetry:read, and production:read as well) reports energy performance indicators in the sense of ISO 50001 and ISO 50006: energy per good unit by day and by week, and energy compared with a baseline model of what the production needed. It needs `assetIds`, 1-20 owned assets whose meters are summed (the energy boundary), and `metric`, the telemetry reading key. Optional parameters are `outputAssetIds` (1-20 owned assets whose production runs count as output, default `assetIds`; for a line metered machine by machine but counted at its last station, name only that station so its output is not counted several times), `measure` (`counter`, the default, for a cumulative energy counter such as kWh, or `power` for power samples such as kW), the periods `baselineStart`, `baselineEnd`, `reportingStart` and `reportingEnd` (inclusive UTC days, `YYYY-MM-DD`) and `confidence` (`0.9`, `0.95` or `0.99`, default `0.95`). Lists are comma-separated, each asset once. By default the reporting period is the 28 days to yesterday, the last whole day, and the baseline the 56 days before it; each missing end is worked out from the next one. The baseline lasts 10-366 days and ends before the reporting period, which lasts 1-366 days, ends no later than today and lies at most 732 days after the baseline start; anything else is 400 INVALID_DATE_RANGE. Nothing is stored: the parameters are echoed in `parameters`.
+
+Energy is in the counter's own unit, or in the power unit times hours (kWh from kW). A counter's energy between two readings is its rise. A reading below the one before is a reset (a replaced meter, a controller restart or a rollover), handled as [usage-based maintenance](#usage-based-maintenance) handles one: the stretch across it is neither counted negative nor guessed but left unmeasured, and counting resumes from the new reading. Power is integrated by the trapezoidal rule. Readings at the same instant are merged (a counter keeps the largest, power their mean). Readings more than 26 hours apart for a counter (one read daily still covers every day) or 2 hours apart for power leave a gap: the energy of a long silence cannot be placed in days. `data.assets` counts each asset's `readings`, `resets` and `gaps`.
+
+Energy and the good units of the output assets' runs are spread over UTC days in proportion to time, so a night shift counts on both days it touches. A day is measured only when every asset's readings cover all 24 hours of it, since a sum with one meter silent would understate it; `daily[].coverage` gives the share covered, and unmeasured days have a null `energy`. Days without production count as output 0: they show the base load. Scrap is not credited, as in energy per good unit: units made and rejected use energy without adding output.
+
+The measured baseline days fit daily energy = b₀ + b₁·good units by ordinary least squares. `model` gives the `intercept` (b₀, the base load of a day without production) and `slope` (b₁, the energy of one more good unit), each with its `standardError`, `tStatistic` and two-sided `pValue` from Student's t with n - 2 degrees of freedom, `rSquared`, the `residualStandardError` of a day and the baseline's `production` range. It needs 10 measured baseline days with production that varies; otherwise `status` is `insufficient-data`, `reason` is `too-few-days` or `no-production-variation`, `model` and the comparisons are null, and `interpretation` says what is missing (silent meters, resets, gaps or flat output). A rule of thumb for trusting the model, which `interpretation` applies, is R² of at least 0.75 and a slope significant at 5%; below that, other drivers such as shifts, weather or product mix matter too.
+
+Each measured day gets its `expected` energy for its output with the prediction interval `lower`-`upper` at `confidence`, ŷ ± t·s·√(1 + 1/n + (x - x̄)²/Sxx), and a `flag` of `above` or `below` when it lies outside; baseline days are flagged the same way, which points out unusual days in the baseline itself. `cusum` is the running sum of actual less expected energy over measured days from the baseline start: it ends the baseline at 0 by construction, and a steady fall afterwards is a steady saving. `extrapolated` marks output outside the baseline's range, where the model is least reliable. `weekly` adds up the measured days of each ISO week (starting on Monday) within each period, with `days` saying how many were measured. `baseline` and `reporting` total the measured days; the reporting totals add the `expected` energy and energy per unit, the `savings` (expected less actual, positive when energy was saved), `savingsPercent` and the interval `savingsLower`-`savingsUpper`, from the variance of the expected total plus one residual variance per day, which treats days as independent. When the interval excludes 0, performance has changed.
+
+Readings removed by `db:prune` (older than its retention window, 90 days by default) can no longer be analysed, so keep the window longer than the two periods together. At most the account's 100,000 stored telemetry samples and 20,000 production runs are read, about half a second at those limits, so each workspace can run 20 analyses a minute; more answer 429 RATE_LIMITED with Retry-After, while requests refused for their parameters or assets are not counted. Asset-bound tokens cannot call it, and a token without production:read is refused with 403 INSUFFICIENT_SCOPE. Missing or foreign assets are 404; unknown or malformed parameters, an empty, duplicated or longer list are 400 VALIDATION_ERROR.
+
 ## Spare parts inventory
 
 POST `/parts` (inventory:write) adds a part: `sku` (1-64, unique per account regardless of case; duplicates return 409 DUPLICATE_SKU), `name`, `unit` (default `each`), `unitCost`, optional `initialQuantity` (recorded as an "Opening balance" receipt), `reorderPoint`, `reorderQuantity` (0 for none, otherwise at least 0.001, like meter intervals) and `location`. Accounts keep up to 5,000 parts. PATCH edits details with `version`; it cannot change stock. Setting `unitCost` revalues the part and is audited as a revaluation. Deactivated parts stay listed and keep their history.
@@ -594,6 +618,20 @@ POST `/purchase-orders/from-reorder` with `supplier` drafts one order with a lin
 
 Changes are audited as `purchase_order.created` (with `source`: `manual` or `reorder`), `purchase_order.updated`, `purchase_order.ordered`, `purchase_order.received` (once per receipt) and `purchase_order.cancelled`, and each received line also as `part.receive`.
 
+## Spare-parts stock optimisation
+
+GET `/inventory/optimisation` (inventory:read) recommends a reorder point and order quantity for every active part from its demand in the stock ledger, instead of settings typed in by hand. Parameters, all optional: `period` (`week` or `month`, default `month`; a month is a twelfth of a 365.25-day year, 30.4375 days, so every period has the same length), `periods` (whole periods ending at `until`: 6-156 weeks or 6-36 months, default 52 weeks or 12 months), `until` (default now, at most five minutes ahead), `leadTimeDays` (1-365, default 14), `serviceLevel` (0.8-0.999, default 0.95), `orderingCost` (the cost of placing one order, above 0 up to 1,000,000, default 50, in the currency of unit costs) and `holdingRate` (the yearly cost of holding a part as a fraction of its unit cost, 0.01-1, default 0.25). Nothing is stored: the parameters are echoed in `parameters`.
+
+Demand is what work orders used: a work order's issues of a part less its returns within the window, dated by its first issue, so a return never makes demand negative or moves it to another period, and returns of parts issued before the window drop out with their issues. Count adjustments and receipts are not demand. A part's history covers the whole periods since it was created, so the months before a new part existed do not count as months without demand; `demand.values` lists its demand per period, oldest first, with the `mean`, sample `standardDeviation`, `coefficientOfVariation`, `annual` demand and `annualUsageValue` (the value issued at the ledger's costs, annualised).
+
+Parts are ranked by annual usage value (`rank`). `abc` is A while the parts ranked above hold less than 80% of the total, B while they hold less than 95% and C after that, so the most valuable part is always A and parts without usage are C. `xyz` classes demand per period by coefficient of variation: X up to 0.5, Y up to 1, Z above; it is null without a recommendation. Both depend on the period chosen: weekly demand varies more than monthly.
+
+The policy is the one the reorder rule already runs: an order is due when stock plus what is on order is at or below the reorder point. The recommended `reorderPoint` covers the mean demand over the lead time plus safety stock for the cycle service level, the probability that a replenishment cycle ends without a stock-out. Lead-time demand scales the mean and variance per period by the lead time in periods (`leadTimeDemand`). It is normal, giving μ + zσ rounded up to whole units (or to the thousandth for parts issued in fractions), or Poisson for slow movers counted in whole units, with a mean lead-time demand below 10, giving the smallest count that reaches the service level. Demand drawn several units at a time varies more than Poisson allows; when Fisher's index-of-dispersion test rejects Poisson at 5%, the normal model with the observed variability is used instead. A reorder point of 0 switches reordering off, so a recommendation is at least one unit. `safetyStock` is the reorder point less the mean lead-time demand. `reorderQuantity` is the economic order quantity √(2DS/H) for annual demand D, ordering cost S and holding cost H = `holdingRate` × unit cost, rounded to whole units or thousandths; it is null for a part without a unit cost. Settings are capped at 1e9. `current.serviceLevel` rates the current reorder point under the same model (null when it is 0), and `recommended.reorderNeeded` and `suggestedOrderQuantity` show what the reorder rule would do with both recommended settings, net of open purchase orders. `changes` is true when applying would change a setting.
+
+A part with fewer than 6 whole periods of history has `status` `short-history`, and one without demand in the periods analysed `no-demand`; neither gets a recommendation, `note` says why, and their settings are left alone (an insurance spare may never be used). `items` are paged with `limit` and `offset` and can be filtered by `abc`, `xyz` and `changed`; `summary` covers every active part: counts by status, the parts whose settings would change, the annual usage value and parts per ABC class, the ABC-XYZ `matrix` and how many parts need ordering now and would with every recommendation applied. The analysis reads at most the account's 5,000 parts and 200,000 ledger movements, about half a second at those limits, so each workspace can run 20 analyses a minute; more answer 429 RATE_LIMITED with Retry-After (applying is not counted). A window ending more than five minutes ahead is 400 INVALID_DATE_RANGE; more than 156 weeks or 36 months is 400 VALIDATION_ERROR.
+
+POST `/inventory/optimisation/apply` (inventory:write) writes reviewed recommendations: `{ "parameters": <the report's parameters>, "parts": [{ "partId", "version" }], "settings": ["reorderPoint", "reorderQuantity"] }`, with 1-200 parts, each once, at the `version` the analysis read, and `settings` (default both) choosing what to write. Each recommendation is worked out again from the parameters, never taken from the request, in one transaction, all or nothing. A part's version moves with every stock movement and every change to its settings, so at the version the analysis read it has the same history and the same recommendation; a part that changed is 409 VERSION_CONFLICT naming it, one without a recommendation 409 NO_RECOMMENDATION with the reason, and a deactivated one 409 PART_INACTIVE. A part without a unit cost keeps its reorder quantity. The response lists the `changed` parts with their `previous` settings and the part as it now is, the `unchanged` parts that already had their recommendation (nothing is written for them, so applying twice changes nothing), and `reorderNeeded`, the changed parts that now need ordering: they are announced as `part.reorder_needed` when they did not need ordering before, and the next POST `/purchase-orders/from-reorder` orders them in whole new reorder quantities. Each change is audited as `part.updated` with `source` `optimisation`, and the apply as `inventory.optimisation_applied` with the counts and parameters.
+
 ## Parts, labor and maintenance cost
 
 POST `/work-orders/{id}/parts` (inventory:write) books `quantity` of an owned part to an owned work order. `kind: "issue"` (default) takes stock at the part's current average cost and fails with 409 INSUFFICIENT_STOCK when stock is short or PART_INACTIVE for deactivated parts. `kind: "return"` puts unused stock back, valued at the average cost issued to that order, and cannot exceed the net quantity booked to it (409 RETURN_EXCEEDS_ISSUED). Both appear in the part's ledger with the work order ID.
@@ -601,6 +639,39 @@ POST `/work-orders/{id}/parts` (inventory:write) books `quantity` of an owned pa
 POST `/work-orders/{id}/labor` (work-orders:write) records `technician`, `hours` (above 0, up to 24), `hourlyRate` (default 0), `performedAt` (default now; at most five minutes ahead) and `note`. DELETE `/work-orders/{id}/labor/{entryId}` removes an entry. Cancelled work orders refuse parts and labor with 409 ORDER_CANCELLED. These calls and GET `/work-orders/{id}/costs` (work-orders:read) return the order's net parts by part, its labor entries and `totals` (`partsCost`, `laborHours`, `laborCost`, `totalCost`).
 
 GET `/maintenance-costs` (work-orders:read) totals parts booked (issues net of returns, by movement time) and labor performed (by `performedAt`) in a window (default the 90 days before now, up to 366 days), optionally for one owned asset. `byAsset` lists up to 50 assets, highest cost first, with work not linked to an asset as "No specific asset"; `byType` groups by maintenance type, with unclassified orders as `unclassified`. Costs are the recorded unit costs and hourly rates, not accounting valuations.
+
+## Maintenance KPI scorecard
+
+GET `/reports/scorecard` returns the standard maintenance KPIs for one period and the period before it, so a manager can review them on one page. `period` is `month` (default) or `quarter`, UTC calendar months and quarters; `at` is any instant in the period to report (default now). A period that has not started answers 400 INVALID_PERIOD. A finished period is compared with the whole period before it. A period still running is reported up to now (`current.partial` true) and compared with the same elapsed span at the start of the previous period, so totals such as cost compare like with like. `current` and `previous` give each window's `label`, `since`, `until` (inclusive) and `periodEnd`. Nothing is stored. At the account limits a scorecard reads up to 200,000 labor entries and ledger movements in about 1.5 seconds, so each workspace can open 20 a minute; more answer 429 RATE_LIMITED with Retry-After.
+
+The operation takes work-orders:read; integration tokens also need inventory:read and production:read, because the scorecard reads the stock ledger and production runs (403 INSUFFICIENT_SCOPE names the missing scope, and OpenAPI lists them as `x-additional-scopes`). Every workspace role may read it.
+
+Each of the 14 entries in `metrics` has a `key`, `name`, `group` (`work`, `reliability`, `cost`, `stores`), `unit`, the standard metric it follows as `reference` (SMRP where one exists), its `definition`, `value`, `previous`, `change` (value minus previous), `trend` (`up`, `down` or `flat`, flat within 1% of the previous value), `improving`, `status` and `facts`, the figures behind the value for both periods. `note` says why a value or status is missing. `target` is the documented band: `good` and the wider `watch` range (`min`/`max`, null for open), applied to the value or, with `measure: "change"`, to the percentage change from the previous period; `better` is `higher`, `lower` or `within`. A value in `good` is `on-target`, in `watch` is `watch`, otherwise `off-target`; `no-data` when there is no value, or no previous value for a band on the change. `improving` is null when flat, not comparable, or for bands on the change whose direction is not better in itself (cost, inventory value). `summary` counts the statuses.
+
+| Key                | Definition                                                                                                                                                                                                                                                                           | Target band                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| plannedWork        | SMRP planned work: labor hours booked in the period on planned work, as a percentage of all labor hours. Planned: preventive, inspection, from a schedule or meter plan, or corrective work raised at least a day before it began.                                                   | 85% or more; watch from 70%                         |
+| reactiveWork       | SMRP reactive work: labor hours on corrective work that began within 24 hours of being raised, as a percentage of all labor hours. Hours on unclassified orders count in the total only.                                                                                             | 10% or less; watch to 20%                           |
+| pmCompliance       | SMRP PM compliance: preventive and inspection orders due in the period (not cancelled) completed on time, judged now. On time is up to 10% of the schedule interval after the due date, or by the due date without a schedule. Open orders still within that allowance are left out. | 90% or more; watch from 80%                         |
+| scheduleCompliance | SMRP schedule compliance (work orders), by due date: orders of any type due in the period (not cancelled) completed by their due date; open overdue orders count as missed.                                                                                                          | 90% or more; watch from 80%                         |
+| backlogWeeks       | Open and in-progress orders at the end of the period divided by orders completed per week during it.                                                                                                                                                                                 | 2 to 4 weeks; watch 1 to 6                          |
+| backlogAge         | Mean age in days of those open orders.                                                                                                                                                                                                                                               | 28 days or less; watch to 56                        |
+| requestResponse    | Mean hours from a work request's report to its acceptance or decline, for requests decided in the period.                                                                                                                                                                            | 24 hours or less; watch to 72                       |
+| mttr               | SMRP MTTR, as `corrective.mttrHours` of GET `/reliability` for the same window.                                                                                                                                                                                                      | At most 5% above the previous period; watch to 20%  |
+| mtbf               | SMRP MTBF, as `corrective.mtbfHours` of GET `/reliability` for the same window.                                                                                                                                                                                                      | At most 5% below the previous period; watch to 20%  |
+| oee                | OEE of production runs started in the period, combined as in GET `/oee`.                                                                                                                                                                                                             | 85% or more; watch from 60%                         |
+| maintenanceCost    | Parts booked (issues net of returns) and labor performed in the period, as GET `/maintenance-costs` totals them.                                                                                                                                                                     | Within 10% of the previous period; watch within 25% |
+| inventoryValue     | Stock on hand at the end of the period, valued at each part's current average cost.                                                                                                                                                                                                  | Within 10% of the previous period; watch within 25% |
+| inventoryTurns     | SMRP stores inventory turns: value issued to work orders (net of returns) in the period at a yearly rate, divided by the mean of the stock value at its start and end.                                                                                                               | 2 a year or more; watch from 1                      |
+| stockOuts          | Stocked parts (active, with a reorder point) that had nothing on hand at any time in the period, as a percentage of stocked parts.                                                                                                                                                   | 2% or less; watch to 5%                             |
+
+`costs` breaks the maintenance cost down for both periods: `byType` by maintenance type and `byAsset` for the ten assets (or work on no asset) with the highest cost in the period, with `assets` counting all of them.
+
+Bands for planned and reactive work, compliance, turns and stock-outs are commonly cited best-practice levels, and the OEE band is the TPM world-class level; repair time, failure interval, cost and stock value have no level that suits every plant, so their bands judge the change. They are reference points, not pass or fail limits. The figures follow from the records kept today, which bounds their precision:
+
+- Planned and reactive work are classed from the order type and the time between raising and starting work, because work orders carry no job plan or weekly schedule yet. Schedule compliance uses due dates for the same reason, and the backlog is counted in work orders at the completion pace rather than estimated hours against crew capacity. Once work orders carry scheduling data (assignees, estimated hours and scheduled ISO weeks), these four become the exact SMRP measures: planned work is work planned and scheduled before it started, reactive work is work that broke into a week's schedule, schedule compliance counts work completed in its scheduled week, and the backlog is crew-weeks of estimated hours.
+- Once priorities carry service-level targets, response and repair can be judged against each priority's own targets, as the share of orders responded to and resolved in time, instead of the single work-request response band and MTTR's change from the previous period.
+- Meter-based PMs have no due date and are left out of PM compliance. Stock-outs come from the ledger (a bin that reached zero), as refused issues are not recorded, and use each part's current reorder point and active flag. A past backlog counts a reopened order as open since it was raised, and a cancelled one until its last change.
 
 ## Work-order checklists
 
@@ -614,11 +685,29 @@ Assets can be nested up to six levels (for example site, area, line, cell, machi
 
 GET `/assets?parentId={id}` lists direct children. GET `/assets/{id}/hierarchy` (assets:read) returns the `asset`, its `ancestors` from the top of the tree down to the parent, every `descendant` with its `depth` below the asset, and `totals` with the subtree's asset count and counts by status. GET `/work-orders?assetId={id}&includeDescendants=true` lists work orders for the asset and everything below it, so a line's backlog includes its machines. Asset-bound tokens can still read their own asset (including its `parentId`) but receive 403 ASSET_BOUND_TOKEN from the hierarchy endpoint and the `parentId` filter, which would reveal other assets.
 
+## CSV imports
+
+POST `/imports/assets` (assets:write) and POST `/imports/parts` (inventory:write) register assets or spare parts from a spreadsheet. The JSON body is `{ "csv": "...", "dryRun": true, "planHash": "..." }`. `csv` is RFC 4180 text of up to 500,000 characters: a header row naming the columns, then at most 1,000 rows. Quoted cells may hold commas, line breaks and quotes written twice (`""`); a UTF-8 byte-order mark and CRLF or LF line breaks are accepted, and rows whose cells are all empty are skipped. Header names ignore case, spaces, hyphens and underscores (`Unit cost` is `unit_cost`) and columns may come in any order; an unknown or repeated column is an issue, never ignored. A header that is one cell holding tabs or semicolons (cells copied straight from a spreadsheet, or Excel's semicolon-separated "CSV" in regions with a decimal comma) is reported as such: save the sheet as comma-separated CSV. GET `/imports/assets/template` and GET `/imports/parts/template` (same scopes) download the header row as a UTF-8 CSV file.
+
+| Import | Columns                                                                                                            | A row matches                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Assets | `name` (required), `equipment_type`, `location`, `status`, `parent`                                                | The asset at its path: `parent`, such as `Plant / Line 1`, then `name`, compared without case |
+| Parts  | `sku` (required), `name`, `unit`, `unit_cost`, `initial_quantity`, `reorder_point`, `reorder_quantity`, `location` | The part with that SKU, compared without case like the unique SKUs themselves                 |
+
+A row that matches updates the record; one that does not creates it. Blank cells keep the stored value of a record being updated and take the default of POST `/assets` or POST `/parts` for a new one, so an import never clears a field. Values meet the same limits as those endpoints; statuses ignore case. Numbers are plain decimals such as `12.5`, `.75` or `1E+06`: `1,5` or `$3` are reported, not guessed at.
+
+- Assets: the path identifies an asset, so an import never moves one and cannot form a cycle. A parent must already exist or be created by another row, in any order, and parents are created before their children. Paths have at most six levels, and names in an import cannot contain `/`. Two stored assets with the same name under the same parent make a row at that path an issue until one is renamed. New assets count toward the 1,000-asset limit.
+- Parts: `initial_quantity` is received into the stock ledger as the opening balance of a new part at its `unit_cost`, exactly like `initialQuantity` on POST `/parts`. The stock of a stored part never changes through an import (record a count adjustment instead), so `initial_quantity` is ignored for it and importing the same file twice changes nothing. A changed `unit_cost` revalues the part, as PATCH does. New parts count toward the 5,000-part limit and opening balances toward the 200,000-movement ledger limit.
+
+`dryRun` defaults to true, which only reports what the import would do: `{kind, dryRun, applied, summary, rows, issues, planHash}`. `summary` counts `rows`, `create`, `update`, `unchanged`, `invalid` and `issues`. `rows` gives each data row's `row` number as a spreadsheet numbers it (the header is row 1), its `key` (the path or SKU as written), its `action` and, for an update, the columns it `changes`. `issues` lists the first 500 problems as `{row, field, message}`; `field` is the column, or null for the whole row, and `row` is null for the whole file. A file that cannot be parsed, has more than 1,000 rows or an unreadable header has no rows, only that issue. `planHash` identifies the writes and the versions of the records they update, and is null while there are issues.
+
+With `dryRun: false` the import plans again inside one transaction and writes everything or nothing. Any issue answers 400 IMPORT_INVALID with `error.issues`. Send the `planHash` of the dry run that was reviewed: if the import would now write something else (a record a row updates was edited, or a matching record was added, since the preview), it answers 409 PLAN_CHANGED and writes nothing, and a new dry run shows the difference. Without `planHash` the import applies whatever the file means at that moment. The response is the report with `applied: true`. Records are audited as `asset.created`, `asset.updated`, `part.created` or `part.updated` with `source: "import"`, opening balances as `part.receive`, and each import that writes as `import.applied` with its counts. An import holds the database's write lock while it runs, so each workspace can apply 30 imports an hour, refused ones included (429 RATE_LIMITED with Retry-After); dry runs are not counted.
+
 ## Webhooks
 
 Webhooks post JSON to an HTTPS endpoint when subscribed events happen. They are managed with a browser session only (API tokens receive 403 SESSION_REQUIRED) because they send account data off-site. Creating a webhook, changing its `url` and replacing its secret require the current password; the `whsec_` signing secret is returned only by create and `rotate-secret`. An account can have 10 webhooks.
 
-Events: `alert.opened`, `alert.reopened` (a new breach after recovery, or an operator returning an acknowledged alert to open), `alert.acknowledged`, `alert.resolved`, `work_order.created`, `work_order.assigned` (an order was given to a technician, when it was created or later; each reassignment sends it again, unassigning does not), `work_order.completed`, `work_order.sla_breached` (a response or resolution target was missed; sent once per target, with `breach`, the `target` and its `dueAt`, beside the order), `part.reorder_needed` (a part started needing an order: an issue or count, or a cancelled order, brought its stock plus what is on order to or below the reorder point; receipts never announce it, and staying in need does not repeat it) `purchase_order.received` (a receipt was posted, partial or final) and `work_request.created` (someone reported a problem for triage; accepting it later sends `work_order.created`). Each request body is `{ "id", "event", "createdAt", "data" }` where `data` holds the `alert`, `workOrder`, `part`, `purchaseOrder` (with its lines) or `workRequest` in its API shape at the moment of the event. Deliveries are queued in the same database transaction as the change, so a rejected change sends nothing.
+Events: `alert.opened`, `alert.reopened` (a new breach after recovery, or an operator returning an acknowledged alert to open), `alert.acknowledged`, `alert.resolved`, `work_order.created`, `work_order.assigned` (an order was given to a technician, when it was created or later; each reassignment sends it again, unassigning does not), `work_order.completed`, `work_order.sla_breached` (a response or resolution target was missed; sent once per target, with `breach`, the `target` and its `dueAt`, beside the order), `part.reorder_needed` (a part started needing an order: an issue or count, or a cancelled order, brought its stock plus what is on order to or below the reorder point, or an applied stock optimisation raised the reorder point to or above it; receipts never announce it, and staying in need does not repeat it) `purchase_order.received` (a receipt was posted, partial or final) and `work_request.created` (someone reported a problem for triage; accepting it later sends `work_order.created`). Each request body is `{ "id", "event", "createdAt", "data" }` where `data` holds the `alert`, `workOrder`, `part`, `purchaseOrder` (with its lines) or `workRequest` in its API shape at the moment of the event. Deliveries are queued in the same database transaction as the change, so a rejected change sends nothing.
 
 Headers: `X-FactoryMind-Event`, `X-FactoryMind-Delivery` (the delivery ID, also `id` in the body; use it to deduplicate) and `X-FactoryMind-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` keyed with the signing secret. Verify the raw bytes before parsing and reject old timestamps:
 
@@ -666,7 +755,7 @@ Every account owns a workspace: the assets, work orders, telemetry, reports and 
 
 Each scoped operation in `docs/openapi.json` lists the roles that may call it in `x-workspace-roles`, and session-only operations state `x-workspace-access`: `personal` (always acts on the signed-in person: sign-in, password, two-factor, sessions, API tokens and memberships), `member`, `admin` or `owner`. A forbidden call returns 403 ROLE_FORBIDDEN. API tokens always act on their creator's own workspace.
 
-Owners and admins create single-use invitation codes (`fmi_`, shown once, stored as hashes, valid 1-14 days) with POST `/account/team/invitations`; the invited account joins with POST `/account/memberships/accept`. Admins cannot grant, change or remove admin access. Pending invitations lapse when their creator is removed or loses admin rights, and a code is refused at acceptance unless its creator is still the owner or an admin. A workspace has at most 50 members and 20 pending invitations. Removing a member takes effect on their next request, which returns 403 WORKSPACE_ACCESS_REVOKED and returns the session to their own workspace rather than letting them write there unknowingly; members who leave return at once. With `requireMfa` set by the owner (PATCH `/account/team`), members without two-factor authentication receive 403 MFA_ENROLLMENT_REQUIRED in that workspace but can still reach their personal settings to enrol. Team changes are audited as `team.*` events. Members who can read the audit log see the workspace's operational history but not the owner's own account, session, two-factor, API-token and webhook events.
+Owners and admins create single-use invitation codes (`fmi_`, shown once, stored as hashes, valid 1-14 days) with POST `/account/team/invitations`; the invited account joins with POST `/account/memberships/accept`. Admins cannot grant, change or remove admin access. Pending invitations lapse when their creator is removed or loses admin rights, and a code is refused at acceptance unless its creator is still the owner or an admin. A workspace has at most 50 members and 20 pending invitations. Removing a member takes effect on their next request, which returns 403 WORKSPACE_ACCESS_REVOKED and returns the session to their own workspace rather than letting them write there unknowingly; members who leave return at once. With `requireMfa` set by the owner (PATCH `/account/team`), members without two-factor authentication receive 403 MFA_ENROLLMENT_REQUIRED in that workspace but can still reach their personal settings to enrol. Team changes are audited as `team.*` events. Members who can read the audit log see the workspace's operational history but not the owner's own account, session, two-factor, API-token and webhook events, nor any chain hash: GET `/audit/verify` gives them positions only and `audit.pruned` events leave out `anchorHash` (see the [audit stream](#audit-stream-for-security-monitoring) for why).
 
 ## Security posture
 
@@ -716,6 +805,20 @@ A fit needs at least 3 failures with distinct lives and a headline shape β betw
 
 With both costs and a fit, `interval` minimises the long-run cost per hour of replacing at age T or at failure, C(T) = (Cp·R(T) + Cf·(1 - R(T))) / ∫₀ᵀ R(t) dt, by a logarithmic grid search refined by golden section, with Simpson's rule for the integral. It returns `hours`, `days`, `costRate`, `runToFailureCostRate` (Cf / MTTF) and `savingPercent`. An interval is recommended only for the `wear-out` pattern: with β at 1.05 or below the reading is random failure, which replacing on a schedule does not help, and no interval is offered however costly a failure is. No interval is recommended either, with a `reason`, when a failure costs no more than a planned replacement, when the saving is under 1%, or when the cheapest age is under one hour or at the bottom of the search range (1e-9·η), which happens only with extreme cost ratios and is no schedule anyone can keep. For a pooled equipment type the interval applies to each asset. The workspace panel offers to create a preventive schedule only for intervals of at least one day, since schedules repeat in whole days.
 
+## Reliability growth
+
+GET `/reliability/growth` (work-orders:read) asks whether failures are becoming rarer over the fleet's history, where the Weibull analysis asks how one life ends. It fits the Crow-AMSAA model, a non-homogeneous Poisson process with expected cumulative failures N(t) = λ·t^β, to the failures of one owned `assetId`, of every asset of one `equipmentType`, or with neither of the whole workspace. Optional parameters are `problemCode` (count only that failure mode), `since`/`until` (default the 3653 days before now, the longest window allowed, so the fit sees the whole recorded history; ending no more than five minutes ahead), `confidence` (`0.8`, `0.9`, `0.95` or `0.99`, default `0.9`) and `horizonDays` (1-366, default 30).
+
+Failures and service are traced exactly as in the [Weibull analysis](#weibull-life-analysis), so over the same window the two report the same `failures`, `excluded` and `ordersRead`: a failure is a completed order that is corrective or has a problem code, an asset is out of service from when a failure is reported (or preventive work starts) until its order completes, and its service starts at the later of the window start and its registration and ends at `until` unless it is retired. The service hours of every asset in scope are summed on one operating-time axis, MIL-HDBK-189's equivalent single system: each failure is placed at the operating hours the fleet had accumulated when it was reported, and the axis ends at `data.operatingHours`. An asset joining the fleet therefore adds hours as well as failures and does not read as a trend. Time is measured from the start of that history, so a window that starts later describes growth since then. Like MTBF, service hours assume assets run throughout their time in service.
+
+The fit is the time-terminated maximum-likelihood estimate (MIL-HDBK-189C, IEC 61164): β = n / Σ ln(T/tᵢ) and λ = n / T^β for n failures at operating hours tᵢ up to T. Given n, 2nβ/β̂ follows a χ² distribution with 2n degrees of freedom, which gives the exact interval `fit.betaLower`-`fit.betaUpper` at `confidence`. `fit.trend` is `improving` when the whole interval lies below 1, `deteriorating` when it lies above 1 and `steady` when it includes 1, so a β near 1 that the data cannot tell from 1 reads as steady. `goodnessOfFit` is Crow's Cramér-von Mises test: with the unbiased β̄ = (n - 1)/n·β̂, C² = 1/(12n) + Σ ((tᵢ/T)^β̄ - (2i - 1)/(2n))², compared with Crow's critical value for n failures at the significance 1 - `confidence` (interpolated between the table's rows, and its 100-failure row beyond). `rejected` means a single power law does not describe the history and the cumulative plot bends.
+
+From 10 failures the history is also searched for a change point, a redesign or new maintenance regime that changed the rate at a moment: each failure with at least 5 failures on either side is tried as the end of a first power law over (0, τ], with a second over (τ, T] on the same axis. The best split is reported in `changePoint` only when twice the log-likelihood it gains over one power law exceeds both 16 and the BIC penalty 3·ln n, which single power laws of 10 to 1,000 failures pass about 1% of the time by chance, and only when the later segment, which sets the current rate and the projection, passes the Cramér-von Mises test itself (with its maximum-likelihood shape, at the same significance). A burst of failures at one moment, such as an outage logged on every asset at once, is therefore not split off and projected forward as a steep trend. It gives the operating hours of the change, the date of the failure it follows (`at`), and both `segments` with β, λ, an approximate interval for β (normal in ln β, from the observed information) and the trend. Equal failure times are never split.
+
+`current.mtbfHours` is the instantaneous MTBF at the end of the history, 1 / (λβT^(β-1)), and `current.cumulativeMtbfHours` is T/n; with improving reliability the first is the larger. `projection.expectedFailures` is λ((T + h)^β - T^β) for the `projection.operatingHours` h that the `data.assetsInService` (assets in scope that are not retired) add in `horizonDays`. When there is a change point, both come from the later segment (`current.basis` is `latest-segment`). `interpretation` reads all of this in plain language. `plot.points` holds the cumulative failures against operating hours, at most 200 spread evenly over the range, for log-log axes, and `plot.curves` the fitted curves: the whole history, then the two segments, which meet at the change point.
+
+At least 3 failures are needed; otherwise `status` is `insufficient-data`, the fit fields are null and `interpretation` says why. So is a shape outside the Weibull analysis's plausible 0.1-20: β above 20 means the failures crowd into the very end of the history (a burst, or one event recorded as several failures) and below 0.1 into its very start. At most 20,000 orders are read, newest first; beyond that `data.truncated` is true and `window.since` moves to the oldest order read. A missing or foreign `assetId` is 404, giving both `assetId` and `equipmentType` or an unknown parameter is 400 VALIDATION_ERROR, and a window out of range is 400 INVALID_DATE_RANGE.
+
 ## Usage-based maintenance
 
 A meter plan services an asset every `interval` units of a counter it reports in telemetry, under the reading key `metric` (for example `run_hours`, `cycles` or `strokes`). POST `/meter-plans` takes `assetId`, `title`, `metric`, `interval` (at least 0.001), an optional `lead` (open the order that many units early; smaller than `interval`), `nextDue` (the counter value of the first service; by default the latest stored reading plus one interval), `maintenanceType` (`preventive` or `inspection`), `priority`, `description`, `active`, a `checklist` template and, optionally, the `craft` and `estimatedHours` each order starts with, under the same rules as for schedules. Plans are evaluated inside the telemetry transaction: when the newest reading reaches `nextDue - lead`, a work order opens with the plan's checklist, craft, estimate, `meterPlanId` and `meterDue`, and `nextDue` moves on by one interval.
@@ -724,6 +827,124 @@ A counter that jumps past several service points opens one order and skips the r
 
 ## Tamper-evident audit log
 
-Each account's audit events form a hash chain. Every event stores a sequence number, the hash of the previous event and a SHA-256 hash over its own fields (sequence, account, event, resource, metadata, time, acting member) and that link, so changing, inserting or deleting an earlier event breaks every later link. GET `/audit/verify` (audit:read) recomputes the chain and returns `verified`, the number of events `checked`, the first broken link as `problem` (`missing`, `altered`, `relinked` or `unattested_anchor`, with its `seq`) and the `head` (newest `seq` and `hash`). The server verifies in pages of 5000 events without blocking other requests, and allows 20 verifications per workspace per hour (429 RATE_LIMITED beyond that). `npm run db:verify-audit` does the same for every account from the command line, read-only, and exits unsuccessfully when any chain is broken. Account exports include each event's `seq` and `hash`.
+Each account's audit events form a hash chain. Every event stores a sequence number, the hash of the previous event and a SHA-256 hash over its own fields (sequence, account, event, resource, metadata, time, acting member) and that link, so changing, inserting or deleting an earlier event breaks every later link. GET `/audit/verify` (audit:read) recomputes the chain and returns `verified`, the number of events `checked`, the first broken link as `problem` (`missing`, `altered`, `relinked` or `unattested_anchor`, with its `seq`) and the `head` (newest `seq` and `hash`); for workspace members `anchor.hash` and `head.hash` are null. The server verifies in pages of 5000 events without blocking other requests, and allows 20 verifications per workspace per hour (429 RATE_LIMITED beyond that). `npm run db:verify-audit` does the same for every account from the command line, read-only, and exits unsuccessfully when any chain is broken. Account exports include each event's `seq` and `hash`.
 
 Pruning removes only the oldest part of a chain, keeps the last removed link as the account's `anchor` and appends an `audit.pruned` event naming that anchor (`throughSeq`, `anchorHash`, `removed`, `cutoff`). Verification requires the newest `audit.pruned` event to match the anchor, so moving the anchor by hand to hide recent deletions reports `unattested_anchor` instead of passing as retention. Events recorded before 0.7 carry no hash and are counted as `unchainedEvents`. The chain lives in the same database: someone with write access can rebuild it from scratch, remove the newest events or append a forged `audit.pruned` event; compare `audit.pruned` events with your prune schedule. Record the `head` periodically somewhere they cannot reach (a ticket, a SIEM, a signed email); any later rewrite of earlier events will no longer reproduce it.
+
+## Audit stream for security monitoring
+
+GET `/audit/stream` (audit:read) returns the account's audit chain in sequence order from a cursor, so a SIEM collector can pull it incrementally and check its continuity itself. `after` is the last position already read (default 0, the start of the chain), `limit` the number of stored positions to read (1-1000, default 500) and `format` `json` (the default), `ndjson` or `cef`. JSON data is `{ items, next, head }`; NDJSON (`application/x-ndjson`) writes one item per line and CEF (`text/plain`) one line per item, and every format sends `next` as `X-Audit-Next` and `head` as `X-Audit-Head`. Ask for the next page with `after` set to `next`; when `next` equals `head` the collector has caught up and polls again later. Each API token and each signed-in person can read 30 pages a minute, apart from the API's per-request limits (429 RATE_LIMITED with Retry-After); malformed or unknown parameters are 400 VALIDATION_ERROR and are not counted.
+
+An event carries `seq`, `id`, `accountId`, `event`, `resourceId`, `metadata`, `metadataJson`, `createdAt`, `actorId`, `actorName`, `prevHash` and `hash`. `metadataJson` is the metadata exactly as hashed: hash that text, since serialising `metadata` again (in another language, or after a SIEM reordered its keys) need not reproduce it. `actorName` is the member's current name and is not hashed. Positions the stream does not show are gaps, `{ seq, throughSeq, gap, hash }`: `pruned` covers the events retention pruning removed, up to the account's anchor, and its `hash` is the anchor's; `withheld` covers events the caller may not see. Items cover every position from `after + 1` to `next` exactly once, so a position skipped without a gap was deleted. Events recorded before the 0.7 chain have no position and are not streamed (GET `/audit/verify` counts them as `unchainedEvents`).
+
+`hash` is the lowercase hex SHA-256 of `prevHash`, a line feed and the JSON array `[seq, accountId, event, resourceId, metadataJson, createdAt, actorId]` (JavaScript's `JSON.stringify`, without spaces); the first event's `prevHash` is `genesis`. A collector keeps the last position and hash it accepted and, for each item in order:
+
+1. Checks that the item starts right after the last position. A later `seq` means the positions between were deleted (`missing`).
+2. For an event, recomputes `hash` (`altered` when it differs) and checks that `prevHash` is the hash it kept (`relinked` when not), then keeps the new position and hash.
+3. For a `pruned` gap, keeps its position and the anchor's `hash` and continues from there. It is expected only when the collector starts; later it means events were removed before the collector read them, by retention while the collector was stopped for longer than the retention window, or by someone hiding them. The `audit.pruned` event that later names this anchor as its `throughSeq` must give the gap's hash as its `anchorHash`.
+4. Before each page, checks that `head` is not behind the position it kept: otherwise the newest events it already holds were removed (`truncated`).
+
+Keep the collected events, or at least the position and hash reached, outside the server: a chain rebuilt or rewritten in the database no longer links to them. The [audit collector example](#audit-collector-example) walks through a page, and `scripts/audit-collector.mjs` makes these checks.
+
+Workspace members whose role reads the audit log (planners and admins) get exactly the events GET `/audit` shows them. The owner's account, API-token, two-factor, session and webhook events become `withheld` gaps, `prevHash`, `hash` and a pruned gap's `hash` are null, and `audit.pruned` events leave out `anchorHash` (their `metadataJson` is then the metadata as shown, not the hashed text). GET `/audit` and GET `/audit/verify` withhold hashes from members in the same way. Every hash after a withheld event commits to it, and the fields of such an event (a name, a time to the millisecond, a few small values) are few enough to guess and test against the next hash, so a member who saw hashes could recover the owner's sign-in and two-factor history. A member's collector can check that every position is accounted for, by an event or a gap, but cannot check hashes; it learns where withheld events sit and how many there are, never what they were. Collectors that verify the chain use one of the owner's API tokens, which see every event: tokens always act for the account that created them.
+
+CEF lines read `CEF:0|FactoryMind|FactoryMind|<version>|<event>|<event>|<severity>|<extension>`. Events about credentials, access and the audit log (`account.`, `api_token.`, `mfa.`, `session.`, `webhook.`, `team.` and `audit.` events) have severity 5 and the rest 3. The extension holds `rt` (the event time in epoch milliseconds), `externalId` (the event ID), `duid` (the account), `suid` and `suser` (the acting member, when a member acted) and labelled custom fields: `cn1` seq, `cs1` resourceId, `cs2` the exact metadata text, `cs3` prevHash and `cs4` hash. Gaps are `audit_stream.pruned` or `audit_stream.withheld` lines with `cn1` seq, `cn2` throughSeq, `cs4` hash and `cs5` the kind of gap. Header fields escape `\` and `|`, and extension values `\`, `=` and line breaks (as `\n` and `\r`); other control characters become spaces, so no value can end a line or forge a field.
+
+## Audit collector example
+
+A collector that starts from nothing asks for the chain from position 0 with a token that holds only audit:read:
+
+```sh
+curl -sS -H "Authorization: Bearer $FACTORYMIND_TOKEN" \
+  "https://factorymind.example.com/api/v1/audit/stream?after=0&limit=2"
+```
+
+```json
+{
+  "data": {
+    "items": [
+      {
+        "seq": 1,
+        "throughSeq": 41,
+        "gap": "pruned",
+        "hash": "5360c876b5de40746cda4b97644f5933e21bc74d222c320717185ed0f0fcfbd4"
+      },
+      {
+        "seq": 42,
+        "id": "0f6a2c1e-8b4d-4f3a-9e7c-5d2b1a8f6e09",
+        "accountId": "5b0e9f6c-2d1a-4c8e-9f3b-7a6d1e2c4b80",
+        "event": "work_order.updated",
+        "resourceId": "c41d8e2a-7f3b-4a65-b0d9-3e8f1a6c2b57",
+        "metadata": {
+          "version": 3,
+          "status": "completed"
+        },
+        "metadataJson": "{\"version\":3,\"status\":\"completed\"}",
+        "createdAt": "2026-08-04T09:12:44.318Z",
+        "actorId": "9e1b7c3d-4a2f-4e8b-a6d5-0c7f2b9e1d43",
+        "actorName": "Dana Okafor",
+        "prevHash": "5360c876b5de40746cda4b97644f5933e21bc74d222c320717185ed0f0fcfbd4",
+        "hash": "a1b973eb52695c98a54d22676df677b7d4666ca8945f164568ecd2c31c5c6dca"
+      },
+      {
+        "seq": 43,
+        "id": "7d3e9a5b-1c6f-4b2e-8a4d-9f0e2c7b3a61",
+        "accountId": "5b0e9f6c-2d1a-4c8e-9f3b-7a6d1e2c4b80",
+        "event": "work_order.completed",
+        "resourceId": "c41d8e2a-7f3b-4a65-b0d9-3e8f1a6c2b57",
+        "metadata": {},
+        "metadataJson": "{}",
+        "createdAt": "2026-08-04T09:12:44.318Z",
+        "actorId": "9e1b7c3d-4a2f-4e8b-a6d5-0c7f2b9e1d43",
+        "actorName": "Dana Okafor",
+        "prevHash": "a1b973eb52695c98a54d22676df677b7d4666ca8945f164568ecd2c31c5c6dca",
+        "hash": "c7b7972055e8ce554f440fa8745a5af222c8a1e0a968d0c3c1648ce14f954515"
+      }
+    ],
+    "next": 43,
+    "head": 60
+  },
+  "requestId": "b8f2d0c4-3e1a-4d6b-9c7f-2a5e8b1d0f36"
+}
+```
+
+The collector starts at position 0 with the hash `genesis`:
+
+1. The pruned gap covers positions 1-41. At the start that is expected: the collector takes the anchor's hash `5360c876…` as its link and remembers that an `audit.pruned` event must vouch for anchor 41.
+2. Event 42 starts right after the gap and its `prevHash` is the anchor's hash. Its `hash` recomputes (below), so the collector keeps position 42 and `a1b973eb…`.
+3. Event 43 names `a1b973eb…` as its `prevHash` and recomputes as well.
+4. `next` is 43, the last position the items covered, and `head` is 60, so it asks for `after=43` next and keeps `{ "next": 43, "hash": "c7b79720…" }` in the meantime. The prune that left the anchor appended an `audit.pruned` event further on, with `throughSeq` 41 and `anchorHash` `5360c876…`; when it arrives it vouches for the anchor.
+
+Recomputing event 42's hash in Node.js:
+
+```js
+const { createHash } = require('node:crypto');
+const event = page.items[1]; // event 42 above
+createHash('sha256')
+  .update(event.prevHash + '\n')
+  .update(
+    JSON.stringify([
+      event.seq,
+      event.accountId,
+      event.event,
+      event.resourceId,
+      event.metadataJson,
+      event.createdAt,
+      event.actorId,
+    ])
+  )
+  .digest('hex'); // 'a1b973eb52695c98a54d22676df677b7d4666ca8945f164568ecd2c31c5c6dca'
+```
+
+`scripts/audit-collector.mjs` does all of this and needs only Node.js 22, no packages, so it can be copied to the collector's host. Run it from a scheduler, for example every minute:
+
+```sh
+FACTORYMIND_TOKEN=fmk_... node audit-collector.mjs \
+  --url https://factorymind.example.com \
+  --state /var/lib/factorymind-audit/state.json \
+  --out /var/log/factorymind-audit/audit.ndjson
+```
+
+Each run reads pages of 1000 positions from the position in the state file (a new file starts at 0), checks them as above, appends the records it accepted to the output file as NDJSON for the SIEM's shipper and saves the position and hash it reached; both files are created readable by their owner only. It waits out 429 responses, stops after 200 pages (the next run continues) and sends the token only over HTTPS, apart from a server on localhost. The token comes from the environment, never the command line, where other users could read it.
+
+It exits 0 when everything it read verified (`Collected 17 events up to position 60 of 60; chain verified.`), 2 on a usage or request error, and 1 when the chain fails a check, naming the position and the reason: `missing`, `out_of_order`, `pruned`, `account_changed`, `altered`, `relinked`, `unattested_anchor` or `truncated`. Records before the problem are kept and the state stays at the last good position, so every later run reports the problem until someone investigates; treat exit code 1 as a security alert. Records are appended before the state is saved, so a crash can repeat records but never loses one: deduplicate on `accountId` and `seq`. Run one collector per state file. A collector stopped for longer than the retention window reports `pruned`; once the prune schedule explains it, start a new state file, which reads the chain again from the anchor.

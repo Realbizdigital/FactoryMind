@@ -5,13 +5,16 @@ import { ServerReportsSection } from './workspace/reports';
 import { TelemetrySection } from './workspace/telemetry';
 import { OrdersSection } from './workspace/work-orders';
 import { AssetsSection } from './workspace/assets';
+import { CsvImportSection } from './workspace/csv-import';
 import { AlertsSection } from './workspace/alerts';
 import { ReliabilitySection } from './workspace/reliability';
 import { SchedulesSection } from './workspace/schedules';
 import { ProductionSection } from './workspace/production';
 import { OeeReportSection } from './workspace/oee-report';
+import { EnergyPerformanceSection } from './workspace/energy-performance';
 import { InventorySection } from './workspace/inventory';
 import { PurchaseOrdersSection } from './workspace/purchase-orders';
+import { StockOptimisationSection } from './workspace/stock-optimisation';
 import { WorkRequestsSection } from './workspace/work-requests';
 import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import { FailureParetoSection } from './workspace/failure-pareto';
@@ -23,6 +26,7 @@ import { CapacitySection } from './workspace/capacity';
 import { SlaComplianceSection, SlaTargetsSection } from './workspace/sla';
 import { PermitsInForceSection } from './workspace/isolation';
 import { CriticalitySection } from './workspace/criticality';
+import { ReliabilityGrowthSection } from './workspace/reliability-growth';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -309,6 +313,14 @@ export function ServerWorkspace() {
             busy={busy}
             perform={perform}
           />
+          {workspace && workspace.role !== 'viewer' && (
+            <CsvImportSection
+              // Assets need assets:write (planners and above); technicians import parts.
+              kinds={planner ? ['assets', 'parts'] : ['parts']}
+              busy={busy}
+              perform={perform}
+            />
+          )}
           <WorkRequestsSection
             assets={assets}
             requests={workRequests}
@@ -379,7 +391,17 @@ export function ServerWorkspace() {
             busy={busy}
             perform={perform}
           />
+          <ReliabilityGrowthSection
+            assets={assets}
+            failureCodes={failureCodes}
+          />
           <InventorySection parts={parts} busy={busy} perform={perform} />
+          <StockOptimisationSection
+            // Viewers read the analysis; applying needs inventory:write.
+            canApply={!!workspace && workspace.role !== 'viewer'}
+            busy={busy}
+            perform={perform}
+          />
           <PurchaseOrdersSection
             orders={purchaseOrders}
             parts={parts}
@@ -388,6 +410,7 @@ export function ServerWorkspace() {
           />
           <ProductionSection assets={assets} busy={busy} perform={perform} />
           <OeeReportSection assets={assets} />
+          <EnergyPerformanceSection assets={assets} />
           <AlertsSection
             assets={assets}
             rules={rules}

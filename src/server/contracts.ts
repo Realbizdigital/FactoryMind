@@ -2,6 +2,14 @@ import { z } from 'zod';
 import { analysisDraftSchema, recordSchema } from '@/lib/analysis-history';
 import { isIsoWeek } from '@/lib/iso-week';
 import { riskClasses } from '@/lib/criticality';
+import { IMPORT_CSV_LIMIT } from '@/lib/csv';
+import type { ConfidenceLevel } from '@/lib/reliability-growth';
+import {
+  DEMAND_PERIODS,
+  MINIMUM_PERIODS,
+  type DemandPeriod,
+} from '@/lib/stock-optimisation';
+import { scorecardPeriods } from '@/lib/scorecard';
 export const idSchema = z.string().uuid();
 const distinct = <T>(values: T[]) => new Set(values).size === values.length;
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
@@ -82,6 +90,26 @@ export const paginationSchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
     offset: z.coerce.number().int().min(0).max(10000).default(0),
+  })
+  .strict();
+/** The most chain positions one page of the audit stream reads. */
+export const AUDIT_STREAM_PAGE_LIMIT = 1000;
+export const auditStreamSchema = z
+  .object({
+    /** The last position already read; 0 reads from the start of the chain. */
+    after: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .default(0),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(AUDIT_STREAM_PAGE_LIMIT)
+      .default(500),
+    format: z.enum(['json', 'ndjson', 'cef']).default('json'),
   })
   .strict();
 export const reportFiltersSchema = paginationSchema
@@ -257,6 +285,27 @@ export const isoWeekSchema = z
   .string()
   .regex(/^\d{4}-W\d{2}$/, 'Use an ISO week such as 2026-W46.')
   .refine(isIsoWeek, 'That year has no such week.');
+export const growthFiltersSchema = z
+  .object({
+    assetId: idSchema.optional(),
+    /** Pool every asset of this equipment type on one operating-time axis. */
+    equipmentType: z.string().trim().min(1).max(100).optional(),
+    problemCode: failureCodeValue.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    /** Two-sided level of the interval for β; one minus it is the test's significance. */
+    confidence: z
+      .enum(['0.8', '0.9', '0.95', '0.99'])
+      .default('0.9')
+      .transform((value) => Number(value) as ConfidenceLevel),
+    horizonDays: z.coerce.number().int().min(1).max(366).default(30),
+  })
+  .strict()
+  .refine((data) => !(data.assetId && data.equipmentType), {
+    message:
+      'Choose assetId, equipmentType or neither for the whole workspace.',
+    path: ['assetId'],
+  });
 export const orderSchema = z
   .object({
     assetId: idSchema.nullable().optional(),
@@ -980,6 +1029,116 @@ export const reorderDraftSchema = z
       .optional(),
   })
   .strict();
+/**
+ * Parameters of a stock optimisation: the query coerces them from text, and an apply
+ * sends back the numbers its report returned.
+ */
+const optimisationParameters = (number: () => z.ZodNumber) => ({
+  period: z.enum(['week', 'month']),
+  periods: number().int().min(MINIMUM_PERIODS).max(DEMAND_PERIODS.week.maximum),
+  leadTimeDays: number().int().min(1).max(365),
+  /** Cycle service level: the chance that a replenishment arrives before stock runs out. */
+  serviceLevel: number().min(0.8).max(0.999),
+  /** The cost of placing one order, in the currency of unit costs. */
+  orderingCost: number().positive().max(1e6),
+  /** The yearly cost of holding a part, as a fraction of its unit cost. */
+  holdingRate: number().min(0.01).max(1),
+});
+/** At most about three years of history: 156 weeks or 36 months. */
+const withinHistory = (data: { period: DemandPeriod; periods?: number }) =>
+  data.periods === undefined ||
+  data.periods <= DEMAND_PERIODS[data.period].maximum;
+const historyLimit = {
+  message: `Analyse at most ${DEMAND_PERIODS.week.maximum} weeks or ${DEMAND_PERIODS.month.maximum} months.`,
+  path: ['periods'],
+};
+const query = optimisationParameters(() => z.coerce.number());
+export const optimisationFiltersSchema = paginationSchema
+  .extend({
+    period: query.period.default('month'),
+    /** Default: 52 weeks or 12 months, about a year. */
+    periods: query.periods.optional(),
+    until: z.string().datetime({ offset: true }).optional(),
+    leadTimeDays: query.leadTimeDays.default(14),
+    serviceLevel: query.serviceLevel.default(0.95),
+    orderingCost: query.orderingCost.default(50),
+    holdingRate: query.holdingRate.default(0.25),
+    abc: z.enum(['A', 'B', 'C']).optional(),
+    xyz: z.enum(['X', 'Y', 'Z']).optional(),
+    /** Only parts whose recommendation would change a setting, or only the others. */
+    changed: z.enum(['true', 'false']).optional(),
+  })
+  .strict()
+  .refine(withinHistory, historyLimit)
+  .transform(({ periods, ...data }) => ({
+    ...data,
+    periods: periods ?? DEMAND_PERIODS[data.period].default,
+  }));
+export const optimisationApplySchema = z
+  .object({
+    /** The report's parameters, so the recommendations are worked out again as shown. */
+    parameters: z
+      .object({
+        ...optimisationParameters(() => z.number()),
+        until: z.string().datetime({ offset: true }),
+      })
+      .strict()
+      .refine(withinHistory, historyLimit),
+    settings: z
+      .array(z.enum(['reorderPoint', 'reorderQuantity']))
+      .min(1)
+      .max(2)
+      .refine(distinct, 'List each setting once.')
+      .default(['reorderPoint', 'reorderQuantity']),
+    /** The parts to change, at the versions the analysis read. */
+    parts: z
+      .array(
+        z
+          .object({ partId: idSchema, version: z.number().int().positive() })
+          .strict()
+      )
+      .min(1)
+      .max(200)
+      .refine(
+        (parts) => distinct(parts.map((part) => part.partId)),
+        'List each part once.'
+      ),
+  })
+  .strict();
+/** The most assets an energy analysis sums, for its meters and for its output. */
+export const ENERGY_ASSET_LIMIT = 20;
+const energyAssets = z
+  .string()
+  .max(ENERGY_ASSET_LIMIT * 37)
+  .transform((value) => value.split(','))
+  .pipe(
+    z
+      .array(idSchema)
+      .min(1)
+      .max(ENERGY_ASSET_LIMIT)
+      .refine(distinct, 'List each asset once.')
+  );
+/** Inclusive UTC days; the operation fills in and checks the periods. */
+export const energyFiltersSchema = z
+  .object({
+    /** Comma-separated: the assets whose meters make up the energy boundary. */
+    assetIds: energyAssets,
+    /** Comma-separated: the assets whose good units are the output; default assetIds. */
+    outputAssetIds: energyAssets.optional(),
+    metric: metricName,
+    /** A cumulative energy counter, or power samples integrated over time. */
+    measure: z.enum(['counter', 'power']).default('counter'),
+    baselineStart: dateSchema.optional(),
+    baselineEnd: dateSchema.optional(),
+    reportingStart: dateSchema.optional(),
+    reportingEnd: dateSchema.optional(),
+    /** Probability that a day without a change in performance lies within its interval. */
+    confidence: z
+      .enum(['0.9', '0.95', '0.99'])
+      .default('0.95')
+      .transform(Number),
+  })
+  .strict();
 export type PurchaseOrderInput = z.infer<typeof purchaseOrderSchema>;
 export const orderPartSchema = z
   .object({
@@ -1005,6 +1164,13 @@ export const maintenanceCostFiltersSchema = z
     until: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
+export const scorecardFiltersSchema = z
+  .object({
+    period: z.enum(scorecardPeriods).default('month'),
+    /** Any instant in the period to report; default now. */
+    at: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
 export const checklistPatchSchema = z
   .object({
     done: z.boolean().optional(),
@@ -1015,3 +1181,19 @@ export const checklistPatchSchema = z
     (data) => data.done !== undefined || data.note !== undefined,
     'Provide done or note.'
   );
+/** CSV text to import as assets or parts; a dry run unless dryRun is false. */
+export const csvImportSchema = z
+  .object({
+    csv: z.string().min(1).max(IMPORT_CSV_LIMIT),
+    dryRun: z.boolean().default(true),
+    /** The planHash of the dry run that was reviewed; refused if the plan changed. */
+    planHash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+  })
+  .strict()
+  .refine((data) => !data.dryRun || data.planHash === undefined, {
+    message: 'planHash applies only when dryRun is false.',
+    path: ['planHash'],
+  });

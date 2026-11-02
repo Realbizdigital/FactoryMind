@@ -1,14 +1,21 @@
 import { calculatePlan, planSchema } from '@/lib/capacity-plan';
+import manifest from '../../../package.json';
 import { analyzeLine, lineSchema } from '@/lib/line-balance';
 import * as contract from '../contracts';
 import { json } from '../http';
 import * as operations from '../operations';
 import { summarizeTelemetry } from '../telemetry-summary';
 import { analyzeTelemetry } from '../telemetry-anomalies';
-import { body, search, type Route, type RouteContext } from '../routing';
+import {
+  body,
+  search,
+  type AuthenticatedContext,
+  type Route,
+  type RouteContext,
+} from '../routing';
 import { ApiError } from '../errors';
-import { PERSONAL_AUDIT_EVENTS } from '../teams';
-import { verifyAuditChainInBackground } from '../audit';
+import { auditView } from '../teams';
+import { reportWithoutHashes, verifyAuditChainInBackground } from '../audit';
 import { consumeLimits } from '../rate-limit';
 
 /** Asset-bound tokens see only their own asset, so they cannot read its place in a tree. */
@@ -19,6 +26,36 @@ function refuseBoundTree(context: RouteContext) {
       'ASSET_BOUND_TOKEN',
       'Asset-bound API tokens cannot read the asset hierarchy.'
     );
+}
+
+/** A page of the audit stream, with its cursor in headers so line formats carry it too. */
+function auditStreamResponse(
+  context: AuthenticatedContext,
+  page: operations.AuditStreamPage,
+  format: 'json' | 'ndjson' | 'cef'
+) {
+  const response =
+    format === 'json'
+      ? json(page, context.requestId)
+      : new Response(
+          format === 'ndjson'
+            ? operations.auditStreamNdjson(page)
+            : operations.auditStreamCef(page, {
+                accountId: context.user.id,
+                version: manifest.version,
+              }),
+          {
+            headers: {
+              'Content-Type':
+                format === 'ndjson'
+                  ? 'application/x-ndjson; charset=utf-8'
+                  : 'text/plain; charset=utf-8',
+            },
+          }
+        );
+  response.headers.set('X-Audit-Next', String(page.next));
+  response.headers.set('X-Audit-Head', String(page.head));
+  return response;
 }
 
 export const operationRoutes: Route[] = [
@@ -45,7 +82,7 @@ export const operationRoutes: Route[] = [
               context.user.id,
               filters.limit,
               filters.offset,
-              context.role === 'owner' ? [] : PERSONAL_AUDIT_EVENTS
+              auditView(context.role)
             ),
             context.requestId
           );
@@ -305,7 +342,7 @@ export const operationRoutes: Route[] = [
     operations: {
       GET: {
         access: 'audit:read',
-        handle: async ({ db, user, requestId, now }) => {
+        handle: async ({ db, user, role, requestId, now }) => {
           // Verification reads the whole chain, so it has its own budget per workspace.
           consumeLimits(
             db,
@@ -313,9 +350,37 @@ export const operationRoutes: Route[] = [
             [{ scope: 'audit-verify', maximum: 20, windowMs: 3600000 }],
             now
           );
+          const report = await verifyAuditChainInBackground(db, user.id);
           return json(
-            await verifyAuditChainInBackground(db, user.id),
+            auditView(role).chainHashes ? report : reportWithoutHashes(report),
             requestId
+          );
+        },
+      },
+    },
+  },
+  {
+    pattern: 'audit/stream',
+    operations: {
+      GET: {
+        access: 'audit:read',
+        handle: (context) => {
+          const input = search(context, contract.auditStreamSchema);
+          consumeLimits(
+            context.db,
+            context.access?.credential.id ?? context.actor.id,
+            [{ scope: 'audit-stream', ...operations.AUDIT_STREAM_RATE }],
+            context.now
+          );
+          return auditStreamResponse(
+            context,
+            operations.readAuditStream(
+              context.db,
+              context.user.id,
+              input,
+              auditView(context.role)
+            ),
+            input.format
           );
         },
       },
@@ -412,6 +477,24 @@ export const operationRoutes: Route[] = [
               context.db,
               context.user.id,
               search(context, contract.weibullFiltersSchema),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'reliability/growth',
+    operations: {
+      GET: {
+        access: 'work-orders:read',
+        handle: (context) =>
+          json(
+            operations.reliabilityGrowth(
+              context.db,
+              context.user.id,
+              search(context, contract.growthFiltersSchema),
               context.now
             ),
             context.requestId
