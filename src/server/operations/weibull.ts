@@ -81,8 +81,13 @@ export type ReplacementAdvice = { runToFailureCostRate: number } & (
 
 type Filters = z.infer<typeof weibullFiltersSchema>;
 type Scope = { column: 'id' | 'equipment_type'; value: string };
-type ScopeAsset = { id: string; status: string; createdAt: number };
-type LifeEvent = { stop: number; restart: number; failed: boolean };
+export type ServiceAsset = { id: string; status: string; createdAt: number };
+export type LifeEvent = { stop: number; restart: number; failed: boolean };
+/**
+ * A completed work order's row, of which `maintenance_type`, `problem_code`,
+ * `created_at`, `started_at` and `completed_at` place it in an asset's life.
+ */
+export type LifeOrder = Record<string, unknown>;
 
 const significant = (value: number, digits = 6) =>
   Number(value.toPrecision(digits));
@@ -97,7 +102,7 @@ function scopeAssets(
   userId: string,
   scope: Scope,
   last: string
-): ScopeAsset[] {
+): ServiceAsset[] {
   return db
     .prepare(
       `SELECT id, status, created_at FROM assets WHERE user_id = ? AND ${scope.column} = ? AND created_at <= ?`
@@ -111,10 +116,41 @@ function scopeAssets(
 }
 
 /**
- * Completed orders that end a life on the scoped assets, newest first: failures in the
- * Pareto sense (corrective, or carrying a problem code) and preventive replacements.
- * Inspections and unclassified orders without a problem code renew nothing.
+ * Whether a completed order ends a life: a failure in the Pareto sense (corrective, or
+ * carrying a problem code) or a preventive replacement. Inspections and unclassified
+ * orders without a problem code renew nothing.
  */
+export function endsLife(order: LifeOrder) {
+  return (
+    order.maintenance_type === 'corrective' ||
+    order.maintenance_type === 'preventive' ||
+    order.problem_code !== null
+  );
+}
+
+/**
+ * The life a completed order ends. Unplanned work stops the item when it is reported,
+ * planned work when it starts, and the item restarts when the order completes. With a
+ * problem code, failures of other modes end lives as suspensions.
+ */
+export function lifeEvent(order: LifeOrder, problemCode?: string): LifeEvent {
+  const failureLike =
+    order.maintenance_type === 'corrective' || order.problem_code !== null;
+  const planned =
+    order.maintenance_type === 'preventive' ||
+    order.maintenance_type === 'inspection';
+  return {
+    stop: Date.parse(
+      String(
+        planned ? (order.started_at ?? order.completed_at) : order.created_at
+      )
+    ),
+    restart: Date.parse(String(order.completed_at)),
+    failed: failureLike && (!problemCode || order.problem_code === problemCode),
+  };
+}
+
+/** Completed orders that end a life on the scoped assets (see `endsLife`), newest first. */
 function lifeEvents(
   db: DatabaseSync,
   userId: string,
@@ -144,21 +180,9 @@ function lifeEvents(
   const read = rows.slice(0, WEIBULL_ORDER_LIMIT);
   const events = new Map<string, LifeEvent[]>();
   for (const row of read) {
-    const failureLike =
-      row.maintenance_type === 'corrective' || row.problem_code !== null;
-    const planned =
-      row.maintenance_type === 'preventive' ||
-      row.maintenance_type === 'inspection';
     const assetId = String(row.asset_id);
     const list = events.get(assetId) ?? [];
-    list.push({
-      // Unplanned work stops the item when it is reported, planned work when it starts.
-      stop: Date.parse(
-        String(planned ? (row.started_at ?? row.completed_at) : row.created_at)
-      ),
-      restart: Date.parse(String(row.completed_at)),
-      failed: failureLike && (!problemCode || row.problem_code === problemCode),
-    });
+    list.push(lifeEvent(row, problemCode));
     events.set(assetId, list);
   }
   return {
@@ -179,8 +203,8 @@ function lifeEvents(
  * the time from the last renewal to the window end is a suspension unless the asset was
  * retired, since its retirement date is not recorded.
  */
-function serviceLives(
-  assets: ScopeAsset[],
+export function serviceLives(
+  assets: ServiceAsset[],
   events: Map<string, LifeEvent[]>,
   start: number,
   until: number

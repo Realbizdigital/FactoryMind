@@ -20,7 +20,7 @@ export type Asset = {
   createdAt: string;
   updatedAt: string;
 };
-function asset(row: Record<string, unknown>): Asset {
+export function assetFromRow(row: Record<string, unknown>): Asset {
   return {
     id: String(row.id),
     parentId: row.parent_id == null ? null : String(row.parent_id),
@@ -38,7 +38,7 @@ export function getAsset(db: DatabaseSync, userId: string, id: string) {
     .prepare('SELECT * FROM assets WHERE id = ? AND user_id = ?')
     .get(id, userId);
   if (!row) throw notFound();
-  return asset(row);
+  return assetFromRow(row);
 }
 export function listAssets(
   db: DatabaseSync,
@@ -55,7 +55,7 @@ export function listAssets(
         `SELECT * FROM assets WHERE ${clause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
       )
       .all(...args, limit, offset)
-      .map(asset),
+      .map(assetFromRow),
     total: Number(
       db
         .prepare(`SELECT count(*) AS total FROM assets WHERE ${clause}`)
@@ -78,7 +78,7 @@ export function assetAncestors(db: DatabaseSync, userId: string, id: string) {
        SELECT a.* FROM up JOIN assets a ON a.id = up.id WHERE up.depth > 0 ORDER BY up.depth DESC`
     )
     .all(id, userId, userId)
-    .map(asset);
+    .map(assetFromRow);
 }
 
 /** SQL selecting the IDs of an asset and every asset below it; binds (id, userId, userId). */
@@ -102,7 +102,7 @@ export function assetDescendants(db: DatabaseSync, userId: string, id: string) {
        WHERE down.depth > 0 GROUP BY a.id ORDER BY depth, a.name COLLATE NOCASE, a.id`
     )
     .all(id, userId, userId)
-    .map((row) => ({ ...asset(row), depth: Number(row.depth) }));
+    .map((row) => ({ ...assetFromRow(row), depth: Number(row.depth) }));
 }
 
 /**

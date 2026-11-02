@@ -1,0 +1,413 @@
+// @vitest-environment node
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { backendFixture } from '@/test/backend-fixtures';
+import {
+  assetHealth,
+  fleetHealth,
+  rankAssets,
+  rankedAssets,
+  type AssetHealth,
+} from './operations';
+
+let fixture: Awaited<ReturnType<typeof backendFixture>>;
+let NOW: number;
+beforeEach(async () => {
+  fixture = await backendFixture();
+  NOW = fixture.now();
+});
+afterEach(() => {
+  fixture.db.close();
+  vi.restoreAllMocks();
+});
+
+const DAY = 86400000;
+const HOUR = 3600000;
+const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+
+function asset(
+  name: string,
+  options: {
+    status?: string;
+    type?: string;
+    parentId?: string | null;
+    createdDaysAgo?: number;
+    userId?: string;
+  } = {}
+) {
+  const id = randomUUID();
+  const created = ago(options.createdDaysAgo ?? 400);
+  fixture.db
+    .prepare(
+      "INSERT INTO assets (id, user_id, name, equipment_type, location, status, version, created_at, updated_at, parent_id) VALUES (?, ?, ?, ?, '', ?, 1, ?, ?, ?)"
+    )
+    .run(
+      id,
+      options.userId ?? fixture.alice.id,
+      name,
+      options.type ?? 'Pump',
+      options.status ?? 'active',
+      created,
+      created,
+      options.parentId ?? null
+    );
+  return id;
+}
+
+function order(
+  assetId: string,
+  options: {
+    type: string;
+    status: string;
+    createdDaysAgo: number;
+    startedDaysAgo?: number;
+    completedDaysAgo?: number;
+    dueDaysAgo?: number;
+    updatedDaysAgo?: number;
+    userId?: string;
+  }
+) {
+  const at = (days: number | undefined) =>
+    days === undefined ? null : ago(days);
+  fixture.db
+    .prepare(
+      "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, started_at, completed_at, version, created_at, updated_at) VALUES (?, ?, ?, 'Seeded', '', 'medium', ?, ?, ?, ?, ?, 1, ?, ?)"
+    )
+    .run(
+      randomUUID(),
+      options.userId ?? fixture.alice.id,
+      assetId,
+      options.status,
+      at(options.dueDaysAgo),
+      options.type,
+      at(options.startedDaysAgo),
+      at(options.completedDaysAgo),
+      ago(options.createdDaysAgo),
+      at(
+        options.updatedDaysAgo ??
+          options.completedDaysAgo ??
+          options.createdDaysAgo
+      )
+    );
+}
+
+function alert(
+  assetId: string,
+  options: {
+    severity: 'warning' | 'critical';
+    openedDaysAgo: number;
+    acknowledgedDaysAgo?: number;
+    resolvedDaysAgo?: number;
+    userId?: string;
+  }
+) {
+  const at = (days: number | undefined) =>
+    days === undefined ? null : ago(days);
+  const status =
+    options.resolvedDaysAgo !== undefined
+      ? 'resolved'
+      : options.acknowledgedDaysAgo !== undefined
+        ? 'acknowledged'
+        : 'open';
+  fixture.db
+    .prepare(
+      "INSERT INTO alerts (id, user_id, rule_id, asset_id, work_order_id, rule_name, metric, operator, threshold, severity, status, first_value, last_value, peak_value, occurrences, first_seen_at, last_seen_at, cleared_at, acknowledged_at, resolved_at, version, created_at, updated_at) VALUES (?, ?, NULL, ?, NULL, 'Seeded', 'temperature', 'gt', 80, ?, ?, 90, 90, 90, 1, ?, ?, NULL, ?, ?, 1, ?, ?)"
+    )
+    .run(
+      randomUUID(),
+      options.userId ?? fixture.alice.id,
+      assetId,
+      options.severity,
+      status,
+      ago(options.openedDaysAgo),
+      ago(options.openedDaysAgo),
+      at(options.acknowledgedDaysAgo),
+      at(options.resolvedDaysAgo),
+      ago(options.openedDaysAgo),
+      ago(options.openedDaysAgo)
+    );
+}
+
+/** One sample an hour, the newest `endHoursAgo` hours ago. */
+function samples(
+  assetId: string,
+  readings: Record<string, unknown>[],
+  endHoursAgo: number
+) {
+  const insert = fixture.db.prepare(
+    'INSERT INTO telemetry (id, user_id, asset_id, recorded_at, received_at, readings_json) VALUES (?, ?, ?, ?, ?, ?)'
+  );
+  readings.forEach((reading, index) => {
+    const at = new Date(
+      NOW - (endHoursAgo + readings.length - 1 - index) * HOUR
+    ).toISOString();
+    insert.run(
+      randomUUID(),
+      fixture.alice.id,
+      assetId,
+      at,
+      at,
+      JSON.stringify(reading)
+    );
+  });
+}
+
+const component = (health: AssetHealth, key: string) =>
+  health.components.find((entry) => entry.key === key)!;
+const summary = (health: AssetHealth) =>
+  health.components.map((entry) => [entry.key, entry.value, entry.driver]);
+
+describe('one asset', () => {
+  it('reads alerts, failures, preventive work and open work as they stood now and 30 days ago', () => {
+    const pump = asset('Pump');
+    // Failures 200 and 25 days ago, a preventive replacement in between.
+    order(pump, {
+      type: 'corrective',
+      status: 'completed',
+      createdDaysAgo: 200,
+      completedDaysAgo: 199,
+    });
+    order(pump, {
+      type: 'preventive',
+      status: 'completed',
+      createdDaysAgo: 50,
+      dueDaysAgo: 40,
+      startedDaysAgo: 41,
+      completedDaysAgo: 41,
+    });
+    order(pump, {
+      type: 'corrective',
+      status: 'completed',
+      createdDaysAgo: 25,
+      completedDaysAgo: 24,
+    });
+    order(pump, {
+      type: 'inspection',
+      status: 'open',
+      createdDaysAgo: 10,
+      dueDaysAgo: 5,
+    });
+    order(pump, {
+      type: 'corrective',
+      status: 'in_progress',
+      createdDaysAgo: 35,
+    });
+    alert(pump, { severity: 'warning', openedDaysAgo: 10 });
+
+    const health = assetHealth(fixture.db, fixture.alice.id, pump, NOW);
+    expect(summary(health)).toEqual([
+      ['alerts', 80, '1 warning alert active.'],
+      ['anomalies', null, 'Too few readings in the last 7 days to screen.'],
+      [
+        'failures',
+        48,
+        '2 failures in the last 365 days (2 a year of service), the last reported 25 days ago.',
+      ],
+      [
+        'preventive',
+        35,
+        '1 of 2 orders due in the last 90 days done on time; 1 overdue by 5 days.',
+      ],
+      ['backlog', 67, '2 open work orders, the oldest opened 35 days ago.'],
+      ['freshness', null, 'No telemetry reported yet.'],
+    ]);
+    expect(component(health, 'alerts').effectiveWeight).toBe(33.3);
+    expect(health).toMatchObject({
+      asOf: new Date(NOW).toISOString(),
+      comparedWith: ago(30),
+      score: 60,
+      band: 'watch',
+      cappedBy: null,
+      // 30 days ago: no alert, one failure 170 days old, the preventive order on time
+      // and the open order five days old.
+      trend: { previousScore: 95, change: -35, direction: 'worsening' },
+    });
+    expect(health.asset).toMatchObject({ id: pump, name: 'Pump' });
+  });
+
+  it('screens recent readings and rates their freshness', () => {
+    const fan = asset('Fan');
+    const vibration = Array.from({ length: 48 }, (_, index) => ({
+      vibration: index === 10 || index === 20 ? 9 : 1 + (index % 5) / 10,
+      mode: 'auto',
+      ...(index < 10 ? { temperature: 40 } : {}),
+    }));
+    samples(fan, vibration, 3);
+    // Older spikes fall outside the seven-day window.
+    samples(
+      fan,
+      Array.from({ length: 30 }, () => ({ vibration: 50 })),
+      240
+    );
+    const health = assetHealth(fixture.db, fixture.alice.id, fan, NOW);
+    expect(component(health, 'anomalies')).toMatchObject({
+      value: 58,
+      driver: 'vibration: 2 of 48 readings unusual (4.2%) in the last 7 days.',
+    });
+    expect(component(health, 'freshness')).toMatchObject({
+      value: 91,
+      driver: 'Last reading 3 hours ago.',
+    });
+    // Nothing had been reported 30 days ago, so both components were left out then.
+    expect(health.trend).toMatchObject({ previousScore: 100 });
+  });
+
+  it('leaves freshness out for assets that are not active', () => {
+    const spare = asset('Spare', { status: 'offline' });
+    samples(spare, [{ vibration: 1 }], 100);
+    expect(
+      component(
+        assetHealth(fixture.db, fixture.alice.id, spare, NOW),
+        'freshness'
+      )
+    ).toMatchObject({
+      applies: false,
+      driver: 'Not active, so no telemetry is expected.',
+    });
+  });
+
+  it('replays acknowledgement, resolution and cancellation at the earlier instant', () => {
+    const press = asset('Press');
+    alert(press, {
+      severity: 'critical',
+      openedDaysAgo: 40,
+      acknowledgedDaysAgo: 35,
+      resolvedDaysAgo: 10,
+    });
+    alert(press, {
+      severity: 'warning',
+      openedDaysAgo: 40,
+      resolvedDaysAgo: 31,
+    });
+    alert(press, { severity: 'critical', openedDaysAgo: 2 });
+    order(press, {
+      type: 'corrective',
+      status: 'cancelled',
+      createdDaysAgo: 40,
+      updatedDaysAgo: 5,
+    });
+    const health = assetHealth(fixture.db, fixture.alice.id, press, NOW);
+    expect(component(health, 'alerts').driver).toBe('1 critical alert active.');
+    expect(component(health, 'backlog').driver).toBe('No open work orders.');
+    expect(health).toMatchObject({
+      score: 59,
+      band: 'poor',
+      cappedBy:
+        'An unacknowledged critical alert holds the index at 59 or below.',
+    });
+    // Then: the acknowledged critical alert (75) and the cancelled order open 10 days.
+    // (75 x 25 + 100 x 20 + 92 x 15) / 60 = 87.6
+    expect(health.trend).toEqual({
+      previousScore: 88,
+      change: -29,
+      direction: 'worsening',
+    });
+  });
+
+  it('has no trend for an asset registered within 30 days, and hides other accounts', () => {
+    const fresh = asset('New', { createdDaysAgo: 3 });
+    expect(
+      assetHealth(fixture.db, fixture.alice.id, fresh, NOW).trend
+    ).toBeNull();
+    const foreign = asset('Foreign', { userId: fixture.bob.id });
+    expect(() =>
+      assetHealth(fixture.db, fixture.alice.id, foreign, NOW)
+    ).toThrow(expect.objectContaining({ status: 404 }));
+  });
+});
+
+describe('the fleet ranking', () => {
+  function fleet() {
+    const site = asset('Site', { type: 'Site' });
+    const line = asset('Line', { type: 'Line', parentId: site });
+    const charlie = asset('Charlie', { type: 'Press', parentId: line });
+    const bravo = asset('Bravo', { type: 'Press' });
+    const alpha = asset('Alpha');
+    asset('Delta', { status: 'retired' });
+    alert(charlie, { severity: 'critical', openedDaysAgo: 2 });
+    alert(bravo, { severity: 'warning', openedDaysAgo: 2 });
+    // Another account's alert never reaches Alice's ranking.
+    alert(asset('Bob pump', { userId: fixture.bob.id }), {
+      severity: 'critical',
+      openedDaysAgo: 1,
+      userId: fixture.bob.id,
+    });
+    return { site, line, charlie, bravo, alpha };
+  }
+  const page = (filters: Record<string, unknown> = {}) =>
+    fleetHealth(
+      fixture.db,
+      fixture.alice.id,
+      { limit: 50, offset: 0, ...filters },
+      NOW
+    );
+
+  it('ranks assets in service worst first and counts them by band', () => {
+    const { charlie } = fleet();
+    const ranking = page();
+    expect(ranking.items.map((item) => [item.asset.name, item.score])).toEqual([
+      ['Charlie', 59],
+      ['Bravo', 92],
+      ['Alpha', 100],
+      ['Line', 100],
+      ['Site', 100],
+    ]);
+    expect(ranking).toMatchObject({
+      total: 5,
+      limit: 50,
+      offset: 0,
+      bands: { good: 4, watch: 0, poor: 1, critical: 0 },
+      asOf: new Date(NOW).toISOString(),
+      comparedWith: ago(30),
+    });
+    expect(ranking.items[0]).toEqual({
+      asset: expect.objectContaining({ id: charlie }),
+      score: 59,
+      band: 'poor',
+      trend: { previousScore: 100, change: -41, direction: 'worsening' },
+      mainDriver: { key: 'alerts', driver: '1 critical alert active.' },
+    });
+    expect(ranking.items[2].mainDriver).toBeNull();
+    expect(
+      page({ limit: 2, offset: 1 }).items.map((item) => item.asset.name)
+    ).toEqual(['Bravo', 'Alpha']);
+  });
+
+  it('filters by equipment type and by everything below an asset', () => {
+    const { site } = fleet();
+    expect(
+      page({ equipmentType: 'Press' }).items.map((item) => item.asset.name)
+    ).toEqual(['Charlie', 'Bravo']);
+    const below = page({ parentId: site });
+    expect(below.items.map((item) => item.asset.name)).toEqual([
+      'Charlie',
+      'Line',
+    ]);
+    expect(below.bands).toEqual({ good: 1, watch: 0, poor: 1, critical: 0 });
+    expect(page({ parentId: site, equipmentType: 'Line' }).total).toBe(1);
+    const foreign = asset('Bob site', { userId: fixture.bob.id });
+    expect(() => page({ parentId: foreign })).toThrow(
+      expect.objectContaining({ status: 404 })
+    );
+  });
+
+  it('reads the same number of statements however many assets it ranks', () => {
+    fleet();
+    const prepare = vi.spyOn(fixture.db, 'prepare');
+    const few = rankedAssets(fixture.db, fixture.alice.id);
+    rankAssets(fixture.db, fixture.alice.id, few, NOW);
+    const statements = prepare.mock.calls.length;
+    for (let index = 0; index < 60; index += 1) {
+      const id = asset('Extra ' + index);
+      alert(id, { severity: 'warning', openedDaysAgo: 1 });
+      order(id, { type: 'corrective', status: 'open', createdDaysAgo: 3 });
+      samples(id, [{ vibration: 1 }], 1);
+    }
+    prepare.mockClear();
+    const many = rankedAssets(fixture.db, fixture.alice.id);
+    const ranking = rankAssets(fixture.db, fixture.alice.id, many, NOW);
+    expect(ranking.items).toHaveLength(65);
+    expect(prepare.mock.calls.length).toBe(statements);
+    expect(statements).toBe(7);
+  });
+});

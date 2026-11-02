@@ -111,6 +111,13 @@ export const assetSchema = z
 export const assetFiltersSchema = paginationSchema
   .extend({ parentId: idSchema.optional() })
   .strict();
+export const assetHealthFiltersSchema = paginationSchema
+  .extend({
+    equipmentType: z.string().trim().min(1).max(100).optional(),
+    /** Only assets below this one, at any depth. */
+    parentId: idSchema.optional(),
+  })
+  .strict();
 export const assetPatchSchema = assetSchema
   .partial()
   .extend({
