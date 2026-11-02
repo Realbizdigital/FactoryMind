@@ -1,39 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { SESSION_LIMIT } from './auth';
-import { TOKEN_LIMIT } from './integration-tokens';
-import { WEBHOOK_DISABLE_AFTER, WEBHOOK_LIMIT } from './operations';
-import {
-  isSealed,
-  keyRing,
-  openSecret,
-  webhookContext,
-  type KeyRing,
-} from './secret-box';
-import { INVITATION_LIMIT, MEMBER_LIMIT, type ActingRole } from './teams';
-
-/**
- * A read-only security review of one workspace: what to fix, ranked, with the remedy.
- * Every check reads rows bounded by the account caps (members, tokens, webhooks,
- * invitations) or counts through an index, so a report costs a handful of small queries.
- */
-const severities = ['critical', 'high', 'medium', 'low'] as const;
-export type Severity = (typeof severities)[number];
-export type PostureFinding = {
-  id: string;
-  severity: Severity;
-  title: string;
-  detail: string;
-  count: number;
-  remediation: string;
-};
-export type PostureGrade = 'A' | 'B' | 'C' | 'D' | 'F';
-export type PostureReport = {
-  score: number;
-  grade: PostureGrade;
-  checkedAt: string;
-  findings: PostureFinding[];
-  passed: string[];
-};
+import { SESSION_LIMIT } from '../auth';
+import { WEBHOOK_DISABLE_AFTER } from '../operations';
+import type { Facts, Named } from './facts';
+import type { Severity } from './report';
 
 const DAY = 86400000;
 const UNUSED_TOKEN_DAYS = 30;
@@ -49,46 +17,6 @@ const STALE_SECRET_DAYS = 180;
 const STALE_INVITATION_DAYS = 7;
 const NAMES_SHOWN = 5;
 
-/** Points each finding costs, and the most one severity can cost in total. */
-const PENALTIES: Record<Severity, { each: number; cap: number }> = {
-  critical: { each: 40, cap: 80 },
-  high: { each: 20, cap: 40 },
-  medium: { each: 10, cap: 30 },
-  low: { each: 3, cap: 10 },
-};
-const GRADES: [number, PostureGrade][] = [
-  [90, 'A'],
-  [75, 'B'],
-  [60, 'C'],
-  [40, 'D'],
-];
-
-type Named = { name: string };
-type Facts = {
-  now: number;
-  /** The owner's tokens and webhooks are named, and two-factor seeds counted, for the owner only. */
-  ownerView: boolean;
-  ownerMfa: boolean;
-  teamRequiresMfa: boolean;
-  members: (Named & { mfa: boolean })[];
-  tokens: (Named & {
-    scopes: string[];
-    assetBound: boolean;
-    lastActiveMs: number;
-    expiresMs: number;
-  })[];
-  webhooks: (Named & {
-    enabled: boolean;
-    failureStreak: number;
-    changedMs: number;
-    readable: boolean;
-  })[];
-  encryption: boolean;
-  plainSecrets: number;
-  invitations: { role: string; createdMs: number }[];
-  sessions: number;
-  unchainedEvents: number;
-};
 type Outcome = { count: number; detail: string; remediation: string };
 type Check = {
   id: string;
@@ -117,7 +45,7 @@ const ownerNames = (facts: Facts, items: Named[]) =>
 const found = (count: number, outcome: Omit<Outcome, 'count'>) =>
   count ? { count, ...outcome } : null;
 
-const checks: Check[] = [
+export const checks: Check[] = [
   {
     id: 'owner-mfa-off',
     severity: 'high',
@@ -344,163 +272,3 @@ const checks: Check[] = [
 ];
 /** Stable identifiers of every check, in report order. */
 export const postureCheckIds = checks.map((check) => check.id);
-
-const NO_KEYS: KeyRing = { current: null, previous: null };
-/** The configured keys; an invalid configuration (logged at startup) counts as none. */
-function usableKeys() {
-  try {
-    return keyRing();
-  } catch {
-    return NO_KEYS;
-  }
-}
-/** Whether a stored secret opens; the opened value is discarded at once. */
-function opens(stored: string, context: string, keys: KeyRing) {
-  try {
-    openSecret(stored, context, keys);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function readFacts(
-  db: DatabaseSync,
-  ownerId: string,
-  ownerView: boolean,
-  now: number
-): Facts {
-  const keys = usableKeys();
-  const owner = db
-    .prepare(
-      'SELECT totp_enabled_at, team_requires_mfa, totp_secret, totp_pending_secret FROM users WHERE id = ?'
-    )
-    .get(ownerId)!;
-  const webhooks = db
-    .prepare(
-      'SELECT id, name, secret, enabled, failure_streak, updated_at FROM webhooks WHERE user_id = ? ORDER BY created_at, id LIMIT ?'
-    )
-    .all(ownerId, WEBHOOK_LIMIT);
-  const storedSecrets = [
-    ...(ownerView ? [owner.totp_secret, owner.totp_pending_secret] : []),
-    ...webhooks.map((row) => row.secret),
-  ].filter((value) => value !== null);
-  return {
-    now,
-    ownerView,
-    ownerMfa: owner.totp_enabled_at !== null,
-    teamRequiresMfa: Number(owner.team_requires_mfa) === 1,
-    members: db
-      .prepare(
-        'SELECT u.name, u.totp_enabled_at FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY m.created_at, u.id LIMIT ?'
-      )
-      .all(ownerId, MEMBER_LIMIT)
-      .map((row) => ({
-        name: String(row.name),
-        mfa: row.totp_enabled_at !== null,
-      })),
-    tokens: db
-      .prepare(
-        'SELECT name, scopes_json, asset_id, created_ms, expires_ms, last_used_ms FROM api_tokens WHERE user_id = ? AND revoked_ms IS NULL AND expires_ms > ? ORDER BY created_ms, id LIMIT ?'
-      )
-      .all(ownerId, now, TOKEN_LIMIT)
-      .map((row) => ({
-        name: String(row.name),
-        scopes: JSON.parse(String(row.scopes_json)) as string[],
-        assetBound: row.asset_id !== null,
-        lastActiveMs: Number(row.last_used_ms ?? row.created_ms),
-        expiresMs: Number(row.expires_ms),
-      })),
-    webhooks: webhooks.map((row) => ({
-      name: String(row.name),
-      enabled: Number(row.enabled) === 1,
-      failureStreak: Number(row.failure_streak),
-      changedMs: Date.parse(String(row.updated_at)),
-      readable: opens(String(row.secret), webhookContext(String(row.id)), keys),
-    })),
-    encryption: keys.current !== null,
-    plainSecrets: storedSecrets.filter((value) => !isSealed(String(value)))
-      .length,
-    invitations: db
-      .prepare(
-        'SELECT role, created_at FROM workspace_invitations WHERE workspace_id = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_ms > ? ORDER BY created_at LIMIT ?'
-      )
-      .all(ownerId, now, INVITATION_LIMIT)
-      .map((row) => ({
-        role: String(row.role),
-        createdMs: Date.parse(String(row.created_at)),
-      })),
-    sessions: Number(
-      db
-        .prepare(
-          'SELECT count(*) AS total FROM sessions WHERE user_id = ? AND expires_ms > ?'
-        )
-        .get(ownerId, now)!.total
-    ),
-    // Events from before the chain predate every chained one, so the count walks only
-    // that old range of the date index instead of the whole history.
-    unchainedEvents: Number(
-      db
-        .prepare(
-          "SELECT count(*) AS total FROM audit_events WHERE user_id = ? AND seq IS NULL AND created_at <= coalesce((SELECT created_at FROM audit_events WHERE user_id = ? AND seq IS NOT NULL ORDER BY seq LIMIT 1), '9999')"
-        )
-        .get(ownerId, ownerId)!.total
-    ),
-  };
-}
-
-/** 100 less each finding's penalty, with every severity's total capped. */
-export function postureScore(findings: { severity: Severity }[]) {
-  const penalty = severities.reduce((total, severity) => {
-    const { each, cap } = PENALTIES[severity];
-    const count = findings.filter(
-      (finding) => finding.severity === severity
-    ).length;
-    return total + Math.min(cap, each * count);
-  }, 0);
-  return Math.max(0, 100 - penalty);
-}
-export function postureGrade(score: number): PostureGrade {
-  return GRADES.find(([minimum]) => score >= minimum)?.[1] ?? 'F';
-}
-
-/**
- * Review the workspace owned by `ownerId` for its owner or an admin. Findings are ranked
- * by severity, then by how many things they affect; `passed` lists the clean checks. An
- * admin's report leaves out the owner-only checks and the owner's two-factor seeds.
- */
-export function securityPosture(
-  db: DatabaseSync,
-  ownerId: string,
-  role: ActingRole,
-  now = Date.now()
-): PostureReport {
-  const facts = readFacts(db, ownerId, role === 'owner', now);
-  const findings: PostureFinding[] = [];
-  const passed: string[] = [];
-  for (const check of checks) {
-    if (check.ownerOnly && role !== 'owner') continue;
-    const outcome = check.evaluate(facts);
-    if (outcome)
-      findings.push({
-        id: check.id,
-        severity: check.severity,
-        title: check.title,
-        ...outcome,
-      });
-    else passed.push(check.id);
-  }
-  findings.sort(
-    (a, b) =>
-      severities.indexOf(a.severity) - severities.indexOf(b.severity) ||
-      b.count - a.count
-  );
-  const score = postureScore(findings);
-  return {
-    score,
-    grade: postureGrade(score),
-    checkedAt: new Date(now).toISOString(),
-    findings,
-    passed,
-  };
-}
