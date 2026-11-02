@@ -631,7 +631,7 @@ src/server/routes/         Declarative /api/v1 route table (methods, access, sco
 src/server/operations/     Assets, telemetry, work orders, alerts, schedules, reliability
 src/test/                  Setup, isolated backend fixtures and shared test helpers
 .devcontainer/             Node 22 development container
-scripts/                   DB operations and standalone start helper
+scripts/                   DB operations, standalone start helper and smoke runner
 docs/                      API reference, OpenAPI and quality notes
 data/                      Ignored SQLite files created at runtime
 backups/                   Ignored optional backup location

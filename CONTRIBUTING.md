@@ -18,7 +18,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The smoke runner creates a disposable database, starts a production server, exercises the API, verifies a backup/restore and removes its own temporary directory. Browser tests use their own isolated server and database. Do not point either runner at a production service. Container verification runs in CI; locally use the README Docker instructions.
+The smoke runner creates a disposable database, starts a production server, exercises the API, verifies a backup/restore and removes its own temporary directory. `scripts/smoke.mjs` runs the area checks in `scripts/smoke/` in order, passing each the records earlier areas created; a new feature adds its check to the area it belongs to, or a new area module, and its name to the final summary line. Browser tests use their own isolated server and database. Do not point either runner at a production service. Container verification runs in CI; locally use the README Docker instructions.
 
 ## Change scope
 
