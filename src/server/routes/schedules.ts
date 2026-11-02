@@ -47,6 +47,7 @@ export const scheduleRoutes: Route[] = [
   },
   {
     pattern: 'maintenance-schedules/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'work-orders:read',

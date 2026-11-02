@@ -18,12 +18,14 @@ export function withoutActor<T>(work: () => T) {
   return acting.exit(work);
 }
 
+type AuditMetadata = Record<string, string | number | boolean | null>;
 type AuditListener = (
   db: DatabaseSync,
   userId: string,
   event: string,
   resourceId: string | null,
-  now: number
+  now: number,
+  metadata: AuditMetadata
 ) => void;
 const listeners: AuditListener[] = [];
 
@@ -40,7 +42,7 @@ export function audit(
   userId: string,
   event: string,
   resourceId: string | null,
-  metadata: Record<string, string | number | boolean | null> = {},
+  metadata: AuditMetadata = {},
   now = Date.now()
 ) {
   const acting = currentActor();
@@ -73,7 +75,7 @@ export function audit(
     })
   );
   for (const listener of listeners)
-    listener(db, userId, event, resourceId, now);
+    listener(db, userId, event, resourceId, now, metadata);
 }
 
 /**
@@ -139,6 +141,31 @@ export type ChainReport = {
 };
 /** The event every prune appends to the chain, naming the anchor it left behind. */
 export const PRUNE_EVENT = 'audit.pruned';
+
+/**
+ * An event's metadata for a caller who may not see chain hashes: the anchorHash a prune
+ * record names is a chain hash like any other.
+ */
+export function metadataWithoutHashes(
+  event: string,
+  metadata: Record<string, unknown>
+) {
+  if (event !== PRUNE_EVENT || !('anchorHash' in metadata)) return metadata;
+  const shown = { ...metadata };
+  delete shown.anchorHash;
+  return shown;
+}
+
+/** A verification report for a caller who may not see chain hashes: positions only. */
+export function reportWithoutHashes(report: ChainReport) {
+  const position = (link: { seq: number } | null) =>
+    link && { seq: link.seq, hash: null };
+  return {
+    ...report,
+    anchor: position(report.anchor),
+    head: position(report.head),
+  };
+}
 
 function anchorOf(db: DatabaseSync, userId: string) {
   const row = db
@@ -240,6 +267,18 @@ export function verifyAuditChain(db: DatabaseSync, userId: string) {
     if (step.done) return step.value;
   }
 }
+
+/**
+ * Verifications per caller (an API token, or a signed-in person in any workspace) and hour.
+ * Each walks the workspace's whole chain, so it is budgeted apart from the API's
+ * per-request limit, and per caller so that no member can use up the owner's.
+ */
+export const AUDIT_VERIFY_RATE = { maximum: 20, windowMs: 3600000 };
+/**
+ * Verifications per workspace and hour from every caller together, since each one walks
+ * the same chain. Four callers' budgets, so no one member or token can reach it.
+ */
+export const AUDIT_VERIFY_WORKSPACE_RATE = { maximum: 80, windowMs: 3600000 };
 
 /**
  * Verify without holding the event loop: the server yields between pages of 5000 events,

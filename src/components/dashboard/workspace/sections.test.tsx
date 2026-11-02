@@ -19,6 +19,12 @@ vi.mock('./telemetry-analytics', () => ({ TelemetryAnalytics: () => null }));
 vi.mock('./telemetry-anomalies', () => ({
   TelemetryAnomalyPanel: () => null,
 }));
+vi.mock('./asset-health', async (original) => ({
+  ...(await original<typeof import('./asset-health')>()),
+  AssetHealthPanel: ({ assetName }: { assetName: string }) => (
+    <p>Breakdown of {assetName}</p>
+  ),
+}));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -30,6 +36,7 @@ const asset: Asset = {
   equipmentType: 'Motor',
   location: '',
   status: 'active',
+  criticality: null,
   version: 3,
   createdAt: '2026-01-01',
   updatedAt: '2026-01-01',
@@ -67,6 +74,55 @@ it('registers entered asset fields and submits the current version for status ed
     method: 'PATCH',
     body: JSON.stringify({ status: 'maintenance', version: 3 }),
   });
+});
+it('shows ranked health in the registry and opens one asset at a time', () => {
+  const other = { ...asset, id: 'asset-two', name: 'Motor two' };
+  render(
+    <AssetsSection
+      assets={[asset, other]}
+      health={{
+        asOf: '2026-10-28T00:00:00.000Z',
+        comparedWith: '2026-09-28T00:00:00.000Z',
+        bands: { good: 1, watch: 0, poor: 1, critical: 0 },
+        items: [
+          {
+            asset,
+            score: 59,
+            band: 'poor',
+            trend: null,
+            mainDriver: { key: 'alerts', driver: '1 critical alert active.' },
+          },
+        ],
+        total: 2,
+        limit: 1,
+        offset: 0,
+      }}
+      busy={false}
+      perform={perform}
+    />
+  );
+  const tree = screen.getByRole('list', { name: 'Asset tree' });
+  expect(tree.children[0]).toHaveTextContent('Health 59 poor');
+  expect(tree.children[1]).not.toHaveTextContent('Health');
+  expect(
+    screen.getByText(/Health badges show the 1 lowest-scoring of 2 assets/)
+  ).toBeInTheDocument();
+  const show = screen.getByRole('button', { name: 'Show health of Motor one' });
+  expect(show).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(show);
+  expect(screen.getByText('Breakdown of Motor one')).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Hide health of Motor one' })
+  ).toHaveAttribute('aria-controls', 'health-asset-one');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Show health of Motor two' })
+  );
+  expect(screen.queryByText('Breakdown of Motor one')).not.toBeInTheDocument();
+  expect(screen.getByText('Breakdown of Motor two')).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Hide health of Motor two' })
+  );
+  expect(screen.queryByText(/Breakdown of/)).not.toBeInTheDocument();
 });
 it('nests assets, offers only valid parents and moves an asset', async () => {
   vi.mocked(apiRequest).mockResolvedValue({});

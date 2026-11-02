@@ -1,7 +1,14 @@
 'use client';
 import { useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
-import type { Asset, Part, WorkOrder, FailureCode } from '@/server/operations';
+import type {
+  Asset,
+  Craft,
+  FailureCode,
+  Part,
+  Technician,
+  WorkOrder,
+} from '@/server/operations';
 import type { ServerReport } from '@/server/reports';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,15 +16,28 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
+import { SlaBadges } from './sla';
 import { OrderCostsPanel } from './order-costs';
 import { OrderChecklistPanel } from './order-checklist';
 import { FailureReportPanel } from './failure-report';
+import { PermitPanel } from './isolation';
+import { ClassBadge } from './criticality';
+import {
+  AssignmentPanel,
+  assignmentSummary,
+  technicianLabel,
+  WEEK_PATTERN,
+} from './assignment';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 export function OrdersSection({
   assets,
   orders,
   parts = [],
   failureCodes = [],
+  technicians = [],
+  crafts = [],
+  canIssuePermits = false,
+  canRecordIsolation = false,
   busy,
   perform,
 }: {
@@ -25,6 +45,12 @@ export function OrdersSection({
   orders: WorkOrder[];
   parts?: Part[];
   failureCodes?: FailureCode[];
+  technicians?: Technician[];
+  crafts?: Craft[];
+  /** Issue and close permits (assets:write). */
+  canIssuePermits?: boolean;
+  /** Record isolation points applied, verified and removed (work-orders:write). */
+  canRecordIsolation?: boolean;
   busy: boolean;
   perform: Perform;
 }) {
@@ -40,6 +66,7 @@ export function OrdersSection({
             event.preventDefault();
             const form = event.currentTarget;
             const data = new FormData(form);
+            const estimate = String(data.get('estimatedHours') ?? '');
             void perform(async () => {
               await apiRequest('/work-orders', {
                 method: 'POST',
@@ -47,11 +74,16 @@ export function OrdersSection({
                   title: data.get('title'),
                   description: data.get('description'),
                   assetId: data.get('assetId') || null,
-                  priority: data.get('priority'),
+                  // Left out, the server takes the asset's criticality class.
+                  priority: data.get('priority') || undefined,
                   maintenanceType: data.get('maintenanceType') || null,
                   dueAt: data.get('dueAt')
                     ? new Date(String(data.get('dueAt'))).toISOString()
                     : null,
+                  assigneeId: data.get('assigneeId') || null,
+                  craft: data.get('craft') || null,
+                  estimatedHours: estimate === '' ? null : Number(estimate),
+                  scheduledWeek: data.get('scheduledWeek') || null,
                 }),
               });
               form.reset();
@@ -79,8 +111,9 @@ export function OrdersSection({
               id="order-priority"
               name="priority"
               className={selectClass}
-              defaultValue="medium"
+              defaultValue=""
             >
+              <option value="">From the asset&apos;s criticality</option>
               {['low', 'medium', 'high', 'critical'].map((priority) => (
                 <option key={priority}>{priority}</option>
               ))}
@@ -105,6 +138,61 @@ export function OrdersSection({
             <Input id="order-due" name="dueAt" type="datetime-local" />
           </div>
           <div>
+            <Label htmlFor="order-assignee">Assign to</Label>
+            <select
+              id="order-assignee"
+              name="assigneeId"
+              className={selectClass}
+              defaultValue=""
+            >
+              <option value="">Unassigned</option>
+              {technicians
+                .filter((technician) => technician.active)
+                .map((technician) => (
+                  <option key={technician.id} value={technician.id}>
+                    {technicianLabel(technician)}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="order-craft">Craft needed</Label>
+            <select
+              id="order-craft"
+              name="craft"
+              className={selectClass}
+              defaultValue=""
+            >
+              <option value="">No particular craft</option>
+              {crafts
+                .filter((craft) => craft.active)
+                .map((craft) => (
+                  <option key={craft.id}>{craft.name}</option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="order-estimate">Estimated hours</Label>
+            <Input
+              id="order-estimate"
+              name="estimatedHours"
+              type="number"
+              min={0.01}
+              max={10000}
+              step="any"
+            />
+          </div>
+          <div>
+            <Label htmlFor="order-week">Scheduled week</Label>
+            <Input
+              id="order-week"
+              name="scheduledWeek"
+              type="week"
+              pattern={WEEK_PATTERN}
+              placeholder="2026-W46"
+            />
+          </div>
+          <div>
             <Label htmlFor="order-description">Description</Label>
             <Textarea
               id="order-description"
@@ -117,11 +205,16 @@ export function OrdersSection({
         <ul className="space-y-2">
           {orders.map((order) => (
             <li key={order.id} className="space-y-2 rounded border p-3">
-              <p className="font-medium">{order.title}</p>
+              <p className="flex flex-wrap items-center gap-2 font-medium">
+                {order.title}
+                <ClassBadge riskClass={order.assetRiskClass ?? null} />
+              </p>
               <p className="text-sm">
                 {order.priority} priority - {order.status}
                 {order.maintenanceType ? ` - ${order.maintenanceType}` : ''}
               </p>
+              <p className="text-sm">{assignmentSummary(order)}</p>
+              <SlaBadges sla={order.sla} />
               <p className="break-words text-sm text-muted-foreground">
                 {order.description}
               </p>
@@ -173,6 +266,22 @@ export function OrdersSection({
                   </Button>
                 ))}
               </div>
+              {(order.isolation?.required || order.isolation?.permit) && (
+                <PermitPanel
+                  order={order}
+                  canIssue={canIssuePermits}
+                  canRecord={canRecordIsolation}
+                  busy={busy}
+                  perform={perform}
+                />
+              )}
+              <AssignmentPanel
+                order={order}
+                technicians={technicians}
+                crafts={crafts}
+                busy={busy}
+                perform={perform}
+              />
               {order.checklist && (
                 <OrderChecklistPanel
                   order={order}

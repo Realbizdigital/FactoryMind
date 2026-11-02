@@ -8,17 +8,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
+import { suggestedPriority } from './criticality';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 const urgencyLabels: Record<WorkRequest['urgency'], string> = {
   low: 'Low',
   normal: 'Normal',
   urgent: 'Urgent',
-};
-/** The server's default when a triager keeps the suggested priority. */
-const suggestedPriority: Record<WorkRequest['urgency'], string> = {
-  low: 'low',
-  normal: 'medium',
-  urgent: 'high',
 };
 const HISTORY_LIMIT = 50;
 const when = (value: string) => (
@@ -67,6 +62,7 @@ export function WorkRequestsSection({
                 <OpenRequest
                   request={request}
                   assetName={assetName(request.assetId)}
+                  suggestion={suggestedPriority(request, assets)}
                   canTriage={canTriage}
                   busy={busy}
                   perform={perform}
@@ -168,12 +164,15 @@ function ReportForm({
 function OpenRequest({
   request,
   assetName,
+  suggestion,
   canTriage,
   busy,
   perform,
 }: {
   request: WorkRequest;
   assetName: string | undefined;
+  /** The priority the server gives the work unless the triager picks another. */
+  suggestion: string;
   canTriage: boolean;
   busy: boolean;
   perform: Perform;
@@ -231,7 +230,7 @@ function OpenRequest({
               id={`request-priority-${request.id}`}
               name="priority"
               className={selectClass}
-              defaultValue={suggestedPriority[request.urgency]}
+              defaultValue={suggestion}
             >
               {['low', 'medium', 'high', 'critical'].map((priority) => (
                 <option key={priority}>{priority}</option>

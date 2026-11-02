@@ -7,7 +7,7 @@ import {
   reportPatchSchema,
   type ReportFilters,
 } from './contracts';
-import { ApiError, notFound } from './errors';
+import { ApiError, notFound, versionConflict } from './errors';
 import { transaction } from './database';
 import { audit } from './audit';
 export type ServerReport = AnalysisRecord & {
@@ -208,9 +208,8 @@ export function patchReport(
   return transaction(db, () => {
     const old = getReport(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This report changed. Reload before editing.'
       );
     db.prepare(
@@ -245,9 +244,8 @@ export function deleteReport(
   transaction(db, () => {
     const old = getReport(db, userId, id);
     if (old.version !== version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This report changed. Reload before deleting.'
       );
     db.prepare('DELETE FROM reports WHERE id = ? AND user_id = ?').run(

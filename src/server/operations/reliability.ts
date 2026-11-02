@@ -66,6 +66,95 @@ function availability(mtbf: number | null, mttr: number | null) {
     : (mtbf / (mtbf + mttr)) * 100;
 }
 
+type Exposure = { id: string; name: string; failures: number; hours: number };
+
+/**
+ * Assets in service during a window with their failures and observed hours, from the
+ * later of the window start and registration to the window end. Retired assets without
+ * failures in the window carry no reliability evidence and are left out.
+ */
+function assetExposure(
+  db: DatabaseSync,
+  userId: string,
+  since: number,
+  until: number,
+  assetId?: string
+): Exposure[] {
+  const first = new Date(since).toISOString();
+  const last = new Date(until).toISOString();
+  return db
+    .prepare(
+      "SELECT a.id, a.name, a.status, a.created_at, (SELECT count(*) FROM work_orders w WHERE w.user_id = a.user_id AND w.asset_id = a.id AND w.maintenance_type = 'corrective' AND w.status != 'cancelled' AND w.created_at >= ? AND w.created_at <= ?) AS failures FROM assets a WHERE a.user_id = ?" +
+        (assetId ? ' AND a.id = ?' : '') +
+        ' AND a.created_at <= ?'
+    )
+    .all(first, last, ...(assetId ? [userId, assetId, last] : [userId, last]))
+    .filter((row) => row.status !== 'retired' || Number(row.failures) > 0)
+    .map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      failures: Number(row.failures),
+      hours:
+        Math.max(
+          0,
+          until - Math.max(since, Date.parse(String(row.created_at)))
+        ) / HOUR,
+    }));
+}
+
+/** Start-to-completion hours of corrective asset work completed in a window. */
+function repairHours(
+  db: DatabaseSync,
+  userId: string,
+  first: string,
+  last: string,
+  assetId?: string
+) {
+  return db
+    .prepare(
+      'SELECT (julianday(completed_at) - julianday(started_at)) * 24 AS hours FROM work_orders WHERE user_id = ?' +
+        (assetId ? ' AND asset_id = ?' : ' AND asset_id IS NOT NULL') +
+        " AND maintenance_type = 'corrective' AND status = 'completed' AND started_at IS NOT NULL AND completed_at >= ? AND completed_at <= ?"
+    )
+    .all(...(assetId ? [userId, assetId, first, last] : [userId, first, last]))
+    .map((row) => Number(row.hours));
+}
+
+function corrective(
+  repairs: number[],
+  exposure: Exposure[]
+): ReliabilityReport['corrective'] {
+  const failures = exposure.reduce((sum, asset) => sum + asset.failures, 0);
+  const observed = exposure.reduce((sum, asset) => sum + asset.hours, 0);
+  const mttr = mean(repairs);
+  const mtbf = failures ? observed / failures : null;
+  return {
+    failures,
+    repairsCompleted: repairs.length,
+    mttrHours: round(mttr),
+    medianRepairHours: round(middle(repairs)),
+    mtbfHours: round(mtbf),
+    availabilityPercent: round(availability(mtbf, mttr)),
+  };
+}
+
+/**
+ * The fleet's corrective figures of the reliability report for an inclusive window,
+ * without the per-asset list (a query per failing asset) or the report's range checks,
+ * for reports that choose their own windows.
+ */
+export function correctiveReliability(
+  db: DatabaseSync,
+  userId: string,
+  since: string,
+  until: string
+) {
+  return corrective(
+    repairHours(db, userId, since, until),
+    assetExposure(db, userId, Date.parse(since), Date.parse(until))
+  );
+}
+
 /**
  * Maintenance reliability indicators from recorded work orders.
  *
@@ -110,13 +199,7 @@ export function reliabilityReport(
       .all(...scoped(...values))
       .map((row) => Number(row.hours));
 
-  const repairs = durations(
-    'SELECT (julianday(completed_at) - julianday(started_at)) * 24 AS hours FROM work_orders WHERE user_id = ?' +
-      scope +
-      " AND asset_id IS NOT NULL AND maintenance_type = 'corrective' AND status = 'completed' AND started_at IS NOT NULL AND completed_at >= ? AND completed_at <= ?",
-    first,
-    last
-  );
+  const repairs = repairHours(db, userId, first, last, filters.assetId);
   const responses = durations(
     'SELECT (julianday(started_at) - julianday(created_at)) * 24 AS hours FROM work_orders WHERE user_id = ?' +
       scope +
@@ -141,52 +224,28 @@ export function reliabilityReport(
     .all(new Date(now).toISOString(), ...scoped())
     .map((row) => Number(row.hours));
 
-  // Per-asset failures and observed hours.
-  const assetRows = db
-    .prepare(
-      "SELECT a.id, a.name, a.status, a.created_at, (SELECT count(*) FROM work_orders w WHERE w.user_id = a.user_id AND w.asset_id = a.id AND w.maintenance_type = 'corrective' AND w.status != 'cancelled' AND w.created_at >= ? AND w.created_at <= ?) AS failures FROM assets a WHERE a.user_id = ?" +
-        (filters.assetId ? ' AND a.id = ?' : '') +
-        ' AND a.created_at <= ?'
-    )
-    .all(first, last, ...scoped(last));
-  const assets: AssetReliability[] = [];
-  let observedHours = 0;
-  let failures = 0;
-  for (const row of assetRows) {
-    const count = Number(row.failures);
-    // Retired assets without failures in the window carry no reliability evidence.
-    if (row.status === 'retired' && count === 0) continue;
-    const start = Math.max(since, Date.parse(String(row.created_at)));
-    const hours = Math.max(0, (until - start) / HOUR);
-    observedHours += hours;
-    failures += count;
-    if (!count) continue;
-    const assetRepairs = db
-      .prepare(
-        "SELECT (julianday(completed_at) - julianday(started_at)) * 24 AS hours FROM work_orders WHERE user_id = ? AND asset_id = ? AND maintenance_type = 'corrective' AND status = 'completed' AND started_at IS NOT NULL AND completed_at >= ? AND completed_at <= ?"
-      )
-      .all(userId, String(row.id), first, last)
-      .map((value) => Number(value.hours));
-    const mtbf = hours / count;
-    const mttr = mean(assetRepairs);
-    assets.push({
-      assetId: String(row.id),
-      name: String(row.name),
-      observedHours: round(hours)!,
-      failures: count,
-      mtbfHours: round(mtbf),
-      mttrHours: round(mttr),
-      availabilityPercent: round(availability(mtbf, mttr)),
-    });
-  }
-  assets.sort(
-    (a, b) =>
-      b.failures - a.failures ||
-      (b.mttrHours ?? 0) - (a.mttrHours ?? 0) ||
-      a.name.localeCompare(b.name)
-  );
-  const mttr = mean(repairs);
-  const mtbf = failures ? observedHours / failures : null;
+  const exposure = assetExposure(db, userId, since, until, filters.assetId);
+  const assets: AssetReliability[] = exposure
+    .filter((asset) => asset.failures > 0)
+    .map((asset) => {
+      const mtbf = asset.hours / asset.failures;
+      const mttr = mean(repairHours(db, userId, first, last, asset.id));
+      return {
+        assetId: asset.id,
+        name: asset.name,
+        observedHours: round(asset.hours)!,
+        failures: asset.failures,
+        mtbfHours: round(mtbf),
+        mttrHours: round(mttr),
+        availabilityPercent: round(availability(mtbf, mttr)),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.failures - a.failures ||
+        (b.mttrHours ?? 0) - (a.mttrHours ?? 0) ||
+        a.name.localeCompare(b.name)
+    );
   const preventiveCompleted = Number(completedRow.preventive ?? 0);
   const correctiveCompleted = Number(completedRow.corrective ?? 0);
   const dated = Number(completedRow.dated ?? 0);
@@ -195,14 +254,7 @@ export function reliabilityReport(
     since: first,
     until: last,
     assetId: filters.assetId ?? null,
-    corrective: {
-      failures,
-      repairsCompleted: repairs.length,
-      mttrHours: round(mttr),
-      medianRepairHours: round(middle(repairs)),
-      mtbfHours: round(mtbf),
-      availabilityPercent: round(availability(mtbf, mttr)),
-    },
+    corrective: corrective(repairs, exposure),
     preventive: {
       completed: preventiveCompleted,
       completedWithDeadline: dated,

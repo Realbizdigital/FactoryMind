@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  countAnomalies,
   detectAnomalies,
   linearTrend,
   median,
@@ -83,6 +84,13 @@ describe('anomaly detection', () => {
       'constant'
     );
     expect(detectAnomalies(series(Array(10).fill(3))).anomalies).toEqual([]);
+  });
+
+  it('counts the readings it would flag', () => {
+    const values = [10, 10.2, 9.9, 10.1, 10, 9.8, 10.3, 10.1, 25, 10, 2];
+    expect(countAnomalies(values)).toBe(2);
+    expect(countAnomalies(values, 1000)).toBe(0);
+    expect(countAnomalies([1, 100])).toBe(0);
   });
 });
 

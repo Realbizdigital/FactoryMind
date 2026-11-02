@@ -5,18 +5,29 @@ import { ServerReportsSection } from './workspace/reports';
 import { TelemetrySection } from './workspace/telemetry';
 import { OrdersSection } from './workspace/work-orders';
 import { AssetsSection } from './workspace/assets';
+import { WorstAssetsCard } from './workspace/asset-health';
+import { CsvImportSection } from './workspace/csv-import';
 import { AlertsSection } from './workspace/alerts';
 import { ReliabilitySection } from './workspace/reliability';
 import { SchedulesSection } from './workspace/schedules';
 import { ProductionSection } from './workspace/production';
 import { OeeReportSection } from './workspace/oee-report';
+import { EnergyPerformanceSection } from './workspace/energy-performance';
 import { InventorySection } from './workspace/inventory';
 import { PurchaseOrdersSection } from './workspace/purchase-orders';
+import { StockOptimisationSection } from './workspace/stock-optimisation';
 import { WorkRequestsSection } from './workspace/work-requests';
 import { MaintenanceCostsSection } from './workspace/maintenance-costs';
 import { FailureParetoSection } from './workspace/failure-pareto';
 import { MeterPlansSection } from './workspace/meter-plans';
 import { WeibullSection } from './workspace/weibull';
+import { TechniciansSection } from './workspace/technicians';
+import { MyWorkSection } from './workspace/my-work';
+import { CapacitySection } from './workspace/capacity';
+import { SlaComplianceSection, SlaTargetsSection } from './workspace/sla';
+import { PermitsInForceSection } from './workspace/isolation';
+import { CriticalitySection } from './workspace/criticality';
+import { ReliabilityGrowthSection } from './workspace/reliability-growth';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -25,11 +36,16 @@ import type {
   Alert,
   AlertRule,
   Asset,
+  Craft,
   FailureCode,
+  FleetHealth,
   MaintenanceSchedule,
   MeterPlan,
   Part,
+  Permit,
   PurchaseOrder,
+  SlaTarget,
+  Technician,
   WorkOrder,
   WorkRequest,
 } from '@/server/operations';
@@ -69,7 +85,23 @@ export function ServerWorkspace() {
   const [workRequests, setWorkRequests] = useState<WorkRequest[]>([]);
   const [failureCodes, setFailureCodes] = useState<FailureCode[]>([]);
   const [meterPlans, setMeterPlans] = useState<MeterPlan[]>([]);
+  const [crafts, setCrafts] = useState<Craft[]>([]);
+  const [technicians, setTechnicians] = useState<Technician[]>([]);
+  const [people, setPeople] = useState<WorkspaceSnapshot['people']>([]);
+  const [myWork, setMyWork] = useState<WorkspaceSnapshot['myWork'] | null>(
+    null
+  );
+  const [capacity, setCapacity] = useState<
+    WorkspaceSnapshot['capacity'] | null
+  >(null);
+  const [slaTargets, setSlaTargets] = useState<SlaTarget[]>([]);
+  const [permits, setPermits] = useState<Permit[]>([]);
+  const [criticality, setCriticality] = useState<
+    WorkspaceSnapshot['criticality'] | null
+  >(null);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [health, setHealth] = useState<FleetHealth | null>(null);
+  const [rankingHealth, setRankingHealth] = useState(false);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
   >(null);
@@ -96,6 +128,14 @@ export function ServerWorkspace() {
     setMeterPlans(snapshot.meterPlans?.items ?? []);
     setPurchaseOrders(snapshot.purchaseOrders?.items ?? []);
     setWorkRequests(snapshot.workRequests?.items ?? []);
+    setCrafts(snapshot.crafts?.items ?? []);
+    setTechnicians(snapshot.technicians?.items ?? []);
+    setPeople(snapshot.people ?? []);
+    setMyWork(snapshot.myWork ?? null);
+    setCapacity(snapshot.capacity ?? null);
+    setSlaTargets(snapshot.slaTargets?.items ?? []);
+    setPermits(snapshot.permits?.items ?? []);
+    setCriticality(snapshot.criticality ?? null);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -107,6 +147,12 @@ export function ServerWorkspace() {
       cause instanceof Error ? cause.message : 'The backend request failed.'
     );
   }, []);
+  // The ranking reads every asset's recent records, so it is loaded on its own rather
+  // than with the snapshot that every change refreshes.
+  const loadHealth = useCallback(
+    () => apiRequest<FleetHealth>('/assets/health?limit=100'),
+    []
+  );
   useEffect(() => {
     let active = true;
     load()
@@ -116,10 +162,30 @@ export function ServerWorkspace() {
       .catch((cause) => {
         if (active) fail(cause);
       });
+    loadHealth()
+      .then((result) => {
+        if (active) setHealth(result);
+      })
+      .catch((cause) => {
+        if (active) fail(cause);
+      });
     return () => {
       active = false;
     };
-  }, [load, accept, fail]);
+  }, [load, accept, fail, loadHealth]);
+  const refreshHealth = async () => {
+    setRankingHealth(true);
+    setError('');
+    try {
+      setHealth(await loadHealth());
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setRankingHealth(false);
+    }
+  };
+  // Planners and above hold assets:write, which configuration and permits need.
+  const planner = ['owner', 'admin', 'planner'].includes(workspace?.role ?? '');
   const perform: Perform = async (run, success) => {
     setBusy(true);
     setError('');
@@ -260,7 +326,35 @@ export function ServerWorkspace() {
               records and do not establish machine safety or connectivity.
             </p>
           )}
-          <AssetsSection assets={assets} busy={busy} perform={perform} />
+          <MyWorkSection
+            work={myWork}
+            assets={assets}
+            // Viewers read their queue; starting and completing needs work-orders:write.
+            canWork={workspace?.role !== 'viewer'}
+            busy={busy}
+            perform={perform}
+          />
+          <WorstAssetsCard
+            health={health}
+            busy={rankingHealth}
+            onRefresh={() => void refreshHealth()}
+          />
+          <AssetsSection
+            assets={assets}
+            health={health}
+            // Isolation procedures are part of the asset record: assets:write.
+            canManage={planner}
+            busy={busy}
+            perform={perform}
+          />
+          {workspace && workspace.role !== 'viewer' && (
+            <CsvImportSection
+              // Assets need assets:write (planners and above); technicians import parts.
+              kinds={planner ? ['assets', 'parts'] : ['parts']}
+              busy={busy}
+              perform={perform}
+            />
+          )}
           <WorkRequestsSection
             assets={assets}
             requests={workRequests}
@@ -274,22 +368,55 @@ export function ServerWorkspace() {
             orders={orders}
             parts={parts}
             failureCodes={failureCodes}
+            technicians={technicians}
+            crafts={crafts}
+            // Issuing and closing permits hands equipment over: assets:write.
+            canIssuePermits={planner}
+            canRecordIsolation={workspace?.role !== 'viewer'}
+            busy={busy}
+            perform={perform}
+          />
+          <PermitsInForceSection permits={permits} />
+          <CriticalitySection report={criticality} />
+          <TechniciansSection
+            crafts={crafts}
+            technicians={technicians}
+            people={people}
+            // Crafts and technicians are configuration: planners and above (assets:write).
+            canManage={planner}
+            busy={busy}
+            perform={perform}
+          />
+          <CapacitySection
+            capacity={capacity}
+            // Levelling moves work orders between weeks: work-orders:write.
+            canLevel={workspace?.role !== 'viewer'}
+            busy={busy}
+            perform={perform}
+          />
+          <SlaTargetsSection
+            targets={slaTargets}
+            // Targets are configuration: planners and above (assets:write).
+            canManage={planner}
             busy={busy}
             perform={perform}
           />
           <SchedulesSection
             assets={assets}
             schedules={schedules}
+            crafts={crafts}
             busy={busy}
             perform={perform}
           />
           <MeterPlansSection
             assets={assets}
             plans={meterPlans}
+            crafts={crafts}
             busy={busy}
             perform={perform}
           />
           <ReliabilitySection assets={assets} />
+          <SlaComplianceSection assets={assets} />
           <MaintenanceCostsSection assets={assets} />
           <FailureParetoSection assets={assets} />
           <WeibullSection
@@ -298,7 +425,17 @@ export function ServerWorkspace() {
             busy={busy}
             perform={perform}
           />
+          <ReliabilityGrowthSection
+            assets={assets}
+            failureCodes={failureCodes}
+          />
           <InventorySection parts={parts} busy={busy} perform={perform} />
+          <StockOptimisationSection
+            // Viewers read the analysis; applying needs inventory:write.
+            canApply={!!workspace && workspace.role !== 'viewer'}
+            busy={busy}
+            perform={perform}
+          />
           <PurchaseOrdersSection
             orders={purchaseOrders}
             parts={parts}
@@ -307,6 +444,7 @@ export function ServerWorkspace() {
           />
           <ProductionSection assets={assets} busy={busy} perform={perform} />
           <OeeReportSection assets={assets} />
+          <EnergyPerformanceSection assets={assets} />
           <AlertsSection
             assets={assets}
             rules={rules}

@@ -255,6 +255,7 @@ export function failurePareto(
     new Date(until).toISOString(),
   ];
   if (filters.assetId) args.push(filters.assetId);
+  if (filters.riskClass) args.push(userId, filters.riskClass);
   const rows = db
     .prepare(
       `SELECT w.id, w.asset_id, w.problem_code, w.cause_code, w.remedy_code, coalesce(w.downtime_minutes, 0) AS downtime,
@@ -262,7 +263,7 @@ export function failurePareto(
          + (SELECT coalesce(sum(l.hours * l.hourly_rate), 0) FROM labor_entries l WHERE l.work_order_id = w.id AND l.user_id = w.user_id) AS cost
        FROM work_orders w
        WHERE w.user_id = ? AND w.status = 'completed' AND w.completed_at >= ? AND w.completed_at <= ?
-         AND (w.maintenance_type = 'corrective' OR w.problem_code IS NOT NULL)${filters.assetId ? ' AND w.asset_id = ?' : ''}
+         AND (w.maintenance_type = 'corrective' OR w.problem_code IS NOT NULL)${filters.assetId ? ' AND w.asset_id = ?' : ''}${filters.riskClass ? ' AND w.asset_id IN (SELECT asset_id FROM asset_criticality WHERE user_id = ? AND risk_class = ?)' : ''}
        ORDER BY w.completed_at DESC LIMIT ?`
     )
     .all(...args, PARETO_ORDER_LIMIT + 1);

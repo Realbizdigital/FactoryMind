@@ -27,6 +27,7 @@ import {
 import { allow, errorResponse, requireOrigin } from './http';
 import {
   allowedMethods,
+  conditional,
   matchRoute,
   type RouteAccess,
   type RouteContext,
@@ -58,7 +59,9 @@ export function createApi(
       logFailure(log, error, request, requestId);
       response = errorResponse(error, requestId);
     }
-    response.headers.set('Cache-Control', 'no-store');
+    // Only a tagged read may be stored, and only by the caller (see `conditional`).
+    if (!response.headers.has('ETag'))
+      response.headers.set('Cache-Control', 'no-store');
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('X-Request-ID', requestId);
     const durationMs = Date.now() - started;
@@ -123,8 +126,10 @@ export function createApi(
       role: 'owner',
       access,
       sessionToken,
+      expectedVersion: null,
     };
-    if (operation?.access === 'public') return operation.handle(context);
+    if (operation?.access === 'public')
+      return conditional(match!.route, context, operation.handle);
     // Public routes answer unsupported methods before authentication.
     if (
       match &&
@@ -159,13 +164,10 @@ export function createApi(
       workspace = resolveWorkspace(db, user, sessionToken);
       if (workspace.role !== 'owner') authorizeMember(chosen, workspace.role);
     }
-    return runAsActor(user.id, () =>
-      chosen.handle({
-        ...context,
-        user: workspace.owner,
-        actor: user,
-        role: workspace.role,
-      })
+    return conditional(
+      match.route,
+      { ...context, user: workspace.owner, actor: user, role: workspace.role },
+      (acting) => runAsActor(user.id, () => chosen.handle(acting))
     );
   }
 }

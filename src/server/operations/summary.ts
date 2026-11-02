@@ -1,4 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { metadataWithoutHashes } from '../audit';
+import type { AuditView } from '../teams';
 import { inventorySummary } from './inventory';
 export function dashboardSummary(
   db: DatabaseSync,
@@ -106,37 +108,55 @@ export function dashboardSummary(
     generatedAt: new Date(now).toISOString(),
   };
 }
+/**
+ * A condition on audit events `e` that holds for the events matching any of the LIKE
+ * `patterns` (so ASCII case is ignored and `_` matches any character), with its values.
+ * The audit log and the audit stream both hide events through it, so they hide the same.
+ */
+export function auditEventMatches(patterns: readonly string[]) {
+  return {
+    sql: patterns.length
+      ? '(' + patterns.map(() => 'e.event LIKE ?').join(' OR ') + ')'
+      : '0',
+    values: patterns,
+  };
+}
+
 export function listAudit(
   db: DatabaseSync,
   userId: string,
   limit: number,
   offset: number,
-  /** LIKE patterns to leave out, for example the owner's own sign-in events. */
-  exclude: readonly string[] = []
+  view: AuditView
 ) {
-  const hidden = exclude.map(() => ' AND e.event NOT LIKE ?').join('');
+  const hidden = auditEventMatches(view.hiddenEvents);
   return {
     items: db
       .prepare(
-        `SELECT e.id, e.event, e.resource_id, e.metadata_json, e.created_at, e.actor_id, u.name AS actor_name FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.user_id = ?${hidden} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`
+        `SELECT e.id, e.event, e.resource_id, e.metadata_json, e.created_at, e.actor_id, u.name AS actor_name FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.user_id = ? AND NOT ${hidden.sql} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`
       )
-      .all(userId, ...exclude, limit, offset)
-      .map((row) => ({
-        id: row.id,
-        event: row.event,
-        resourceId: row.resource_id,
-        metadata: JSON.parse(String(row.metadata_json)),
-        createdAt: row.created_at,
-        // Set when a workspace member, rather than the owner, made the change.
-        actorId: row.actor_id === null ? null : String(row.actor_id),
-        actorName: row.actor_name === null ? null : String(row.actor_name),
-      })),
+      .all(userId, ...hidden.values, limit, offset)
+      .map((row) => {
+        const metadata = JSON.parse(String(row.metadata_json));
+        return {
+          id: row.id,
+          event: row.event,
+          resourceId: row.resource_id,
+          metadata: view.chainHashes
+            ? metadata
+            : metadataWithoutHashes(String(row.event), metadata),
+          createdAt: row.created_at,
+          // Set when a workspace member, rather than the owner, made the change.
+          actorId: row.actor_id === null ? null : String(row.actor_id),
+          actorName: row.actor_name === null ? null : String(row.actor_name),
+        };
+      }),
     total: Number(
       db
         .prepare(
-          `SELECT count(*) AS total FROM audit_events e WHERE e.user_id = ?${hidden}`
+          `SELECT count(*) AS total FROM audit_events e WHERE e.user_id = ? AND NOT ${hidden.sql}`
         )
-        .get(userId, ...exclude)!.total
+        .get(userId, ...hidden.values)!.total
     ),
     limit,
     offset,

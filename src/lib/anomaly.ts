@@ -24,9 +24,10 @@ export const MINIMUM_BASELINE = 8;
 const MAD_SCALE = 0.6745;
 const MEAN_AD_SCALE = 1.2533141373155;
 
-export function median(values: number[]): number {
+export function median(values: ArrayLike<number>): number {
   if (!values.length) throw new RangeError('median requires values');
-  const sorted = [...values].sort((a, b) => a - b);
+  // A typed array sorts numerically and several times faster than an array of numbers.
+  const sorted = Float64Array.from(values).sort();
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2
     ? sorted[middle]
@@ -68,26 +69,38 @@ export function robustBaseline(values: number[]): Baseline {
   };
 }
 
+/** A reading's signed score against the baseline, or null when the baseline cannot score. */
+function scorer(baseline: Baseline) {
+  const { median: center, spread } = baseline;
+  if (!spread || center === null) return null;
+  return (value: number) => (value - center) / spread;
+}
+
 /** Score each point against the window's robust baseline and keep those beyond the cutoff. */
 export function detectAnomalies(
   points: Point[],
   cutoff = 3.5
 ): { baseline: Baseline; anomalies: Anomaly[] } {
   const baseline = robustBaseline(points.map((point) => point.value));
-  if (!baseline.spread || baseline.median === null)
-    return { baseline, anomalies: [] };
-  const { median: center, spread } = baseline;
+  const score = scorer(baseline);
+  if (!score) return { baseline, anomalies: [] };
   const anomalies = points
-    .map((point) => ({
-      ...point,
-      score: (point.value - center) / spread,
-    }))
+    .map((point) => ({ ...point, score: score(point.value) }))
     .filter((point) => Math.abs(point.score) > cutoff)
     .map((point): Anomaly => ({
       ...point,
       direction: point.score > 0 ? 'high' : 'low',
     }));
   return { baseline, anomalies };
+}
+
+/** How many readings `detectAnomalies` would flag, without building the points. */
+export function countAnomalies(values: number[], cutoff = 3.5) {
+  const score = scorer(robustBaseline(values));
+  if (!score) return 0;
+  let count = 0;
+  for (const value of values) if (Math.abs(score(value)) > cutoff) count += 1;
+  return count;
 }
 
 /**

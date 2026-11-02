@@ -2,7 +2,8 @@ import * as contract from '../contracts';
 import { json } from '../http';
 import * as inventory from '../operations/inventory';
 import * as purchasing from '../operations/purchase-orders';
-import { body, search, type Route } from '../routing';
+import * as optimisation from '../operations/stock-optimisation';
+import { body, callerOf, search, type Route } from '../routing';
 
 export const inventoryRoutes: Route[] = [
   {
@@ -38,6 +39,7 @@ export const inventoryRoutes: Route[] = [
   },
   {
     pattern: 'parts/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'inventory:read',
@@ -104,6 +106,43 @@ export const inventoryRoutes: Route[] = [
     },
   },
   {
+    pattern: 'inventory/optimisation',
+    operations: {
+      GET: {
+        access: 'inventory:read',
+        handle: (context) =>
+          json(
+            optimisation.stockOptimisation(
+              context.db,
+              context.user.id,
+              callerOf(context),
+              search(context, contract.optimisationFiltersSchema),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
+    pattern: 'inventory/optimisation/apply',
+    operations: {
+      POST: {
+        access: 'inventory:write',
+        handle: async (context) =>
+          json(
+            optimisation.applyStockOptimisation(
+              context.db,
+              context.user.id,
+              await body(context, contract.optimisationApplySchema, 24000),
+              context.now
+            ),
+            context.requestId
+          ),
+      },
+    },
+  },
+  {
     pattern: 'purchase-orders',
     operations: {
       GET: {
@@ -155,6 +194,7 @@ export const inventoryRoutes: Route[] = [
   },
   {
     pattern: 'purchase-orders/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'inventory:read',

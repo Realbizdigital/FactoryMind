@@ -11,7 +11,7 @@ import {
 } from '../contracts';
 import { audit } from '../audit';
 import { transaction } from '../database';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import {
   announceReorder,
   getPart,
@@ -524,9 +524,8 @@ export function patchPurchaseOrder(
   return transaction(db, () => {
     const old = getPurchaseOrder(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This purchase order changed. Reload before editing.'
       );
     const edited = DRAFT_FIELDS.some((key) => input[key] !== undefined);
@@ -633,9 +632,8 @@ export function receivePurchaseOrder(
         `${order.number} is ${order.status}; nothing more can be received.`
       );
     if (order.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        order.version,
         `${order.number} changed since this receipt was entered, possibly by the same receipt. Reload it and check what was received before posting again.`
       );
     const byId = new Map(order.lines.map((line) => [line.id, line]));

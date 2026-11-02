@@ -11,6 +11,7 @@ import { transaction } from './database';
 import { ApiError, notFound } from './errors';
 import { consumeLimits } from './rate-limit';
 import { digest } from './security';
+import { retireMemberTechnician } from './operations/technicians';
 
 /**
  * Shared workspaces. Every account owns one workspace (its records, keyed by its user id)
@@ -182,6 +183,24 @@ export const PERSONAL_AUDIT_EVENTS = [
   'session.%',
   'webhook.%',
 ];
+
+/**
+ * What a caller sees of a workspace's audit log: the owner (and the owner's API tokens)
+ * every event with its chain hashes; members the operational history, without the
+ * owner's personal events and without hashes. Every hash after a withheld event commits
+ * to it, and its fields (an event name, a time to the millisecond, a few small values)
+ * are few enough to guess and test against the next hash, so a member who saw hashes
+ * could recover what the log withholds.
+ */
+export type AuditView = {
+  hiddenEvents: readonly string[];
+  chainHashes: boolean;
+};
+export function auditView(role: ActingRole): AuditView {
+  return role === 'owner'
+    ? { hiddenEvents: [], chainHashes: true }
+    : { hiddenEvents: PERSONAL_AUDIT_EVENTS, chainHashes: false };
+}
 
 /** Admins manage members below admin; only the owner grants, changes or removes admins. */
 function assertCanManage(
@@ -478,6 +497,7 @@ export function removeMember(
       'DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?'
     ).run(ownerId, memberId);
     revokeInvitationsBy(db, ownerId, memberId, now);
+    retireMemberTechnician(db, ownerId, memberId, now);
     // A member who leaves returns to their own workspace at once. A removed member's
     // sessions keep the selection so their next request is refused and explained,
     // instead of silently writing to their own workspace.

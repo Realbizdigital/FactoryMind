@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
+import { addWeeks, isoWeekOf } from '../src/lib/iso-week';
 test('offline planning validates input, saves locally and remains usable on a narrow screen', async ({
   page,
 }) => {
@@ -449,6 +450,363 @@ test('usage-based plans open work from telemetry and coded failures reach the Pa
   await expect(
     page.getByText(/Accepted into a work order by Reliability fixture/)
   ).toBeVisible();
+  // A planner sets up who does what; assigned work reaches the assignee's own queue.
+  await page.getByLabel('New craft').fill('Mechanical');
+  await page.getByRole('button', { name: 'Add craft' }).click();
+  await expect(page.getByRole('status')).toContainText('Mechanical added.');
+  await page.getByLabel('Mechanical', { exact: true }).check();
+  await page.getByLabel('Available hours a week', { exact: true }).fill('32');
+  await page.getByRole('button', { name: 'Add technician' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Reliability fixture added as a technician.'
+  );
+  await page.getByText('Assignment for Compressor short cycling').click();
+  const assignment = page.locator('details').filter({
+    hasText: 'Assignment for Compressor short cycling',
+  });
+  await assignment
+    .getByLabel('Assignee for Compressor short cycling')
+    .selectOption({ label: 'Reliability fixture (Mechanical)' });
+  await assignment
+    .getByLabel('Craft for Compressor short cycling')
+    .selectOption('Mechanical');
+  await assignment
+    .getByLabel('Estimated hours for Compressor short cycling')
+    .fill('2');
+  await assignment.getByRole('button', { name: 'Save assignment' }).click();
+  await expect(page.getByRole('status')).toContainText('Assignment saved.');
+  await expect(
+    page.getByText(
+      'Assigned to Reliability fixture - Mechanical - 2 h estimated'
+    )
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      '1 open work order assigned to you, 2 h estimated. Most urgent first.'
+    )
+  ).toBeVisible();
+  // Two orders overload this week's 32 mechanical hours; levelling moves the less
+  // urgent one to next week.
+  const week = isoWeekOf(Date.now());
+  await assignment
+    .getByLabel('Scheduled week for Compressor short cycling')
+    .fill(week);
+  await assignment.getByRole('button', { name: 'Save assignment' }).click();
+  await expect(page.getByRole('status')).toContainText('Assignment saved.');
+  await page
+    .getByLabel('Work order title', { exact: true })
+    .fill('Rebuild compressor head');
+  await page
+    .getByLabel('Craft needed', { exact: true })
+    .selectOption('Mechanical');
+  await page.getByLabel('Estimated hours', { exact: true }).fill('31');
+  await page.getByLabel('Scheduled week', { exact: true }).fill(week);
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(page.getByRole('status')).toContainText('Work order created.');
+  const board = page.getByRole('table', { name: 'Load by craft', exact: true });
+  await expect(
+    board
+      .getByRole('row', { name: /^Mechanical/ })
+      .getByRole('cell')
+      .first()
+  ).toHaveText('33 / 32 hover by 1 h');
+  await page.getByRole('button', { name: 'Preview levelling' }).click();
+  await expect(page.getByText('1 work order would move.')).toBeVisible();
+  await expect(
+    page.getByText(
+      `Rebuild compressor head (medium, 31 h): ${week} to ${addWeeks(week, 1)}`
+    )
+  ).toBeVisible();
+  const levelling = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(levelling.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Apply levelled schedule' }).click();
+  await expect(page.getByRole('status')).toContainText('1 work order moved.');
+  await expect(
+    board.getByRole('row', { name: /^Mechanical/ }).getByRole('cell')
+  ).toHaveText(['2 / 32 h', '31 / 32 h', '0 / 32 h', '0 / 32 h']);
+  await expect(
+    page.getByText(
+      `Assigned to Reliability fixture - Mechanical - 2 h estimated - week ${week}`
+    )
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Start Compressor short cycling' })
+    .click();
+  await expect(page.getByRole('status')).toContainText(
+    'Work started on Compressor short cycling.'
+  );
+  // High-priority repairs must start within 2 hours and finish within a day.
+  await page.getByLabel('High response target (hours)').fill('2');
+  await page.getByLabel('High resolution target (hours)').fill('24');
+  await page.getByRole('button', { name: 'Save high targets' }).click();
+  await expect(page.getByRole('status')).toContainText('High targets saved.');
+  await page
+    .getByLabel('Work order title', { exact: true })
+    .fill('Hydraulic hose burst');
+  await page.getByLabel('Priority', { exact: true }).selectOption('high');
+  await page
+    .getByLabel('Maintenance type', { exact: true })
+    .selectOption('corrective');
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(page.getByRole('status')).toContainText('Work order created.');
+  await expect(page.getByText(/^Response on track - due/)).toBeVisible();
+  await expect(page.getByText(/^Resolution on track - due/)).toBeVisible();
+  await page.getByRole('button', { name: 'Calculate compliance' }).click();
+  await expect(
+    page.getByText(
+      'Response: nothing decided yet, 1 running. Resolution: nothing decided yet, 1 running.'
+    )
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('table', { name: 'Compliance by priority' })
+      .getByRole('row', { name: /^High/ })
+      .getByRole('cell')
+      .first()
+  ).toHaveText('1');
+  const audit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+});
+test('lockout/tagout holds work until every isolation is recorded and prints the permit', async ({
+  page,
+  request,
+}) => {
+  const email = `isolation-${randomUUID()}@example.test`;
+  const password = 'Browser-test-only-password-2026';
+  const result = await request.post('/api/v1/auth/register', {
+    headers: { Origin: 'http://127.0.0.1:9310' },
+    data: {
+      name: 'Isolation fixture',
+      email,
+      password,
+      registrationToken: 'browser-disposable-invitation-2026',
+    },
+  });
+  expect(result.status()).toBe(201);
+  await page.goto('/dashboard/account');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Open server workspace' }).click();
+  await page.getByLabel('Asset name').fill('Browser press');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Press');
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(page.getByRole('status')).toContainText('Asset registered.');
+  // A planner writes the press's isolation procedure, point by point.
+  await page.getByText('Isolation procedure for Browser press').click();
+  const procedure = page
+    .locator('details')
+    .filter({ hasText: 'Isolation procedure for Browser press' });
+  for (const [energy, location, method, verification] of [
+    [
+      'electrical',
+      'MCC-3, bucket 12',
+      'Open the breaker, fit a lock and tag',
+      'Press start; nothing moves',
+    ],
+    ['gravity', 'Ram', 'Lower onto the safety blocks', 'Ram rests on blocks'],
+  ]) {
+    await procedure
+      .getByLabel('Energy type for Browser press')
+      .selectOption(energy);
+    await procedure
+      .getByLabel('Where to isolate on Browser press')
+      .fill(location);
+    await procedure.getByLabel('How to isolate on Browser press').fill(method);
+    await procedure
+      .getByLabel('How to verify on Browser press')
+      .fill(verification);
+    await procedure
+      .getByRole('button', { name: 'Add isolation point' })
+      .click();
+    await expect(page.getByRole('status')).toContainText(
+      'Isolation point added.'
+    );
+  }
+  await expect(procedure).toContainText('2. Gravity - Ram');
+  await page
+    .getByLabel('Work order title', { exact: true })
+    .fill('Change press die');
+  await page
+    .getByLabel('Related asset')
+    .selectOption({ label: 'Browser press' });
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(page.getByRole('status')).toContainText('Work order created.');
+  // Nothing starts before the press is isolated.
+  await page.getByRole('button', { name: 'Start work' }).click();
+  await expect(
+    page
+      .getByRole('alert')
+      .filter({ hasText: 'Browser press has an isolation procedure.' })
+  ).toBeVisible();
+  await page
+    .getByText(
+      'Permit to work for Change press die: needed before work starts, none issued'
+    )
+    .click();
+  const permit = page
+    .locator('details')
+    .filter({ hasText: 'Permit to work for Change press die' });
+  await permit
+    .getByLabel('Permit note for Change press die')
+    .fill('Die change, day shift');
+  await permit.getByRole('button', { name: 'Issue permit' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'PTW-000001 issued for Change press die.'
+  );
+  await expect(
+    page.getByRole('table', { name: 'Permits in force' })
+  ).toContainText('0 of 2 isolated - not safe to work');
+  await permit
+    .getByLabel('Name on the lock for Change press die')
+    .fill('Ana Ruiz');
+  for (const [position, step] of [
+    [1, 'applied'],
+    [1, 'verified'],
+    [2, 'applied'],
+    [2, 'verified'],
+  ]) {
+    await permit
+      .getByRole('button', { name: `Confirm point ${position} ${step}` })
+      .click();
+    await expect(page.getByRole('status')).toContainText(
+      `Point ${position} ${step} on PTW-000001.`
+    );
+  }
+  await expect(permit).toContainText('PTW-000001 in force, isolated');
+  await page.getByRole('button', { name: 'Start work' }).click();
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(
+    page.getByRole('alert').filter({
+      hasText: 'close PTW-000001 before completing this work',
+    })
+  ).toBeVisible();
+  const isolatedAudit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(isolatedAudit.violations).toEqual([]);
+  for (const position of [2, 1]) {
+    await permit
+      .getByRole('button', { name: `Confirm point ${position} removed` })
+      .click();
+    await expect(page.getByRole('status')).toContainText(
+      `Point ${position} removed on PTW-000001.`
+    );
+  }
+  await permit.getByRole('button', { name: 'Close PTW-000001' }).click();
+  await expect(page.getByRole('status')).toContainText('PTW-000001 closed.');
+  await page.getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  await expect(page.getByText('No permits in force.')).toBeVisible();
+  // The permit prints with what was recorded and blanks for signatures.
+  const printed = await permit
+    .getByRole('link', { name: 'Print PTW-000001' })
+    .getAttribute('href');
+  await page.goto(printed!);
+  await expect(
+    page.getByRole('heading', { name: 'Permit to work PTW-000001' })
+  ).toBeVisible();
+  await expect(
+    page.getByText(/^Closed by Isolation fixture at /)
+  ).toBeVisible();
+  await expect(
+    page.getByRole('table', {
+      name: 'Isolation points, applied in order and removed in reverse',
+    })
+  ).toContainText('Ana Ruiz');
+  await expect(
+    page.getByRole('table', { name: 'Signatures' }).getByRole('row')
+  ).toHaveCount(5);
+  const printAudit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(printAudit.violations).toEqual([]);
+});
+test('criticality assessments set the class, the risk matrix and the default priority', async ({
+  page,
+  request,
+}) => {
+  const email = `criticality-${randomUUID()}@example.test`;
+  const password = 'Browser-test-only-password-2026';
+  const result = await request.post('/api/v1/auth/register', {
+    headers: { Origin: 'http://127.0.0.1:9310' },
+    data: {
+      name: 'Criticality fixture',
+      email,
+      password,
+      registrationToken: 'browser-disposable-invitation-2026',
+    },
+  });
+  expect(result.status()).toBe(201);
+  await page.goto('/dashboard/account');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Open server workspace' }).click();
+  await page.getByLabel('Asset name').fill('Browser boiler');
+  await page.getByLabel('Equipment type', { exact: true }).fill('Boiler');
+  await page.getByRole('button', { name: 'Register asset' }).click();
+  await expect(page.getByRole('status')).toContainText('Asset registered.');
+  const matrix = page.getByRole('table', {
+    name: 'Risk matrix: assets by likelihood and consequence',
+  });
+  await expect(
+    page.getByRole('region', { name: 'Not assessed' })
+  ).toContainText('Browser boiler (Boiler)');
+  // A planner scores the boiler: catastrophic for safety, a failure possible.
+  await page.getByText('Criticality of Browser boiler: not assessed').click();
+  const panel = page
+    .locator('details')
+    .filter({ hasText: 'Criticality of Browser boiler' });
+  await panel
+    .getByLabel('Safety consequence for Browser boiler')
+    .selectOption('5');
+  await panel
+    .getByLabel('Production consequence for Browser boiler')
+    .selectOption('3');
+  await panel
+    .getByLabel('Likelihood of failure for Browser boiler')
+    .selectOption('3');
+  await panel
+    .getByLabel('Basis for the scores of Browser boiler')
+    .fill('Steam release at the operator panel');
+  await panel
+    .getByRole('button', { name: 'Save assessment of Browser boiler' })
+    .click();
+  await expect(page.getByRole('status')).toContainText(
+    'Browser boiler assessed as class A (risk 15).'
+  );
+  await expect(
+    page.getByText('Criticality of Browser boiler: class A, risk 15 of 25')
+  ).toBeVisible();
+  await expect(
+    matrix
+      .getByRole('row', { name: /^Likelihood 3/ })
+      .getByRole('cell')
+      .nth(4)
+  ).toContainText('1 asset, class A');
+  await expect(
+    page.getByRole('region', {
+      name: 'Class A: risk 15 and above, high priority',
+    })
+  ).toContainText('Browser boiler (Boiler): risk 15');
+  // Work on the boiler without a chosen priority opens at the class's priority.
+  await page.getByLabel('Work order title').fill('Check the burner');
+  await page
+    .getByLabel('Related asset')
+    .selectOption({ label: 'Browser boiler' });
+  await expect(page.getByLabel('Priority', { exact: true })).toHaveValue('');
+  await page.getByRole('button', { name: 'Create work order' }).click();
+  await expect(page.getByRole('status')).toContainText('Work order created.');
+  const order = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Check the burner' });
+  await expect(order).toContainText('Class A');
+  await expect(order).toContainText('high priority - open');
   const audit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

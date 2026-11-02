@@ -29,6 +29,16 @@ it('narrows asset permissions and keeps the one-time secret out of browser stora
     target: { value: 'asset-one' },
   });
   expect(screen.queryByLabelText('Read audit events')).not.toBeInTheDocument();
+  // The alert and work-order reads stay on offer for the asset's health index.
+  expect(
+    screen.getAllByRole('checkbox').map((box) => box.parentElement?.textContent)
+  ).toEqual([
+    'Read assets',
+    'Read telemetry and summaries',
+    'Submit telemetry',
+    'Read work orders',
+    'Read alert rules and alerts',
+  ]);
   fireEvent.change(screen.getByLabelText('Integration name'), {
     target: { value: 'Collector' },
   });

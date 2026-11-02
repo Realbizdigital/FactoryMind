@@ -5,18 +5,25 @@ import { getTeam } from './teams';
 import { migrations, transaction } from './database';
 import { listTokens } from './integration-tokens';
 import {
+  allPermits,
   allPurchaseOrders,
+  allTechnicians,
   allWorkRequests,
   checklistRow,
   getAlert,
   getAlertRule,
   getAsset,
+  getIsolationProcedure,
+  getMeterPlan,
   getOrder,
   getPart,
   getProductionRun,
   getSchedule,
   laborRow,
+  listCrafts,
+  listSlaTargets,
   listWebhooks,
+  permitIsolation,
 } from './operations';
 import { consumeLimits } from './rate-limit';
 import { getReport } from './reports';
@@ -80,9 +87,14 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       exportedAt: new Date(now).toISOString(),
       account: user,
       assets: owned('assets').map((id) => getAsset(db, user.id, id)),
-      workOrders: owned('work_orders').map((id) => getOrder(db, user.id, id)),
+      workOrders: owned('work_orders').map((id) =>
+        getOrder(db, user.id, id, now)
+      ),
       maintenanceSchedules: owned('maintenance_schedules').map((id) =>
         getSchedule(db, user.id, id)
+      ),
+      meterPlans: owned('meter_plans').map((id) =>
+        getMeterPlan(db, user.id, id)
       ),
       alertRules: owned('alert_rules').map((id) =>
         getAlertRule(db, user.id, id)
@@ -110,6 +122,22 @@ export function exportAccount(db: DatabaseSync, user: User, now = Date.now()) {
       ),
       purchaseOrders: allPurchaseOrders(db, user.id),
       workRequests: allWorkRequests(db, user.id),
+      crafts: listCrafts(db, user.id).items,
+      technicians: allTechnicians(db, user.id),
+      // One entry per priority; work orders carry their own clocks.
+      slaTargets: listSlaTargets(db, user.id).items,
+      // Every saved procedure, emptied ones included; bounded by the asset limit.
+      isolationProcedures: ids(
+        db,
+        'SELECT asset_id AS id FROM isolation_procedures WHERE user_id = ? ORDER BY created_at, asset_id',
+        user.id
+      ).map((id) => getIsolationProcedure(db, user.id, id)),
+      // Every permit; their isolation records, up to 30 each, are bounded separately.
+      permits: allPermits(db, user.id),
+      permitIsolations: bounded(
+        'SELECT i.*, ua.name AS applied_recorder_name, uv.name AS verified_recorder_name, ur.name AS removed_recorder_name FROM permits m CROSS JOIN permit_isolations i ON i.user_id = m.user_id AND i.permit_id = m.id LEFT JOIN users ua ON ua.id = i.applied_recorder LEFT JOIN users uv ON uv.id = i.verified_recorder LEFT JOIN users ur ON ur.id = i.removed_recorder WHERE m.user_id = ? ORDER BY m.number DESC, i.position LIMIT ?',
+        (row) => ({ permitId: String(row.permit_id), ...permitIsolation(row) })
+      ),
       // CROSS JOIN keeps orders outermost, so lines come in index order and the LIMIT
       // stops the walk instead of sorting every line of the account.
       purchaseOrderLines: bounded(

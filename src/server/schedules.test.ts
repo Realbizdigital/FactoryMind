@@ -395,3 +395,76 @@ describe('generating due work', () => {
     expect((await response.json()).data.generated).toHaveLength(1);
   });
 });
+
+describe('planned work on generated orders', () => {
+  const craft = (name: string, cookie?: string) =>
+    data(
+      fixture.request('/crafts', { method: 'POST', cookie, body: { name } })
+    );
+  const patch = (id: string, body: Record<string, unknown>) =>
+    fixture.request('/maintenance-schedules/' + id, { method: 'PATCH', body });
+
+  it('gives each generated order the schedule craft and estimate', async () => {
+    const mechanical = await craft('Mechanical');
+    const value = await create({
+      firstDueAt: day(0),
+      craft: 'mechanical',
+      estimatedHours: 2.5,
+    });
+    expect(value).toMatchObject({ craft: 'Mechanical', estimatedHours: 2.5 });
+    const [generated] = (await run()).generated;
+    expect(
+      await data(fixture.request('/work-orders/' + generated.workOrderId))
+    ).toMatchObject({
+      craft: 'Mechanical',
+      estimatedHours: 2.5,
+      assigneeId: null,
+    });
+    // Renames follow, and a retired craft stays on the schedule that names it.
+    await data(
+      fixture.request('/crafts/' + mechanical.id, {
+        method: 'PATCH',
+        body: { name: 'Fitter', active: false, version: 1 },
+      })
+    );
+    const kept = await data(patch(value.id, { title: 'Grease', version: 2 }));
+    expect(kept).toMatchObject({ craft: 'Fitter', estimatedHours: 2.5 });
+    fixture.advance(30 * DAY);
+    const [next] = (await run()).generated;
+    expect(
+      await data(fixture.request('/work-orders/' + next.workOrderId))
+    ).toMatchObject({ craft: 'Fitter', estimatedHours: 2.5 });
+    const cleared = await data(
+      patch(value.id, { craft: null, estimatedHours: null, version: 4 })
+    );
+    expect(cleared).toMatchObject({ craft: null, estimatedHours: null });
+    // Once cleared, the retired craft cannot come back.
+    const refused = await patch(value.id, { craft: 'Fitter', version: 5 });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.code).toBe('UNKNOWN_CRAFT');
+  });
+
+  it('accepts only active crafts of the workspace and bounded estimates', async () => {
+    await craft('Electrical', fixture.bob.cookie);
+    for (const [body, code] of [
+      [{ craft: 'Electrical' }, 'UNKNOWN_CRAFT'],
+      [{ estimatedHours: 0 }, 'VALIDATION_ERROR'],
+      [{ estimatedHours: 10001 }, 'VALIDATION_ERROR'],
+      [{ craft: '' }, 'VALIDATION_ERROR'],
+    ] as const) {
+      const response = await fixture.request('/maintenance-schedules', {
+        method: 'POST',
+        body: {
+          title: 'Check',
+          intervalDays: 7,
+          firstDueAt: day(1),
+          ...body,
+        },
+      });
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      expect((await response.json()).error.code).toBe(code);
+    }
+    const listed = await data(fixture.request('/maintenance-schedules'));
+    expect(listed.total).toBe(0);
+  });
+});

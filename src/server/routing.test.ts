@@ -13,6 +13,7 @@ import {
   matchRoute,
   routeMethods,
   type Route,
+  type RouteMethod,
 } from './routing';
 import { apiRoutes, routeTemplate } from './routes';
 import { workspaceRoles, roleAllows } from './teams';
@@ -173,6 +174,146 @@ describe('API route table', () => {
       'PATCH account/team/members/:userId (admin)',
       'POST account/team/invitations (admin)',
     ]);
+  });
+
+  it('documents conditional requests exactly where the routing layer applies them', () => {
+    const document = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
+    const component = (reference: string) =>
+      reference
+        .replace('#/components/', '')
+        .split('/')
+        .reduce((node, key) => node[key], document.components);
+    for (const value of apiRoutes)
+      for (const method of allowedMethods(value)) {
+        const label = `${method} ${value.pattern}`;
+        const operation =
+          document.paths[
+            '/api/v1/' + value.pattern.replace(/:([A-Za-z]+)/g, '{$1}')
+          ][method.toLowerCase()];
+        const parameters = (operation.parameters ?? []).map(
+          (parameter: { $ref?: string }) => parameter.$ref
+        );
+        const headers = operation.responses['200']?.headers ?? {};
+        // File downloads are never stored, so they carry no validators.
+        const download = Object.hasOwn(headers, 'Content-Disposition');
+        const read = method === 'GET' && !download;
+        expect(
+          parameters.includes('#/components/parameters/IfNoneMatch'),
+          label
+        ).toBe(read);
+        expect(operation.responses['304']?.$ref, label).toBe(
+          read ? '#/components/responses/NotModified' : undefined
+        );
+        // Beside the validators a read may carry its own headers, such as a stream cursor.
+        expect(
+          Object.keys(headers).filter((name) =>
+            ['ETag', 'Cache-Control', 'Vary'].includes(name)
+          ),
+          label
+        ).toEqual(
+          read
+            ? ['ETag', 'Cache-Control', 'Vary']
+            : download
+              ? ['Cache-Control']
+              : []
+        );
+        if (download)
+          expect(headers['Cache-Control'].$ref, label).toBe(
+            '#/components/headers/NoStore'
+          );
+        const conditional =
+          Boolean(value.versioned) &&
+          (method === 'PATCH' || method === 'DELETE');
+        // Records read as version 0 until first saved also take W/"v0".
+        expect(
+          parameters.filter((reference: string | undefined) =>
+            reference?.startsWith('#/components/parameters/IfMatch')
+          ),
+          label
+        ).toEqual(
+          conditional
+            ? [
+                value.versioned === 'from-zero'
+                  ? '#/components/parameters/IfMatchFromZero'
+                  : '#/components/parameters/IfMatch',
+              ]
+            : []
+        );
+        expect(operation.responses['412']?.$ref, label).toBe(
+          conditional ? '#/components/responses/PreconditionFailed' : undefined
+        );
+        const schema = operation.requestBody
+          ? component(
+              operation.requestBody.content['application/json'].schema.$ref ??
+                ''
+            )
+          : undefined;
+        if (conditional) {
+          // If-Match may stand in for the body version, and for a DELETE's whole body.
+          expect(schema.properties.version.minimum, label).toBe(
+            value.versioned === 'from-zero' ? 0 : 1
+          );
+          expect(schema.required, label).not.toContain('version');
+          expect(operation.requestBody.required, label).toBe(
+            method === 'PATCH'
+          );
+        } else if (method === 'PATCH' || method === 'DELETE')
+          // A version here would be an optimistic check the route table does not mark.
+          expect(schema?.properties?.version, label).toBeUndefined();
+      }
+  });
+
+  it('names in the endpoint matrix the scopes a token needs, and session-only operations', () => {
+    const reference = readFileSync('docs/API.md', 'utf8');
+    const document = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
+    const start = reference.indexOf('## Endpoint matrix');
+    const rows = reference
+      .slice(start, reference.indexOf('\n## ', start))
+      .split('\n')
+      .filter((line) => /^\| [A-Z]/.test(line) && !line.startsWith('| Method'))
+      .map((line) =>
+        line
+          .split('|')
+          .slice(1, -1)
+          .map((cell) => cell.trim())
+      );
+    expect(rows.length).toBeGreaterThan(100);
+    for (const [methods, path, auth, input] of rows) {
+      const label = `${methods} ${path}`;
+      const declared = apiRoutes.find(
+        (value) => '/' + value.pattern.replace(/:([A-Za-z]+)/g, '{$1}') === path
+      );
+      const accesses = methods
+        .split('/')
+        .map((method) => declared?.operations[method as RouteMethod]?.access);
+      expect(accesses, label).not.toContain(undefined);
+      if (accesses.every((access) => access === 'public')) continue;
+      if (accesses.every((access) => access === 'session'))
+        expect(auth, label).toMatch(/^Session\b/);
+      else
+        expect(auth, label).toBe(
+          accesses
+            .filter((access, index) => access !== accesses[index - 1])
+            .join(' / ')
+        );
+      // Scopes a token needs beyond the operation's own are named beside its input.
+      for (const method of methods.split('/'))
+        for (const scope of document.paths['/api/v1' + path][
+          method.toLowerCase()
+        ]['x-additional-scopes'] ?? [])
+          expect(input, label).toContain(scope);
+    }
+    // Every operation of every route has exactly one row, so none escapes the checks above.
+    const listed = rows.flatMap(([methods, path]) =>
+      methods.split('/').map((method) => `${method} ${path}`)
+    );
+    const operations = apiRoutes.flatMap((value) =>
+      Object.keys(value.operations).map(
+        (method) =>
+          `${method} /${value.pattern.replace(/:([A-Za-z]+)/g, '{$1}')}`
+      )
+    );
+    expect([...listed].sort()).toEqual([...operations].sort());
   });
 
   it('lists every route in an API reference table', () => {

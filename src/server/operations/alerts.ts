@@ -8,7 +8,7 @@ import {
   alertRulePatchSchema,
   type AlertRuleInput,
 } from '../contracts';
-import { ApiError, notFound } from '../errors';
+import { ApiError, notFound, versionConflict } from '../errors';
 import { transaction } from '../database';
 import { audit } from '../audit';
 import { getAsset } from './assets';
@@ -194,9 +194,8 @@ export function patchAlertRule(
   return transaction(db, () => {
     const old = getAlertRule(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This alert rule changed. Reload before editing.'
       );
     db.prepare(
@@ -271,9 +270,8 @@ export function deleteAlertRule(
   transaction(db, () => {
     const old = getAlertRule(db, userId, id);
     if (old.version !== version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This alert rule changed. Reload before deleting.'
       );
     resolveActiveAlert(db, userId, id, now, 'rule_deleted');
@@ -346,9 +344,8 @@ export function patchAlert(
   return transaction(db, () => {
     const old = getAlert(db, userId, id);
     if (old.version !== input.version)
-      throw new ApiError(
-        409,
-        'VERSION_CONFLICT',
+      throw versionConflict(
+        old.version,
         'This alert changed. Reload before updating it.'
       );
     if (input.status === old.status) return old;

@@ -37,6 +37,7 @@ export const alertRoutes: Route[] = [
   },
   {
     pattern: 'alert-rules/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'alerts:read',
@@ -102,6 +103,7 @@ export const alertRoutes: Route[] = [
   },
   {
     pattern: 'alerts/:id',
+    versioned: true,
     operations: {
       GET: {
         access: 'alerts:read',

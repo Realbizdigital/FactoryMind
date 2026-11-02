@@ -19,7 +19,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         >
           Skip to workspace content
         </a>
-        <header className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
+        <header className="flex flex-wrap items-center gap-3 border-b px-4 py-3 print:hidden">
           <SidebarTrigger />
           <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
             Simulation workspace
@@ -46,7 +46,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <main
           id="workspace-content"
           tabIndex={-1}
-          className="min-w-0 p-4 sm:p-6 lg:p-8 min-h-screen"
+          className="min-w-0 p-4 sm:p-6 lg:p-8 min-h-screen print:min-h-0 print:p-0"
         >
           {children}
         </main>

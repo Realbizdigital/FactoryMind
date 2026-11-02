@@ -1,11 +1,13 @@
 'use client';
 import { apiRequest } from '@/lib/api-client';
-import type { Asset, MeterPlan } from '@/server/operations';
+import type { Asset, Craft, MeterPlan } from '@/server/operations';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
+import { planSummary } from './assignment';
+import { PlannedWorkPanel } from './planned-work';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 const number = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -14,11 +16,13 @@ const number = (value: number) =>
 export function MeterPlansSection({
   assets,
   plans,
+  crafts = [],
   busy,
   perform,
 }: {
   assets: Asset[];
   plans: MeterPlan[];
+  crafts?: Craft[];
   busy: boolean;
   perform: Perform;
 }) {
@@ -43,6 +47,7 @@ export function MeterPlansSection({
             const form = event.currentTarget;
             const data = new FormData(form);
             const nextDue = String(data.get('nextDue') ?? '');
+            const estimate = String(data.get('estimatedHours') ?? '');
             void perform(async () => {
               await apiRequest('/meter-plans', {
                 method: 'POST',
@@ -54,6 +59,8 @@ export function MeterPlansSection({
                   interval: Number(data.get('interval')),
                   lead: Number(data.get('lead') || 0),
                   ...(nextDue ? { nextDue: Number(nextDue) } : {}),
+                  ...(data.get('craft') ? { craft: data.get('craft') } : {}),
+                  ...(estimate ? { estimatedHours: Number(estimate) } : {}),
                 }),
               });
               form.reset();
@@ -132,6 +139,33 @@ export function MeterPlansSection({
               step="any"
             />
           </div>
+          <div>
+            <Label htmlFor="meter-craft">Service craft</Label>
+            <select
+              id="meter-craft"
+              name="craft"
+              className={selectClass}
+              defaultValue=""
+            >
+              <option value="">No particular craft</option>
+              {crafts
+                .filter((craft) => craft.active)
+                .map((craft) => (
+                  <option key={craft.id}>{craft.name}</option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="meter-estimate">Service hours estimate</Label>
+            <Input
+              id="meter-estimate"
+              name="estimatedHours"
+              type="number"
+              min={0.01}
+              max={10000}
+              step="any"
+            />
+          </div>
           <Button className="self-end" disabled={busy || !usable.length}>
             Create usage-based plan
           </Button>
@@ -149,6 +183,7 @@ export function MeterPlansSection({
                 {plan.lastValue === null
                   ? 'No reading yet.'
                   : `Last reading ${number(plan.lastValue)} (${plan.usedPercent}% of the interval used).`}
+                {planSummary(plan) ? ` Each order: ${planSummary(plan)}.` : ''}
                 {plan.active ? '' : ' Paused.'}
               </span>
               <Button
@@ -171,6 +206,14 @@ export function MeterPlansSection({
               >
                 {plan.active ? 'Pause' : 'Resume'} {plan.title}
               </Button>
+              <PlannedWorkPanel
+                path={`/meter-plans/${plan.id}`}
+                plan={plan}
+                noun="Service"
+                crafts={crafts}
+                busy={busy}
+                perform={perform}
+              />
             </li>
           ))}
         </ul>
