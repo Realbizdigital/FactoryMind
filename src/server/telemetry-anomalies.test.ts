@@ -184,15 +184,12 @@ it('is available to asset-bound telemetry readers', async () => {
 });
 
 it('screens several metrics at once, each against its own baseline', () => {
-  const at = '2026-10-28T00:00:00.000Z';
-  const series = (metric: string, values: number[]) =>
-    values.map((value) => ({ metric, at, value }));
   // 9 is ordinary among pressures but far out among temperatures.
-  const readings = [
-    ...series('temperature', [20, 21, 22, 21, 20, 21, 22, 21, 9]),
-    ...series('pressure', [9, 8, 10, 9, 8, 10, 9, 8, 10]),
-    ...series('flow', [1, 2, 300]),
-  ];
+  const readings = new Map([
+    ['temperature', [20, 21, 22, 21, 20, 21, 22, 21, 9]],
+    ['pressure', [9, 8, 10, 9, 8, 10, 9, 8, 10]],
+    ['flow', [1, 2, 300]],
+  ]);
   expect(screenMetrics(readings, 4)).toEqual([
     { metric: 'pressure', readings: 9, unusual: 0 },
     { metric: 'temperature', readings: 9, unusual: 1 },

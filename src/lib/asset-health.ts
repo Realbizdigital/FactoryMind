@@ -58,11 +58,10 @@ export const ACKNOWLEDGED_ALERT_FACTOR = 0.5;
 
 /**
  * Readings are screened over this window with the anomaly screen's standard cutoff
- * (robust score above 3.5), reading at most the newest samples per asset. A metric needs
- * this many readings to be screened, so a handful of samples cannot condemn an asset.
+ * (robust score above 3.5). A metric needs this many readings to be screened, so a
+ * handful of samples cannot condemn an asset.
  */
 export const ANOMALY_WINDOW_DAYS = 7;
-export const ANOMALY_SAMPLES_PER_ASSET = 2000;
 export const ANOMALY_MINIMUM_READINGS = 24;
 /** Share of one metric's readings flagged unusual at which the component reaches 0. */
 export const ANOMALY_SHARE_AT_ZERO = 0.1;

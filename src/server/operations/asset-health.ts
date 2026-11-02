@@ -2,7 +2,6 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
 import {
   ANOMALY_MINIMUM_READINGS,
-  ANOMALY_SAMPLES_PER_ASSET,
   ANOMALY_WINDOW_DAYS,
   COMPLIANCE_WINDOW_DAYS,
   FAILURE_WINDOW_DAYS,
@@ -162,34 +161,38 @@ function orderEvidence(
   });
 }
 
-/** Screen each asset's newest readings in the anomaly window that ends at `at`. */
+/** Each metric's numeric readings in a JSON array of stored samples. */
+function numericSeries(samples: string) {
+  const series = new Map<string, number[]>();
+  for (const readings of JSON.parse(samples) as Record<string, unknown>[])
+    for (const metric in readings) {
+      const value = readings[metric];
+      if (typeof value !== 'number') continue;
+      const values = series.get(metric);
+      if (values) values.push(value);
+      else series.set(metric, [value]);
+    }
+  return series;
+}
+
+/**
+ * Screen every sample of each asset in the anomaly window that ends at `at`, bounded by
+ * the account's telemetry limit. One row per asset carries its samples as a JSON array:
+ * materializing a row per sample cost three times as much at that limit.
+ */
 function screens(db: DatabaseSync, userId: string, ids: string, at: number) {
   const rows = db
     .prepare(
-      `SELECT r.asset_id AS asset_id, j.key AS metric, r.recorded_at AS at, j.value AS value FROM (
-         SELECT asset_id, recorded_at, readings_json,
-           row_number() OVER (PARTITION BY asset_id ORDER BY recorded_at DESC, id DESC) AS position
-         FROM telemetry
-         WHERE user_id = ? AND asset_id IN (SELECT value FROM json_each(?)) AND recorded_at >= ? AND recorded_at <= ?
-       ) r JOIN json_each(r.readings_json) j ON j.type IN ('integer', 'real')
-       WHERE r.position <= ?`
+      "SELECT asset_id, '[' || group_concat(readings_json, ',') || ']' AS samples FROM telemetry WHERE user_id = ? AND asset_id IN (SELECT value FROM json_each(?)) AND recorded_at >= ? AND recorded_at <= ? GROUP BY asset_id"
     )
-    .all(
-      userId,
-      ids,
-      iso(at - ANOMALY_WINDOW_DAYS * DAY),
-      iso(at),
-      ANOMALY_SAMPLES_PER_ASSET
-    );
-  const readings = grouped(rows, (row) => ({
-    metric: String(row.metric),
-    at: String(row.at),
-    value: Number(row.value),
-  }));
+    .all(userId, ids, iso(at - ANOMALY_WINDOW_DAYS * DAY), iso(at));
   return new Map(
-    [...readings].map(([id, list]) => [
-      id,
-      screenMetrics(list, ANOMALY_MINIMUM_READINGS),
+    rows.map((row) => [
+      String(row.asset_id),
+      screenMetrics(
+        numericSeries(String(row.samples)),
+        ANOMALY_MINIMUM_READINGS
+      ),
     ])
   );
 }
