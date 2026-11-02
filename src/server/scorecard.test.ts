@@ -47,16 +47,22 @@ function order(input: {
   status?: 'open' | 'in_progress' | 'completed' | 'cancelled';
   createdAt: string;
   startedAt?: string;
+  /** The first start, kept by the response clock; defaults to startedAt. */
+  respondedAt?: string;
+  responseDueAt?: string;
+  responseBreachedAt?: string;
   completedAt?: string;
   updatedAt?: string;
   dueAt?: string;
   assetId?: string;
   scheduleId?: string;
+  estimatedHours?: number;
+  scheduledWeek?: string;
 }) {
   const id = randomUUID();
   fixture.db
     .prepare(
-      "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, started_at, completed_at, schedule_id, version, created_at, updated_at) VALUES (?, ?, ?, 'Work', '', 'medium', ?, ?, ?, ?, ?, ?, 1, ?, ?)"
+      "INSERT INTO work_orders (id, user_id, asset_id, title, description, priority, status, due_at, maintenance_type, started_at, completed_at, schedule_id, estimated_hours, scheduled_week, sla_responded_at, sla_response_due_at, sla_response_breached_at, version, created_at, updated_at) VALUES (?, ?, ?, 'Work', '', 'medium', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
     )
     .run(
       id,
@@ -68,10 +74,31 @@ function order(input: {
       input.startedAt ?? null,
       input.completedAt ?? null,
       input.scheduleId ?? null,
+      input.estimatedHours ?? null,
+      input.scheduledWeek ?? null,
+      input.respondedAt ?? input.startedAt ?? null,
+      input.responseDueAt ?? null,
+      input.responseBreachedAt ?? null,
       input.createdAt,
       input.updatedAt ?? input.completedAt ?? input.createdAt
     );
   return id;
+}
+function technician(weeklyHours: number, active = true) {
+  const stamp = t('01-01T00:00');
+  fixture.db
+    .prepare(
+      'INSERT INTO technicians (id, user_id, member_id, name, weekly_hours, active, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?)'
+    )
+    .run(
+      randomUUID(),
+      fixture.alice.id,
+      `Fitter ${randomUUID()}`,
+      weeklyHours,
+      active ? 1 : 0,
+      stamp,
+      stamp
+    );
 }
 function labor(orderId: string, performedAt: string, hours: number, rate = 50) {
   fixture.db
@@ -116,7 +143,7 @@ describe('the scorecard of an empty workspace', () => {
       'scheduleCompliance',
       'backlogWeeks',
       'backlogAge',
-      'requestResponse',
+      'responseTime',
       'mttr',
       'mtbf',
       'oee',
@@ -185,29 +212,49 @@ describe('the scorecard of an empty workspace', () => {
 });
 
 describe('work management', () => {
-  it('splits labor hours into planned, reactive and unclassified work', () => {
+  // October 2026 holds weeks 41 (from Monday 5 October) to 44 (to Sunday 1 November).
+  it('splits labor hours by whether work was on the weekly schedule when it began', () => {
     const preventive = order({
       type: 'preventive',
       createdAt: t('10-01T00:00'),
     });
     labor(preventive, t('10-05T08:00'), 6);
-    // Raised at 08:00 and started an hour later: it broke into the plan.
+    // Never scheduled: it broke into whatever week it was done in.
     const breakdown = order({
       createdAt: t('10-10T08:00'),
       startedAt: t('10-10T09:00'),
     });
     labor(breakdown, t('10-10T10:00'), 3);
-    // Raised three days before it started: there was time to plan it.
-    const planned = order({
-      createdAt: t('10-12T08:00'),
+    // Estimated and begun in the week it was scheduled for.
+    const scheduled = order({
+      createdAt: t('10-01T08:00'),
       startedAt: t('10-15T08:00'),
+      estimatedHours: 2,
+      scheduledWeek: '2026-W42',
     });
-    labor(planned, t('10-15T09:00'), 2);
-    // Never moved to in progress, but labor began two hours after it was raised.
-    const unstarted = order({ createdAt: t('10-20T08:00') });
-    labor(unstarted, t('10-20T10:00'), 2);
+    labor(scheduled, t('10-15T09:00'), 2);
+    // Scheduled for a later week but begun now: labor started it.
+    const pulledForward = order({
+      createdAt: t('10-12T08:00'),
+      estimatedHours: 2,
+      scheduledWeek: '2026-W44',
+    });
+    labor(pulledForward, t('10-20T10:00'), 2);
+    // Started on the Sunday before its week, then reopened: the first start counts.
+    const early = order({
+      createdAt: t('10-12T08:00'),
+      respondedAt: t('10-18T10:00'),
+      estimatedHours: 3,
+      scheduledWeek: '2026-W43',
+    });
+    labor(early, t('10-20T08:00'), 2);
+    // On the schedule of the week it began in, but nobody estimated it.
     labor(
-      order({ type: null, createdAt: t('10-02T00:00') }),
+      order({
+        type: null,
+        createdAt: t('09-30T00:00'),
+        scheduledWeek: '2026-W40',
+      }),
       t('10-03T00:00'),
       1
     );
@@ -220,9 +267,9 @@ describe('work management', () => {
     labor(preventive, t('11-01T08:00'), 8);
     const card = october();
     expect(metric(card, 'plannedWork')).toMatchObject({
-      value: 60,
+      value: 52.94,
       previous: 100,
-      change: -40,
+      change: -47.06,
       trend: 'down',
       improving: false,
       status: 'off-target',
@@ -230,22 +277,22 @@ describe('work management', () => {
     });
     expect(facts(card, 'plannedWork')).toEqual({
       plannedHours: 9,
-      laborHours: 15,
+      laborHours: 17,
     });
     expect(metric(card, 'reactiveWork')).toMatchObject({
-      value: 33.33,
+      value: 41.18,
       previous: 0,
       trend: 'up',
       improving: false,
       status: 'off-target',
     });
     expect(facts(card, 'reactiveWork')).toEqual({
-      reactiveHours: 5,
-      unclassifiedHours: 1,
+      reactiveHours: 7,
+      unestimatedHours: 1,
     });
   });
 
-  it('judges PM and schedule compliance by due date, with the PM allowance', () => {
+  it('judges PM compliance by due date, with the PM allowance', () => {
     const monthly = schedule(30);
     const done = (dueAt: string, completedAt: string, extra = {}) =>
       order({
@@ -291,9 +338,8 @@ describe('work management', () => {
       late: 3,
       pending: 1,
     });
-    // Every due order counts here, without an allowance; the open one is overdue now.
-    expect(metric(card, 'scheduleCompliance').value).toBe(28.57);
-    expect(facts(card, 'scheduleCompliance')).toEqual({ onTime: 2, late: 5 });
+    // Due dates are not a weekly schedule.
+    expect(metric(card, 'scheduleCompliance').value).toBeNull();
     // Once the allowance passes, the open scheduled PM is missed too.
     const later = october(Date.parse('2026-11-03T00:00:00.001Z'));
     expect(facts(later, 'pmCompliance')).toEqual({
@@ -303,15 +349,61 @@ describe('work management', () => {
     });
   });
 
-  it('measures the backlog open at the end of the period against its pace', () => {
-    order({ createdAt: t('10-01T00:00') });
-    order({ status: 'in_progress', createdAt: t('10-25T00:00') });
+  it('judges schedule compliance by the weeks that begin in the period', () => {
+    const planned = (scheduledWeek: string, extra = {}) =>
+      order({ createdAt: t('09-01T00:00'), scheduledWeek, ...extra });
+    planned('2026-W41', { completedAt: t('10-09T00:00') });
+    // Done ahead of its week still meets it.
+    planned('2026-W41', { completedAt: t('10-01T00:00') });
+    planned('2026-W42', { completedAt: t('10-18T23:59') });
+    planned('2026-W42', { completedAt: t('10-20T00:00') });
+    planned('2026-W43');
+    planned('2026-W44', { completedAt: t('10-30T00:00') });
+    planned('2026-W44');
+    planned('2026-W44', { status: 'cancelled' });
+    // Week 40 begins on 28 September, so it is September's.
+    planned('2026-W40', { completedAt: t('10-01T00:00') });
+    // A due date alone puts nothing on the schedule.
+    order({
+      createdAt: t('10-01T00:00'),
+      dueAt: t('10-02T00:00'),
+      completedAt: t('10-20T00:00'),
+    });
+    const card = october();
+    expect(metric(card, 'scheduleCompliance')).toMatchObject({
+      value: 57.14,
+      previous: 100,
+      status: 'off-target',
+    });
+    expect(facts(card, 'scheduleCompliance')).toEqual({
+      onTime: 4,
+      late: 3,
+      pending: 0,
+    });
+    // Week 44 runs to the end of 1 November: until then its open order is not missed.
+    const sunday = october(Date.parse('2026-11-01T12:00:00.000Z'));
+    expect(facts(sunday, 'scheduleCompliance')).toEqual({
+      onTime: 4,
+      late: 2,
+      pending: 1,
+    });
+    expect(metric(sunday, 'scheduleCompliance').value).toBe(66.67);
+  });
+
+  it('measures the backlog open at the end of the period in crew-weeks', () => {
+    order({ createdAt: t('10-01T00:00'), estimatedHours: 30 });
+    order({
+      status: 'in_progress',
+      createdAt: t('10-25T00:00'),
+      estimatedHours: 45,
+    });
     // Completed or cancelled after the period: still open at its end.
     order({ createdAt: t('10-20T00:00'), completedAt: t('11-01T00:00') });
     order({
       status: 'cancelled',
       createdAt: t('10-22T00:00'),
       updatedAt: t('11-01T00:00'),
+      estimatedHours: 15,
     });
     order({
       status: 'cancelled',
@@ -320,15 +412,24 @@ describe('work management', () => {
     });
     order({ createdAt: t('10-02T00:00'), completedAt: t('10-15T00:00') });
     order({ createdAt: t('09-02T00:00'), completedAt: t('10-16T00:00') });
-    order({ createdAt: t('11-01T00:00') });
+    order({ createdAt: t('11-01T00:00'), estimatedHours: 100 });
+    expect(metric(october(), 'backlogWeeks')).toMatchObject({
+      value: null,
+      note: 'No active technician has weekly hours, so there is no crew to measure the backlog against.',
+    });
+    technician(40);
+    technician(20);
+    technician(40, false);
     const card = october();
     expect(metric(card, 'backlogWeeks')).toMatchObject({
-      value: 8.86,
-      status: 'off-target',
+      value: 1.5,
+      status: 'watch',
     });
     expect(facts(card, 'backlogWeeks')).toEqual({
       openOrders: 4,
-      completedPerWeek: 0.45,
+      estimatedHours: 90,
+      unestimated: 1,
+      crewHours: 60,
     });
     expect(metric(card, 'backlogAge')).toMatchObject({
       value: 15,
@@ -338,53 +439,86 @@ describe('work management', () => {
       oldestDays: 31,
       olderThan30Days: 1,
     });
-    // At the end of September one order was open and none had been completed.
+    // At the end of September one order was open, without an estimate.
     expect(metric(card, 'backlogWeeks')).toMatchObject({
       previous: null,
       trend: null,
     });
     expect(metric(card, 'backlogAge').previous).toBe(29);
+    const september = maintenanceScorecard(
+      fixture.db,
+      fixture.alice.id,
+      { period: 'month', at: '2026-09-15T00:00:00.000Z' },
+      AFTER_OCTOBER
+    );
+    expect(metric(september, 'backlogWeeks')).toMatchObject({
+      value: null,
+      note: 'None of the work orders open at the end of this period has an estimate.',
+    });
   });
 
-  it('times work requests from report to decision', () => {
-    const request = (createdAt: string, decidedAt: string | null) => {
-      const number =
-        Number(
-          fixture.db
-            .prepare(
-              'SELECT count(*) AS total FROM work_requests WHERE user_id = ?'
-            )
-            .get(fixture.alice.id)!.total
-        ) + 1;
-      fixture.db
-        .prepare(
-          "INSERT INTO work_requests (id, user_id, number, asset_id, title, title_key, description, location, urgency, status, requested_by, requested_via, work_order_id, decision_note, decided_by, decided_at, version, created_at, updated_at) VALUES (?, ?, ?, NULL, 'Leak', 'leak', '', '', 'normal', ?, NULL, 'session', NULL, ?, NULL, ?, 1, ?, ?)"
-        )
-        .run(
-          randomUUID(),
-          fixture.alice.id,
-          number,
-          decidedAt ? 'declined' : 'open',
-          decidedAt ? 'Duplicate' : '',
-          decidedAt,
-          createdAt,
-          decidedAt ?? createdAt
-        );
-    };
-    request(t('10-01T00:00'), t('10-01T12:00'));
-    request(t('10-02T00:00'), t('10-05T00:00'));
-    request(t('10-30T00:00'), null);
-    request(t('10-28T00:00'), t('11-01T00:00'));
-    const card = october();
-    expect(metric(card, 'requestResponse')).toMatchObject({
-      value: 42,
-      previous: null,
-      status: 'watch',
+  it('times responses by the first start and judges them by their targets', () => {
+    // Responded in 2 hours against a 4-hour target.
+    order({
+      createdAt: t('10-03T00:00'),
+      startedAt: t('10-03T02:00'),
+      responseDueAt: t('10-03T04:00'),
     });
-    expect(facts(card, 'requestResponse')).toEqual({
-      decided: 2,
-      medianHours: 42,
-      waiting: 2,
+    // Responded in 10 hours against the same target: a breach.
+    order({
+      createdAt: t('10-10T00:00'),
+      startedAt: t('10-10T10:00'),
+      responseDueAt: t('10-10T04:00'),
+    });
+    // Unclassified work runs the clock too; this priority had no target.
+    order({
+      type: null,
+      createdAt: t('10-20T00:00'),
+      startedAt: t('10-20T06:00'),
+    });
+    // Breached in September, first started in October, then reopened.
+    order({
+      createdAt: t('09-28T00:00'),
+      respondedAt: t('10-01T00:00'),
+      responseDueAt: t('09-28T04:00'),
+      responseBreachedAt: t('09-28T04:00'),
+    });
+    // Planned work runs no clock; work started after the period counts in its own.
+    order({
+      type: 'preventive',
+      createdAt: t('10-01T00:00'),
+      startedAt: t('10-05T00:00'),
+    });
+    order({ createdAt: t('10-30T00:00'), startedAt: t('11-01T00:00') });
+    order({
+      createdAt: t('09-01T00:00'),
+      startedAt: t('09-01T01:00'),
+      responseDueAt: t('09-01T02:00'),
+    });
+    const card = october();
+    expect(metric(card, 'responseTime')).toMatchObject({
+      value: 22.5,
+      previous: 1,
+      trend: 'up',
+      improving: false,
+      status: 'off-target',
+      note: null,
+    });
+    expect(facts(card, 'responseTime')).toEqual({
+      started: 4,
+      medianHours: 8,
+      measured: 3,
+      withinTargetPercent: 33.33,
+    });
+    expect(metric(card, 'responseTime').facts[3].previous).toBe(100);
+  });
+
+  it('cannot judge response time without service-level targets', () => {
+    order({ createdAt: t('10-03T00:00'), startedAt: t('10-03T05:00') });
+    expect(metric(october(), 'responseTime')).toMatchObject({
+      value: 5,
+      status: 'no-data',
+      note: 'None of this work had a service-level target for its priority to judge it by.',
     });
   });
 });

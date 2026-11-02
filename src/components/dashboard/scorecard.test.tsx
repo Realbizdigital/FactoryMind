@@ -77,6 +77,14 @@ const values: Partial<Record<MetricKey, Partial<ScorecardMetric>>> = {
     trend: 'flat',
     status: 'on-target',
   },
+  responseTime: {
+    value: 3.5,
+    previous: 5,
+    change: -1.5,
+    trend: 'down',
+    improving: true,
+    status: 'watch',
+  },
   mttr: {
     value: 4,
     previous: 5,
@@ -118,7 +126,7 @@ const card: MaintenanceScorecard = {
     periodEnd: '2026-10-01T00:00:00.000Z',
     partial: false,
   },
-  summary: { onTarget: 2, watch: 1, offTarget: 2, noData: 9 },
+  summary: { onTarget: 2, watch: 2, offTarget: 2, noData: 8 },
   metrics: (Object.keys(scorecardMetrics) as MetricKey[]).map((key) =>
     metric(key, values[key])
   ),
@@ -154,7 +162,7 @@ it('shows each metric by group with its value, trend, target and status', async 
   vi.mocked(apiRequest).mockResolvedValue(card as never);
   render(<Scorecard />);
   expect(await screen.findByRole('status')).toHaveTextContent(
-    'October 2026 compared with September 2026. 2 on target, 1 to watch, 2 off target and 9 without data.'
+    'October 2026 compared with September 2026. 2 on target, 2 to watch, 2 off target and 8 without data.'
   );
   expect(requested().pathname).toBe('/reports/scorecard');
   expect(requested().searchParams.get('period')).toBe('month');
@@ -174,6 +182,9 @@ it('shows each metric by group with its value, trend, target and status', async 
       'Planned labor hours: 9 h (previous 14.5 h).'
   );
   expect(row('Backlog')).toContain('3.1 weeks3.1 weeksFlat2 weeks to 4 weeks');
+  expect(row('Response time')).toContain(
+    '3.5 h5 hDown 1.5 h, better90% within their service-level target or moreWatch'
+  );
   expect(row('Mean time to repair')).toContain(
     'Down 1 h, betterNo more than 5% above the previous period'
   );

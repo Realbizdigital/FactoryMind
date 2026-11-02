@@ -64,6 +64,8 @@ function formatValue(value: number | null, unit: MetricUnit) {
 /** The good range of a target band in words. */
 function targetText(target: TargetBand, unit: MetricUnit) {
   const { min, max } = target.good;
+  if (target.measure === 'targets')
+    return `${formatValue(min, 'percent')} within their service-level target or more`;
   if (target.measure === 'change') {
     if (target.better === 'lower')
       return `No more than ${max}% above the previous period`;

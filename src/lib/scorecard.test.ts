@@ -199,6 +199,18 @@ describe('target bands and trends', () => {
     expect(percentChange(-5, -10)).toBe(50);
   });
 
+  it('judges response time by the share that met its service-level target', () => {
+    const response: TargetBand = scorecardMetrics.responseTime.target;
+    expect(
+      [100, 90, 85, 80, 79.9].map((v) => assess(response, 30, 2, v))
+    ).toEqual(['on-target', 'on-target', 'watch', 'watch', 'off-target']);
+    // Hours without a target, or no response at all, cannot be judged.
+    expect(assess(response, 3, 2)).toBe('no-data');
+    expect(assess(response, null, 2, 100)).toBe('no-data');
+    // Faster responses are better whatever the share.
+    expect(improving(response, 2, 3)).toBe(true);
+  });
+
   it('treats changes within 1% as flat', () => {
     expect(trendOf(100.5, 100)).toBe('flat');
     expect(trendOf(102, 100)).toBe('up');
@@ -226,27 +238,64 @@ describe('target bands and trends', () => {
 });
 
 describe('work classification', () => {
-  const raised = '2026-10-01T08:00:00.000Z';
+  // Week 41 of 2026 runs from Monday 5 October to Sunday 11 October.
+  const began = '2026-10-07T08:00:00.000Z';
   const order = (
     maintenanceType: string | null,
-    beganAt: string | null,
+    scheduledWeek: string | null,
+    estimatedHours: number | null = 4,
     fromPlan = false
-  ) => classifyWork({ maintenanceType, fromPlan, createdAt: raised, beganAt });
+  ) =>
+    classifyWork({
+      maintenanceType,
+      fromPlan,
+      estimatedHours,
+      scheduledWeek,
+      beganAt: began,
+    });
 
   it('counts preventive work, inspections and plan work as planned', () => {
-    expect(order('preventive', raised)).toBe('planned');
-    expect(order('inspection', null)).toBe('planned');
-    expect(order('corrective', raised, true)).toBe('planned');
-    expect(order(null, null, true)).toBe('planned');
+    expect(order('preventive', null, null)).toBe('planned');
+    expect(order('inspection', '2026-W45', null)).toBe('planned');
+    expect(order('corrective', null, null, true)).toBe('planned');
+    expect(order(null, null, null, true)).toBe('planned');
   });
 
-  it('counts corrective work begun within a day as reactive', () => {
-    expect(order('corrective', '2026-10-02T07:59:59.999Z')).toBe('reactive');
-    expect(order('corrective', '2026-10-02T08:00:00.000Z')).toBe('planned');
-    // Labor backdated before the order was raised still broke in.
-    expect(order('corrective', '2026-09-30T00:00:00.000Z')).toBe('reactive');
-    expect(order('corrective', null)).toBe('planned');
-    expect(order(null, raised)).toBe('unclassified');
+  it('counts estimated work on the schedule of the week it began in as planned', () => {
+    expect(order('corrective', '2026-W41')).toBe('planned');
+    // Carried over from an earlier week: still scheduled work, done late.
+    expect(order('corrective', '2026-W39')).toBe('planned');
+    expect(order(null, '2026-W41')).toBe('planned');
+    // Begun at the first instant of its week.
+    expect(
+      classifyWork({
+        maintenanceType: 'corrective',
+        fromPlan: false,
+        estimatedHours: 1,
+        scheduledWeek: '2026-W41',
+        beganAt: '2026-10-05T00:00:00.000Z',
+      })
+    ).toBe('planned');
+  });
+
+  it('counts work that broke into the weekly schedule as reactive', () => {
+    expect(order('corrective', null)).toBe('reactive');
+    expect(order(null, null, null)).toBe('reactive');
+    // Scheduled for a later week but begun now.
+    expect(order('corrective', '2026-W42')).toBe('reactive');
+    expect(
+      classifyWork({
+        maintenanceType: 'corrective',
+        fromPlan: false,
+        estimatedHours: 1,
+        scheduledWeek: '2026-W41',
+        beganAt: '2026-10-04T23:59:59.999Z',
+      })
+    ).toBe('reactive');
+  });
+
+  it('leaves scheduled work without an estimate out of both', () => {
+    expect(order('corrective', '2026-W41', null)).toBe('unestimated');
   });
 });
 

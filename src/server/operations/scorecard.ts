@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
+import { addWeeks, isoWeekOf, weekStart } from '@/lib/iso-week';
 import { combineRuns } from '@/lib/oee';
 import {
   assess,
@@ -23,6 +24,7 @@ import { ApiError } from '../errors';
 import { consumeLimits } from '../rate-limit';
 import { bookedCosts, type BookedCost } from './costs';
 import { correctiveReliability } from './reliability';
+import { slaFromRow } from './sla';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -89,6 +91,8 @@ type Reading = {
   facts: Record<string, number | null>;
   /** Why the value is missing. */
   note?: string;
+  /** For bands on targets: the percentage of the work measured that met its target. */
+  withinTarget?: number | null;
 };
 type Readings = Record<MetricKey, Reading>;
 
@@ -99,7 +103,11 @@ const FACTS: Record<MetricKey, [string, string, MetricUnit][]> = {
   ],
   reactiveWork: [
     ['reactiveHours', 'Reactive labor hours', 'hours'],
-    ['unclassifiedHours', 'Hours on unclassified work', 'hours'],
+    [
+      'unestimatedHours',
+      'Hours on scheduled work without an estimate',
+      'hours',
+    ],
   ],
   pmCompliance: [
     ['onTime', 'On time', 'count'],
@@ -107,21 +115,25 @@ const FACTS: Record<MetricKey, [string, string, MetricUnit][]> = {
     ['pending', 'Open, still within the allowance', 'count'],
   ],
   scheduleCompliance: [
-    ['onTime', 'On time', 'count'],
+    ['onTime', 'Completed in their week', 'count'],
     ['late', 'Late or missed', 'count'],
+    ['pending', 'Open, week still running', 'count'],
   ],
   backlogWeeks: [
     ['openOrders', 'Open at the end of the period', 'count'],
-    ['completedPerWeek', 'Completed per week', 'count'],
+    ['estimatedHours', 'Their estimated hours', 'hours'],
+    ['unestimated', 'Open without an estimate', 'count'],
+    ['crewHours', 'Crew hours a week', 'hours'],
   ],
   backlogAge: [
     ['oldestDays', 'Oldest open order', 'days'],
     ['olderThan30Days', 'Open longer than 30 days', 'count'],
   ],
-  requestResponse: [
-    ['decided', 'Requests decided', 'count'],
+  responseTime: [
+    ['started', 'Orders started', 'count'],
     ['medianHours', 'Median response', 'hours'],
-    ['waiting', 'Waiting at the end of the period', 'count'],
+    ['measured', 'With a response target', 'count'],
+    ['withinTargetPercent', 'Within their target', 'percent'],
   ],
   mttr: [
     ['repairs', 'Repairs completed', 'count'],
@@ -155,6 +167,9 @@ const FACTS: Record<MetricKey, [string, string, MetricUnit][]> = {
 // Said of a band on the change when the previous figure is missing or zero.
 const NO_COMPARISON =
   'The target is a change from the previous period, which had nothing to compare with.';
+// Said of a band on targets when none of the work measured had one.
+const NO_TARGETS =
+  'None of this work had a service-level target for its priority to judge it by.';
 
 const round = (value: number | null) =>
   value === null ? null : Math.round(value * 100) / 100;
@@ -185,32 +200,38 @@ function reading(
     ...(value === null ? { note } : {}),
   };
 }
+const text = (value: unknown) => (value === null ? null : String(value));
 
-/** Labor hours on planned, reactive and unclassified work, by when work began. */
+/**
+ * Labor hours on planned, reactive and other work, by whether each order was on the
+ * weekly schedule when its work began.
+ */
 function workMix(db: DatabaseSync, userId: string, span: Span) {
   const rows = db
     .prepare(
-      'SELECT w.maintenance_type, w.created_at, w.started_at, w.schedule_id IS NOT NULL OR w.meter_plan_id IS NOT NULL AS from_plan, (SELECT min(f.performed_at) FROM labor_entries f WHERE f.user_id = w.user_id AND f.work_order_id = w.id) AS first_labor, sum(l.hours) AS hours FROM labor_entries l JOIN work_orders w ON w.id = l.work_order_id AND w.user_id = l.user_id WHERE l.user_id = ? AND l.performed_at >= ? AND l.performed_at <= ? GROUP BY w.id'
+      'SELECT w.maintenance_type, w.estimated_hours, w.scheduled_week, w.sla_responded_at, w.schedule_id IS NOT NULL OR w.meter_plan_id IS NOT NULL AS from_plan, (SELECT min(f.performed_at) FROM labor_entries f WHERE f.user_id = w.user_id AND f.work_order_id = w.id) AS first_labor, sum(l.hours) AS hours FROM labor_entries l JOIN work_orders w ON w.id = l.work_order_id AND w.user_id = l.user_id WHERE l.user_id = ? AND l.performed_at >= ? AND l.performed_at <= ? GROUP BY w.id'
     )
     .all(userId, span.since, span.until);
-  const hours = { planned: 0, reactive: 0, unclassified: 0 };
+  const hours = { planned: 0, reactive: 0, unestimated: 0 };
   for (const row of rows) {
-    // Work began at the earlier of the move to in progress and the first labor booked.
+    // Work began at the earlier of its first start, which reopening does not erase, and
+    // the first labor booked.
     const firstLabor = String(row.first_labor);
-    const began =
-      row.started_at !== null && String(row.started_at) < firstLabor
-        ? String(row.started_at)
-        : firstLabor;
+    const firstStart = text(row.sla_responded_at);
     const kind = classifyWork({
-      maintenanceType:
-        row.maintenance_type === null ? null : String(row.maintenance_type),
+      maintenanceType: text(row.maintenance_type),
       fromPlan: Number(row.from_plan) === 1,
-      createdAt: String(row.created_at),
-      beganAt: began,
+      estimatedHours:
+        row.estimated_hours === null ? null : Number(row.estimated_hours),
+      scheduledWeek: text(row.scheduled_week),
+      beganAt:
+        firstStart !== null && firstStart < firstLabor
+          ? firstStart
+          : firstLabor,
     });
     hours[kind] += Number(row.hours);
   }
-  const total = hours.planned + hours.reactive + hours.unclassified;
+  const total = hours.planned + hours.reactive + hours.unestimated;
   const empty = 'No labor was booked in this period.';
   return {
     plannedWork: reading(
@@ -220,17 +241,66 @@ function workMix(db: DatabaseSync, userId: string, span: Span) {
     ),
     reactiveWork: reading(
       percent(hours.reactive, total),
-      { reactiveHours: hours.reactive, unclassifiedHours: hours.unclassified },
+      { reactiveHours: hours.reactive, unestimatedHours: hours.unestimated },
       empty
     ),
   };
 }
 
+/** The ISO weeks that begin in the window; a quarter has at most 14. */
+function weeksBeginning(span: Span) {
+  const weeks: string[] = [];
+  let week = isoWeekOf(span.from);
+  if (weekStart(week)! < span.from) week = addWeeks(week, 1);
+  for (; weekStart(week)! <= span.to; week = addWeeks(week, 1))
+    weeks.push(week);
+  return weeks;
+}
+
 /**
- * PM compliance and schedule compliance of the orders due in the window, judged now: an
+ * Schedule compliance of the orders scheduled for the weeks that begin in the window,
+ * judged now: an open order counts as missed once its week has ended.
+ */
+function scheduleCompliance(
+  db: DatabaseSync,
+  userId: string,
+  span: Span,
+  now: number
+) {
+  const weeks = weeksBeginning(span);
+  const rows = weeks.length
+    ? db
+        .prepare(
+          `SELECT scheduled_week, completed_at FROM work_orders WHERE user_id = ? AND status != 'cancelled' AND scheduled_week IN (${weeks.map(() => '?').join(', ')})`
+        )
+        .all(userId, ...weeks)
+    : [];
+  const counts = { onTime: 0, late: 0, pending: 0 };
+  for (const row of rows) {
+    const weekEnd = weekStart(String(row.scheduled_week))! + WEEK;
+    if (row.completed_at !== null)
+      counts[
+        Date.parse(String(row.completed_at)) < weekEnd ? 'onTime' : 'late'
+      ]++;
+    else counts[weekEnd <= now ? 'late' : 'pending']++;
+  }
+  return reading(
+    percent(counts.onTime, counts.onTime + counts.late),
+    counts,
+    'No work order was scheduled for a week beginning in this period, or every one is still within its week.'
+  );
+}
+
+/**
+ * PM compliance of the preventive and inspection orders due in the window, judged now: an
  * open order counts as missed once its allowance has passed.
  */
-function compliance(db: DatabaseSync, userId: string, span: Span, now: number) {
+function pmCompliance(
+  db: DatabaseSync,
+  userId: string,
+  span: Span,
+  now: number
+) {
   const planned = db
     .prepare(
       "SELECT w.due_at, w.completed_at, s.interval_days FROM work_orders w LEFT JOIN maintenance_schedules s ON s.id = w.schedule_id AND s.user_id = w.user_id WHERE w.user_id = ? AND w.status != 'cancelled' AND w.maintenance_type IN ('preventive','inspection') AND w.due_at >= ? AND w.due_at <= ?"
@@ -249,52 +319,44 @@ function compliance(db: DatabaseSync, userId: string, span: Span, now: number) {
       ]++;
     else pm[deadline < now ? 'late' : 'pending']++;
   }
-  const scheduled = db
-    .prepare(
-      "SELECT count(*) FILTER (WHERE completed_at <= due_at) AS on_time, count(*) FILTER (WHERE completed_at > due_at OR (completed_at IS NULL AND due_at < ?)) AS late FROM work_orders WHERE user_id = ? AND status != 'cancelled' AND due_at >= ? AND due_at <= ?"
-    )
-    .get(new Date(now).toISOString(), userId, span.since, span.until)!;
-  const onTime = Number(scheduled.on_time);
-  const late = Number(scheduled.late);
-  return {
-    pmCompliance: reading(
-      percent(pm.onTime, pm.onTime + pm.late),
-      pm,
-      'No preventive work or inspection was due in this period, or what was due is still within its allowance.'
-    ),
-    scheduleCompliance: reading(
-      percent(onTime, onTime + late),
-      { onTime, late },
-      'No work order with a due date was due in this period.'
-    ),
-  };
+  return reading(
+    percent(pm.onTime, pm.onTime + pm.late),
+    pm,
+    'No preventive work or inspection was due in this period, or what was due is still within its allowance.'
+  );
 }
 
 /**
- * Work orders open or in progress at the end of the window, measured against the pace of
- * completion during it. Orders completed or cancelled later were still open then.
+ * Work orders open or in progress at the end of the window: their estimated hours against
+ * the weekly hours of the crew, and their age. Orders completed or cancelled later were
+ * still open then. The crew is the technicians active now, with their current hours.
  */
 function backlog(db: DatabaseSync, userId: string, span: Span) {
   const end = span.until;
   const open = db
     .prepare(
-      "SELECT count(*) AS orders, avg(julianday(?) - julianday(created_at)) AS mean_days, max(julianday(?) - julianday(created_at)) AS oldest_days, count(*) FILTER (WHERE julianday(?) - julianday(created_at) > 30) AS old FROM work_orders WHERE user_id = ? AND created_at <= ? AND (status IN ('open','in_progress') OR (status = 'completed' AND completed_at > ?) OR (status = 'cancelled' AND updated_at > ?))"
+      "SELECT count(*) AS orders, coalesce(sum(estimated_hours), 0) AS hours, count(*) FILTER (WHERE estimated_hours IS NULL) AS unestimated, avg(julianday(?) - julianday(created_at)) AS mean_days, max(julianday(?) - julianday(created_at)) AS oldest_days, count(*) FILTER (WHERE julianday(?) - julianday(created_at) > 30) AS old FROM work_orders WHERE user_id = ? AND created_at <= ? AND (status IN ('open','in_progress') OR (status = 'completed' AND completed_at > ?) OR (status = 'cancelled' AND updated_at > ?))"
     )
     .get(end, end, end, userId, end, end, end)!;
-  const completed = Number(
+  const crewHours = Number(
     db
       .prepare(
-        'SELECT count(*) AS total FROM work_orders WHERE user_id = ? AND completed_at >= ? AND completed_at <= ?'
+        'SELECT coalesce(sum(weekly_hours), 0) AS hours FROM technicians WHERE user_id = ? AND active = 1'
       )
-      .get(userId, span.since, span.until)!.total
+      .get(userId)!.hours
   );
   const orders = Number(open.orders);
-  const pace = completed / ((span.to - span.from + 1) / WEEK);
+  const hours = Number(open.hours);
+  const unestimated = Number(open.unestimated);
   return {
     backlogWeeks: reading(
-      completed ? orders / pace : null,
-      { openOrders: orders, completedPerWeek: pace },
-      'No work order was completed in this period, so there is no pace to measure the backlog by.'
+      crewHours > 0 && (unestimated < orders || orders === 0)
+        ? hours / crewHours
+        : null,
+      { openOrders: orders, estimatedHours: hours, unestimated, crewHours },
+      crewHours > 0
+        ? 'None of the work orders open at the end of this period has an estimate.'
+        : 'No active technician has weekly hours, so there is no crew to measure the backlog against.'
     ),
     backlogAge: reading(
       orders ? Number(open.mean_days) : null,
@@ -307,25 +369,46 @@ function backlog(db: DatabaseSync, userId: string, span: Span) {
   };
 }
 
-function requestResponse(db: DatabaseSync, userId: string, span: Span) {
-  const hours = db
+/**
+ * Hours from opening to first start of the reactive work first started in the window, as
+ * the service-level response clock records them, and how many of those that ran the
+ * clock met their priority's target.
+ */
+function responseTime(
+  db: DatabaseSync,
+  userId: string,
+  span: Span,
+  now: number
+): Reading {
+  const rows = db
     .prepare(
-      'SELECT (julianday(decided_at) - julianday(created_at)) * 24 AS hours FROM work_requests WHERE user_id = ? AND decided_at >= ? AND decided_at <= ?'
+      "SELECT created_at, status, sla_response_due_at, sla_responded_at, sla_response_breached_at, sla_resolution_due_at, sla_resolved_at, sla_resolution_breached_at FROM work_orders WHERE user_id = ? AND (maintenance_type IS NULL OR maintenance_type = 'corrective') AND sla_responded_at >= ? AND sla_responded_at <= ?"
     )
-    .all(userId, span.since, span.until)
-    .map((row) => Number(row.hours));
-  const waiting = Number(
-    db
-      .prepare(
-        "SELECT count(*) AS total FROM work_requests WHERE user_id = ? AND created_at <= ? AND (status = 'open' OR decided_at > ?)"
-      )
-      .get(userId, span.until, span.until)!.total
+    .all(userId, span.since, span.until);
+  const hours = rows.map(
+    (row) =>
+      (Date.parse(String(row.sla_responded_at)) -
+        Date.parse(String(row.created_at))) /
+      HOUR
   );
-  return reading(
-    mean(hours),
-    { decided: hours.length, medianHours: median(hours), waiting },
-    'No work request was decided in this period.'
-  );
+  const states = rows
+    .map((row) => slaFromRow(row, now).response?.state)
+    .filter((state) => state !== undefined);
+  const met = states.filter((state) => state === 'met').length;
+  const withinTarget = percent(met, states.length);
+  return {
+    ...reading(
+      mean(hours),
+      {
+        started: rows.length,
+        medianHours: median(hours),
+        measured: states.length,
+        withinTargetPercent: withinTarget,
+      },
+      'No corrective or unclassified work order was first started in this period.'
+    ),
+    withinTarget: round(withinTarget),
+  };
 }
 
 /** MTTR and MTBF exactly as the reliability report defines them for the same window. */
@@ -476,9 +559,10 @@ function measure(
   return {
     readings: {
       ...workMix(db, userId, span),
-      ...compliance(db, userId, span, now),
+      pmCompliance: pmCompliance(db, userId, span, now),
+      scheduleCompliance: scheduleCompliance(db, userId, span, now),
       ...backlog(db, userId, span),
-      requestResponse: requestResponse(db, userId, span),
+      responseTime: responseTime(db, userId, span, now),
       ...reliability(db, userId, span),
       oee: oee(db, userId, span),
       maintenanceCost: cost(costs),
@@ -495,7 +579,12 @@ function metric(
 ): ScorecardMetric {
   const definition = scorecardMetrics[key];
   const target: TargetBand = definition.target;
-  const status = assess(target, current.value, previous.value);
+  const status = assess(
+    target,
+    current.value,
+    previous.value,
+    current.withinTarget ?? null
+  );
   return {
     key,
     name: definition.name,
@@ -513,7 +602,13 @@ function metric(
     trend: trendOf(current.value, previous.value),
     improving: improving(target, current.value, previous.value),
     status,
-    note: current.note ?? (status === 'no-data' ? NO_COMPARISON : null),
+    note:
+      current.note ??
+      (status !== 'no-data'
+        ? null
+        : target.measure === 'targets'
+          ? NO_TARGETS
+          : NO_COMPARISON),
     facts: FACTS[key].map(([fact, label, unit]) => ({
       key: fact,
       label,

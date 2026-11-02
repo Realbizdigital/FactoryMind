@@ -1,3 +1,5 @@
+import { weekStart } from './iso-week';
+
 /**
  * Reporting periods, target bands and trends for the maintenance KPI scorecard.
  *
@@ -111,14 +113,16 @@ export function recentPeriods(
 
 export type Range = { min: number | null; max: number | null };
 /**
- * Where a metric should be. `measure` says whether the ranges apply to the value itself
- * or to its percentage change from the previous period, for metrics such as repair time
- * whose right level depends on the equipment. Values in `good` are on target, values in
- * `watch` (which contains `good`) need watching, anything else is off target.
+ * Where a metric should be. `measure` says what the ranges apply to: the value itself;
+ * its percentage change from the previous period, for metrics such as repair time whose
+ * right level depends on the equipment; or, for `targets`, the percentage of the work
+ * measured that met its priority's service-level target. Values in `good` are on target,
+ * values in `watch` (which contains `good`) need watching, anything else is off target.
+ * `better` is always the direction of the value.
  */
 export type TargetBand = {
   better: 'higher' | 'lower' | 'within';
-  measure: 'value' | 'change';
+  measure: 'value' | 'change' | 'targets';
   good: Range;
   watch: Range;
   /** Where the band comes from. */
@@ -137,13 +141,24 @@ export function percentChange(value: number | null, previous: number | null) {
   return ((value - previous) / Math.abs(previous)) * 100;
 }
 
+/**
+ * A metric's status. `withinTarget` is the percentage of its work that met its
+ * service-level target, which a band on `targets` judges; null when none had a target.
+ */
 export function assess(
   band: TargetBand,
   value: number | null,
-  previous: number | null
+  previous: number | null,
+  withinTarget: number | null = null
 ): MetricStatus {
   const measured =
-    band.measure === 'value' ? value : percentChange(value, previous);
+    value === null
+      ? null
+      : band.measure === 'value'
+        ? value
+        : band.measure === 'change'
+          ? percentChange(value, previous)
+          : withinTarget;
   if (measured === null) return 'no-data';
   if (inside(measured, band.good)) return 'on-target';
   return inside(measured, band.watch) ? 'watch' : 'off-target';
@@ -186,23 +201,24 @@ export function improving(
   return after === before ? null : after < before;
 }
 
-/** Corrective work started this soon after it was raised broke into the plan. */
-export const REACTIVE_WITHIN_HOURS = 24;
 /** A PM is on time up to this share of its interval after the due date. */
 export const COMPLIANCE_WINDOW_SHARE = 0.1;
 
-export type WorkClass = 'planned' | 'reactive' | 'unclassified';
+export type WorkClass = 'planned' | 'reactive' | 'unestimated';
 /**
  * Classify work for the planned and reactive work percentages. Preventive work,
- * inspections and work from a schedule or meter plan are planned; corrective work is
- * reactive when it began within a day of being raised, when there was no time to plan
- * it, and planned otherwise. Unclassified orders are neither.
+ * inspections and work from a schedule or meter plan are planned by their plan. Other
+ * work is planned when it carries an estimate and was scheduled for the week it began in
+ * or an earlier one, so it was on the weekly schedule when it began. Work that was not,
+ * because it has no scheduled week or was scheduled for a later one, broke into the
+ * schedule and is reactive. Scheduled work without an estimate is neither.
  */
 export function classifyWork(order: {
   maintenanceType: string | null;
   fromPlan: boolean;
-  createdAt: string;
-  beganAt: string | null;
+  estimatedHours: number | null;
+  scheduledWeek: string | null;
+  beganAt: string;
 }): WorkClass {
   if (
     order.fromPlan ||
@@ -210,12 +226,11 @@ export function classifyWork(order: {
     order.maintenanceType === 'inspection'
   )
     return 'planned';
-  if (order.maintenanceType !== 'corrective') return 'unclassified';
-  return order.beganAt !== null &&
-    Date.parse(order.beganAt) - Date.parse(order.createdAt) <
-      REACTIVE_WITHIN_HOURS * 3600000
-    ? 'reactive'
-    : 'planned';
+  const weekBegins =
+    order.scheduledWeek === null ? null : weekStart(order.scheduledWeek);
+  if (weekBegins === null || weekBegins > Date.parse(order.beganAt))
+    return 'reactive';
+  return order.estimatedHours === null ? 'unestimated' : 'planned';
 }
 
 export type MetricUnit =
@@ -253,6 +268,14 @@ const stable = (basis: string) =>
     basis,
   }) satisfies TargetBand;
 const BENCHMARK = 'Commonly cited best-practice level; set your own.';
+const withinTargets = (good: number, watch: number, basis: string) =>
+  ({
+    better: 'lower',
+    measure: 'targets',
+    good: { min: good, max: null },
+    watch: { min: watch, max: null },
+    basis,
+  }) satisfies TargetBand;
 
 /** Every scorecard metric in display order, with its definition and target band. */
 export const scorecardMetrics = {
@@ -262,7 +285,7 @@ export const scorecardMetrics = {
     unit: 'percent',
     reference: 'SMRP planned work',
     definition:
-      'Labor hours booked in the period on planned work, as a percentage of all maintenance labor hours. Work is planned when it is preventive or an inspection, came from a schedule or meter plan, or is corrective work raised at least a day before it began.',
+      'Labor hours booked in the period on planned work, as a percentage of all maintenance labor hours. Work is planned when it is preventive or an inspection, came from a schedule or meter plan, or carries an estimate and was scheduled for the week it began in or an earlier one.',
     target: percentAbove(85, 70, BENCHMARK),
   },
   reactiveWork: {
@@ -271,7 +294,7 @@ export const scorecardMetrics = {
     unit: 'percent',
     reference: 'SMRP reactive work',
     definition:
-      'Labor hours booked in the period on corrective work that began within a day of being raised, as a percentage of all maintenance labor hours: work that broke into the plan.',
+      'Labor hours booked in the period on corrective and unclassified work that broke into the weekly schedule, because it had no scheduled week or was scheduled for a later one when it began, as a percentage of all maintenance labor hours.',
     target: atMost(10, 20, BENCHMARK),
   },
   pmCompliance: {
@@ -289,16 +312,16 @@ export const scorecardMetrics = {
     unit: 'percent',
     reference: 'SMRP schedule compliance (work orders)',
     definition:
-      'Work orders of any type due in the period that were completed by their due date, as a percentage of those due. Cancelled orders and orders without a due date are left out.',
+      'Work orders scheduled for a week beginning in the period that were completed by the end of that week, as a percentage of those scheduled. Cancelled orders, and open ones whose week is still running, are left out.',
     target: percentAbove(90, 80, BENCHMARK),
   },
   backlogWeeks: {
     name: 'Backlog',
     group: 'work',
     unit: 'weeks',
-    reference: 'SMRP backlog, counted in work orders',
+    reference: 'SMRP backlog, in crew-weeks',
     definition:
-      'Open and in-progress work orders at the end of the period divided by the work orders completed per week during it: weeks of work at the current pace.',
+      'Estimated hours of the work orders open or in progress at the end of the period divided by the weekly hours of the active technicians: weeks of work for the crew.',
     target: {
       better: 'within',
       measure: 'value',
@@ -321,17 +344,17 @@ export const scorecardMetrics = {
       'FactoryMind default, in line with a backlog of up to four weeks.'
     ),
   },
-  requestResponse: {
-    name: 'Work request response',
+  responseTime: {
+    name: 'Response time',
     group: 'work',
     unit: 'hours',
     reference: null,
     definition:
-      'Mean hours from a work request being reported to its acceptance or decline, for requests decided in the period.',
-    target: atMost(
-      24,
-      72,
-      'FactoryMind default: decide on a request within a day.'
+      'Mean hours from corrective and unclassified work orders being opened to their first start, for orders first started in the period: the service-level response clock, which keeps the first start when work is reopened.',
+    target: withinTargets(
+      90,
+      80,
+      "Share of those responses within their priority's response target; FactoryMind default of nine in ten."
     ),
   },
   mttr: {

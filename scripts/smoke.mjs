@@ -1012,6 +1012,17 @@ try {
   assert.equal(compliance.response.met, 1);
   assert.equal(compliance.response.compliancePercent, 100);
   assert.equal(compliance.resolution.running, 1);
+  // The scorecard times the same response by its first start against the target.
+  const responseTime = kpi(
+    (await request('/reports/scorecard')).data,
+    'responseTime'
+  );
+  assert.equal(responseTime.status, 'on-target');
+  assert.equal(
+    responseTime.facts.find((fact) => fact.key === 'withinTargetPercent')
+      .current,
+    100
+  );
   // Lockout/tagout: work on a press with an isolation procedure starts only under a
   // permit with every point applied and verified, and completes once it is closed.
   const smokePress = await request('/assets', {
