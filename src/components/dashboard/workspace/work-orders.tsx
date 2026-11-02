@@ -21,6 +21,7 @@ import { OrderCostsPanel } from './order-costs';
 import { OrderChecklistPanel } from './order-checklist';
 import { FailureReportPanel } from './failure-report';
 import { PermitPanel } from './isolation';
+import { ClassBadge } from './criticality';
 import {
   AssignmentPanel,
   assignmentSummary,
@@ -73,7 +74,8 @@ export function OrdersSection({
                   title: data.get('title'),
                   description: data.get('description'),
                   assetId: data.get('assetId') || null,
-                  priority: data.get('priority'),
+                  // Left out, the server takes the asset's criticality class.
+                  priority: data.get('priority') || undefined,
                   maintenanceType: data.get('maintenanceType') || null,
                   dueAt: data.get('dueAt')
                     ? new Date(String(data.get('dueAt'))).toISOString()
@@ -109,8 +111,9 @@ export function OrdersSection({
               id="order-priority"
               name="priority"
               className={selectClass}
-              defaultValue="medium"
+              defaultValue=""
             >
+              <option value="">From the asset&apos;s criticality</option>
               {['low', 'medium', 'high', 'critical'].map((priority) => (
                 <option key={priority}>{priority}</option>
               ))}
@@ -202,7 +205,10 @@ export function OrdersSection({
         <ul className="space-y-2">
           {orders.map((order) => (
             <li key={order.id} className="space-y-2 rounded border p-3">
-              <p className="font-medium">{order.title}</p>
+              <p className="flex flex-wrap items-center gap-2 font-medium">
+                {order.title}
+                <ClassBadge riskClass={order.assetRiskClass ?? null} />
+              </p>
               <p className="text-sm">
                 {order.priority} priority - {order.status}
                 {order.maintenanceType ? ` - ${order.maintenanceType}` : ''}

@@ -120,7 +120,11 @@ export function PermitDocument({ id }: { id: string }) {
       </header>
       <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
         <dt className="font-medium">Equipment</dt>
-        <dd>{permit.assetName}</dd>
+        <dd>
+          {permit.assetName}
+          {permit.riskClass &&
+            `, criticality class ${permit.riskClass} when issued`}
+        </dd>
         <dt className="font-medium">Work</dt>
         <dd>{permit.workOrderTitle}</dd>
         <dt className="font-medium">Issued</dt>

@@ -22,6 +22,7 @@ import { MyWorkSection } from './workspace/my-work';
 import { CapacitySection } from './workspace/capacity';
 import { SlaComplianceSection, SlaTargetsSection } from './workspace/sla';
 import { PermitsInForceSection } from './workspace/isolation';
+import { CriticalitySection } from './workspace/criticality';
 import type { Perform } from './workspace/types';
 
 import { apiRequest, BackendRequestError } from '@/lib/api-client';
@@ -89,6 +90,9 @@ export function ServerWorkspace() {
   >(null);
   const [slaTargets, setSlaTargets] = useState<SlaTarget[]>([]);
   const [permits, setPermits] = useState<Permit[]>([]);
+  const [criticality, setCriticality] = useState<
+    WorkspaceSnapshot['criticality'] | null
+  >(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
@@ -123,6 +127,7 @@ export function ServerWorkspace() {
     setCapacity(snapshot.capacity ?? null);
     setSlaTargets(snapshot.slaTargets?.items ?? []);
     setPermits(snapshot.permits?.items ?? []);
+    setCriticality(snapshot.criticality ?? null);
     setWorkspace(snapshot.workspace);
     setSignedOut(false);
   }, []);
@@ -326,6 +331,7 @@ export function ServerWorkspace() {
             perform={perform}
           />
           <PermitsInForceSection permits={permits} />
+          <CriticalitySection report={criticality} />
           <TechniciansSection
             crafts={crafts}
             technicians={technicians}

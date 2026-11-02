@@ -272,7 +272,9 @@ it('previews levelling, then applies exactly that proposal', async () => {
     body: JSON.stringify({ weeks: 2 }),
   });
   expect(
-    screen.getByText('Swap bearing (high, 7 h): 2026-W44 to 2026-W45')
+    screen.getByText(
+      'Swap bearing (high, class A asset, 7 h): 2026-W44 to 2026-W45'
+    )
   ).toBeVisible();
   expect(
     screen.getByText(

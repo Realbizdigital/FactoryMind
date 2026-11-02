@@ -600,6 +600,7 @@ export function PermitsInForceSection({ permits }: { permits: Permit[] }) {
               <tr>
                 <th scope="col">Permit</th>
                 <th scope="col">Asset</th>
+                <th scope="col">Criticality</th>
                 <th scope="col">Work order</th>
                 <th scope="col">Issued</th>
                 <th scope="col">Isolation</th>
@@ -612,6 +613,11 @@ export function PermitsInForceSection({ permits }: { permits: Permit[] }) {
                     <PrintLink permit={permit} label={permit.number} />
                   </th>
                   <td>{permit.assetName}</td>
+                  <td>
+                    {permit.riskClass
+                      ? `Class ${permit.riskClass}`
+                      : 'Not assessed'}
+                  </td>
                   <td>{permit.workOrderTitle}</td>
                   <td>
                     {permit.issuedByName},{' '}

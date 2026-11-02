@@ -317,6 +317,7 @@ export function CapacitySection({
                 {current.changes.map((change) => (
                   <li key={change.workOrderId} className="break-words">
                     {change.title} ({change.priority},{' '}
+                    {change.riskClass && `class ${change.riskClass} asset, `}
                     {hours(change.estimatedHours)} h):{' '}
                     {change.fromWeek ?? 'no week'} to{' '}
                     {change.toWeek ?? 'no week'}

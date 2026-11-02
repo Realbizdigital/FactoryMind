@@ -613,7 +613,7 @@ it('shows permits in force and gives each role the permit actions its scopes all
   render(<ServerWorkspace />);
   expect(
     await screen.findByRole('table', { name: 'Permits in force' })
-  ).toHaveTextContent('PTW-000001Press 4Change tooling');
+  ).toHaveTextContent('PTW-000001Press 4Not assessedChange tooling');
   await expand('Isolation procedure for Press 4');
   expect(await screen.findByLabelText('Energy type for Press 4')).toBeVisible();
   await expand(
@@ -642,4 +642,82 @@ it('shows permits in force and gives each role the permit actions its scopes all
       )
     ).toBeVisible();
   }
+});
+
+it('shows the risk matrix from the snapshot and lets only planners assess', async () => {
+  const boiler = {
+    id: 'boiler',
+    parentId: null,
+    name: 'Boiler 1',
+    equipmentType: 'Boiler',
+    location: '',
+    status: 'active',
+    criticality: null,
+    version: 1,
+  };
+  const scale = [5, 4, 3, 2, 1];
+  const criticality = {
+    matrix: scale.flatMap((likelihood) =>
+      [1, 2, 3, 4, 5].map((consequence) => ({
+        likelihood,
+        consequence,
+        riskScore: likelihood * consequence,
+        riskClass: 'C',
+        assets: 0,
+      }))
+    ),
+    classes: (['A', 'B', 'C'] as const).map((riskClass, index) => ({
+      riskClass,
+      minimumRisk: [15, 8, 1][index],
+      defaultPriority: ['high', 'medium', 'low'][index],
+      assets: 0,
+      items: [],
+      truncated: false,
+    })),
+    unassessed: {
+      assets: 1,
+      truncated: false,
+      items: [
+        {
+          assetId: 'boiler',
+          name: 'Boiler 1',
+          equipmentType: 'Boiler',
+          status: 'active',
+          consequence: null,
+          likelihood: null,
+          riskScore: null,
+          assessedAt: null,
+        },
+      ],
+    },
+  };
+  const as = (role: string) =>
+    vi.mocked(apiRequest).mockImplementation(async (path) =>
+      path === '/account/workspace'
+        ? ({
+            ...snapshot,
+            workspace: { ownerId: 'alice', ownerName: 'Alice', role },
+            assets: { ...empty, items: [boiler], total: 1 },
+            criticality,
+          } as never)
+        : (empty as never)
+    );
+  as('planner');
+  render(<ServerWorkspace />);
+  expect(
+    await screen.findByRole('table', {
+      name: 'Risk matrix: assets by likelihood and consequence',
+    })
+  ).toBeVisible();
+  expect(screen.getByText('Not assessed (1)')).toBeVisible();
+  expect(
+    screen.getByLabelText('Safety consequence for Boiler 1')
+  ).toBeInTheDocument();
+  cleanup();
+  as('technician');
+  render(<ServerWorkspace />);
+  await screen.findByText('Not assessed (1)');
+  expect(
+    screen.queryByLabelText('Safety consequence for Boiler 1')
+  ).not.toBeInTheDocument();
 });

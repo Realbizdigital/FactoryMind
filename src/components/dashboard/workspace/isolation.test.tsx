@@ -511,7 +511,7 @@ it('lists the permits in force with how far each isolates its asset', () => {
   );
   const rows = screen.getAllByRole('row').slice(1);
   expect(rows[0]).toHaveTextContent(
-    /PTW-000002Press 4Replace dieAlice, .*1 of 2 isolated - not safe to work/
+    /PTW-000002Press 4Not assessedReplace dieAlice, .*1 of 2 isolated - not safe to work/
   );
   expect(rows[1]).toHaveTextContent(/PTW-000003.*1 of 1 isolated$/);
   expect(screen.getByRole('link', { name: 'PTW-000003' })).toHaveAttribute(

@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Perform } from './types';
 import { IsolationProcedurePanel } from './isolation';
+import { ClassBadge, CriticalityPanel } from './criticality';
 const selectClass = 'w-full rounded-md border bg-background p-2 text-sm';
 
 type Node = { asset: Asset; children: Node[] };
@@ -46,7 +47,7 @@ export function AssetsSection({
   perform,
 }: {
   assets: Asset[];
-  /** Edit isolation procedures (assets:write). */
+  /** Assess criticality and edit isolation procedures (assets:write). */
   canManage?: boolean;
   busy: boolean;
   perform: Perform;
@@ -64,6 +65,7 @@ export function AssetsSection({
             {asset.location || 'No location'}
             {node.children.length > 0 && ` - ${node.children.length} below`}
           </span>
+          <ClassBadge riskClass={asset.criticality?.riskClass ?? null} />
           <Label className="sr-only" htmlFor={'parent-' + asset.id}>
             Parent for {asset.name}
           </Label>
@@ -127,6 +129,12 @@ export function AssetsSection({
             ))}
           </select>
         </div>
+        <CriticalityPanel
+          asset={asset}
+          canManage={canManage}
+          busy={busy}
+          perform={perform}
+        />
         <IsolationProcedurePanel
           asset={asset}
           canManage={canManage}
