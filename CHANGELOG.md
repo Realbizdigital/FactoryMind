@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### API
+
+- Add HTTP conditional requests, implemented once in the routing layer. Every successful GET carries a strong ETag, the SHA-256 of the serialized data (of the whole body for the CSV and account exports), with `Cache-Control: private, no-cache` and `Vary: Authorization, Cookie`, and answers a matching If-None-Match with an empty 304 that keeps nosniff and X-Request-ID; writes, errors and every other status stay no-store. The tag is a content digest rather than the record version because alert occurrences, meter readings and webhook delivery status change without a new version. PATCH and DELETE of the eleven versioned records (assets, work orders, meter plans, alert rules, alerts, maintenance schedules, production runs, parts, purchase orders, reports and webhooks) accept `If-Match: W/"v<version>"` in place of the body version, so a DELETE needs no body; a body version must agree (400 PRECONDITION_MISMATCH) and a stale one answers 412 PRECONDITION_FAILED. Version conflicts, 409 and 412 alike, now report the stored `currentVersion`. Malformed or misplaced preconditions answer 400 INVALID_PRECONDITION instead of being ignored. Responses that show a secret once never carry validators, and signing out sends `Clear-Site-Data: "cache"`. OpenAPI documents the headers and the 304 and 412 answers per operation, kept in parity with the route table by a test. The browser workspace keeps reading with no-store. No migration.
+
 ## 0.8.0 - 2026-11-01
 
 From recording maintenance to running a maintenance department. Operators report problems into a triaged queue, reliability engineers see whether equipment wears out and what replacement interval is cheapest, planners order and receive spare parts against the reorder list, and owners see their workspace's security weaknesses ranked with the fix for each.

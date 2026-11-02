@@ -62,6 +62,7 @@ FactoryMind is a TypeScript/Next.js application for factory capacity planning an
 | Security posture        | Ranked findings with fixes for owners and admins: two-factor coverage, token, webhook, secret and invitation hygiene; score and grade                 | Point-in-time and read-only; no alerts or enforcement        |
 | Operations              | Migrations, readiness, backup/integrity/prune CLI, audit, opt-in Prometheus metrics                                                                   | Single-host persistent SQLite, not horizontal scaling        |
 | Data portability        | Account JSON export of every owned record (bounded telemetry and audit history)                                                                       | Export only; no import of the export format                  |
+| HTTP caching            | Strong ETags with 304 revalidation on every read; If-Match updates and deletes of every versioned record, 412 on a stale version                      | Private caches only; no Last-Modified or range requests      |
 
 ## Architecture
 
@@ -247,7 +248,15 @@ curl -c /tmp/factorymind.cookies -H 'Origin: http://localhost:9002' -H 'Content-
 curl -b /tmp/factorymind.cookies 'http://localhost:9002/api/v1/assets?limit=50'
 ```
 
-Cookie files contain authentication material; keep them out of the repository/logs. Treat 401 as requiring sign-in, 409 as reload/reconciliation, and 429 as backoff using Retry-After. Respect request limits when retrying.
+Cookie files contain authentication material; keep them out of the repository/logs. Treat 401 as requiring sign-in, 409 and 412 as reload/reconciliation, and 429 as backoff using Retry-After. Respect request limits when retrying.
+
+### Caching and conditional requests
+
+Every successful read carries a strong ETag, the SHA-256 of its data, and is marked `private, no-cache` with `Vary: Authorization, Cookie`. Send the tag back in If-None-Match to get an empty 304 while nothing changed; polling integrations then skip unchanged bodies, although each 304 still counts against the request limits. Assets, work orders, meter plans, alert rules, alerts, schedules, production runs, parts, purchase orders, reports and webhooks also accept `If-Match: W/"v<version>"` on PATCH and DELETE instead of the body `version`; a stale version answers 412 with the stored `currentVersion` and changes nothing. Writes, errors and one-time secrets are never cached, and signing out clears the browser cache. See [docs/API.md](docs/API.md#caching-and-conditional-requests) for the rules and curl examples.
+
+```sh
+curl -b /tmp/factorymind.cookies -H 'Origin: http://localhost:9002' -H 'Content-Type: application/json' -H 'If-Match: W/"v1"' -X PATCH -d '{"status":"maintenance"}' "http://localhost:9002/api/v1/assets/$ASSET_ID"
+```
 
 ## Authentication and authorization
 
@@ -386,7 +395,7 @@ Windows are fixed intervals. A 429 response includes Retry-After. Counters survi
 | Pagination             | Limit 1-100; offset 0-10000                                     |
 | HTTP JSON              | Endpoint-specific streamed byte limits, not just Content-Length |
 
-PATCH and report DELETE requests require the last-read positive integer version. Edits increment it. Stale edits/deletes return 409 and preserve current data. Reload and reconcile rather than blindly retrying.
+PATCH and DELETE requests of versioned records require the last-read positive integer version, in the body or as `If-Match: W/"v<version>"`. Edits increment it. Stale edits/deletes return 409 (412 under If-Match) with the stored `currentVersion` and preserve current data. Reload and reconcile rather than blindly retrying.
 
 Optional report clientId values support replay-safe creation within an account: identical content returns the existing report; changed content under the same ID returns 409. Browser import uses original browser IDs as client IDs, so repeated exact imports do not duplicate reports. Existing server review state is not overwritten by another import.
 
