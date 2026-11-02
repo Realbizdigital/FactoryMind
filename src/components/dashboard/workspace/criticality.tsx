@@ -250,6 +250,8 @@ export function CriticalitySection({
 }) {
   if (!report) return null;
   const rows = [...SCALE].reverse();
+  // An empty grid says nothing, and the workspace already shows other tables.
+  const assessed = report.classes.some((group) => group.assets > 0);
   const cell = (likelihood: number, consequence: number) =>
     report.matrix.find(
       (item) =>
@@ -265,51 +267,57 @@ export function CriticalitySection({
           Assets in service by the worst consequence of a failure and how likely
           one is. Planners assess each asset in the asset registry.
         </p>
-        <div className="overflow-x-auto">
-          <table className="text-center text-sm">
-            <caption className="py-2 text-left">
-              Risk matrix: assets by likelihood and consequence
-            </caption>
-            <thead>
-              <tr>
-                <td />
-                {SCALE.map((consequence) => (
-                  <th key={consequence} scope="col" className="px-2">
-                    Consequence {consequence}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((likelihood) => (
-                <tr key={likelihood}>
-                  <th scope="row" className="px-2 text-left">
-                    Likelihood {likelihood}
-                  </th>
-                  {SCALE.map((consequence) => {
-                    const value = cell(likelihood, consequence);
-                    return (
-                      <td
-                        key={consequence}
-                        className={`border p-2 ${classStyles[value.riskClass]}`}
-                      >
-                        {value.assets}
-                        <span className="sr-only">
-                          {' '}
-                          {value.assets === 1 ? 'asset' : 'assets'}, class{' '}
-                          {value.riskClass}
-                        </span>
-                        <span aria-hidden="true" className="block text-xs">
-                          {value.riskClass}
-                        </span>
-                      </td>
-                    );
-                  })}
+        {assessed ? (
+          <div className="overflow-x-auto">
+            <table className="text-center text-sm">
+              <caption className="py-2 text-left">
+                Risk matrix: assets by likelihood and consequence
+              </caption>
+              <thead>
+                <tr>
+                  <td />
+                  {SCALE.map((consequence) => (
+                    <th key={consequence} scope="col" className="px-2">
+                      Consequence {consequence}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((likelihood) => (
+                  <tr key={likelihood}>
+                    <th scope="row" className="px-2 text-left">
+                      Likelihood {likelihood}
+                    </th>
+                    {SCALE.map((consequence) => {
+                      const value = cell(likelihood, consequence);
+                      return (
+                        <td
+                          key={consequence}
+                          className={`border p-2 ${classStyles[value.riskClass]}`}
+                        >
+                          {value.assets}
+                          <span className="sr-only">
+                            {' '}
+                            {value.assets === 1 ? 'asset' : 'assets'}, class{' '}
+                            {value.riskClass}
+                          </span>
+                          <span aria-hidden="true" className="block text-xs">
+                            {value.riskClass}
+                          </span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm">
+            No asset is assessed yet, so the risk matrix is empty.
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           {report.classes.map((group) => (
             <AssetList

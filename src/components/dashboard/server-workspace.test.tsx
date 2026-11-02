@@ -705,9 +705,9 @@ it('shows the risk matrix from the snapshot and lets only planners assess', asyn
   as('planner');
   render(<ServerWorkspace />);
   expect(
-    await screen.findByRole('table', {
-      name: 'Risk matrix: assets by likelihood and consequence',
-    })
+    await screen.findByText(
+      'No asset is assessed yet, so the risk matrix is empty.'
+    )
   ).toBeVisible();
   expect(screen.getByText('Not assessed (1)')).toBeVisible();
   expect(

@@ -13,7 +13,10 @@ import {
   suggestedPriority,
 } from './criticality';
 import { apiRequest } from '@/lib/api-client';
-import { riskClassOf } from '@/lib/criticality';
+import {
+  classPriority as classPriorityOf,
+  riskClassOf,
+} from '@/lib/criticality';
 import type {
   Asset,
   AssetCriticality,
@@ -287,6 +290,30 @@ it('draws the risk matrix and lists assets by class', () => {
   expect(within(unassessed).getByText('Feed pump (Pump)')).toBeInTheDocument();
   expect(
     within(unassessed).getByText(/Showing the 1 highest/)
+  ).toBeInTheDocument();
+});
+
+it('leaves out the empty matrix until an asset is assessed', () => {
+  const empty = (riskClass: 'A' | 'B' | 'C') => ({
+    riskClass,
+    minimumRisk: { A: 15, B: 8, C: 1 }[riskClass],
+    defaultPriority: classPriorityOf[riskClass],
+    assets: 0,
+    items: [],
+    truncated: false,
+  });
+  render(
+    <CriticalitySection
+      report={{
+        matrix: [],
+        classes: [empty('A'), empty('B'), empty('C')],
+        unassessed: { assets: 0, items: [], truncated: false },
+      }}
+    />
+  );
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(
+    screen.getByText('No asset is assessed yet, so the risk matrix is empty.')
   ).toBeInTheDocument();
 });
 
