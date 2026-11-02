@@ -6,6 +6,7 @@ import {
   maintenanceScorecard,
   reliabilityReport,
   SCORECARD_COST_ASSETS,
+  SCORECARD_RATE,
   type MaintenanceScorecard,
 } from './operations';
 
@@ -146,7 +147,7 @@ describe('the scorecard of an empty workspace', () => {
       previous: 0,
       trend: 'flat',
       status: 'no-data',
-      note: 'The target compares with the previous period, which has no figure.',
+      note: 'The target is a change from the previous period, which had nothing to compare with.',
     });
     expect(card.costs).toEqual({ byType: [], byAsset: [], assets: 0 });
     expect(card.generatedAt).toBe('2026-11-02T00:00:00.000Z');
@@ -790,6 +791,29 @@ describe('GET /reports/scorecard', () => {
     expect((await body(withToken(full, '?period=quarter'))).data.period).toBe(
       'quarter'
     );
+  });
+
+  it(`opens ${SCORECARD_RATE.maximum} scorecards a minute per workspace`, async () => {
+    for (let index = 0; index < SCORECARD_RATE.maximum; index++)
+      await body(fixture.request('/reports/scorecard'));
+    const refused = await fixture.request('/reports/scorecard');
+    expect(refused.status).toBe(429);
+    expect((await refused.json()).error.code).toBe('RATE_LIMITED');
+    expect(refused.headers.get('Retry-After')).toBe('60');
+    // A period that has not started is refused before it is counted.
+    expect(
+      (
+        await body(
+          fixture.request('/reports/scorecard?at=2027-01-01T00:00:00Z'),
+          400
+        )
+      ).error.code
+    ).toBe('INVALID_PERIOD');
+    await body(
+      fixture.request('/reports/scorecard', { cookie: fixture.bob.cookie })
+    );
+    fixture.advance(SCORECARD_RATE.windowMs);
+    await body(fixture.request('/reports/scorecard'));
   });
 
   it('is open to every workspace role, viewers included', async () => {

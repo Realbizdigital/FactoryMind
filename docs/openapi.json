@@ -21528,7 +21528,7 @@
             "integrationToken": []
           }
         ],
-        "description": "Computes planned and reactive work, PM and schedule compliance, backlog size and age, work-request response, MTTR, MTBF, OEE, maintenance cost by type and asset, inventory value and turns, and stock-outs for the period and the one before, each with its definition, previous value, trend and status against a documented target band. A period still running is reported to now and compared with the same span of the period before. Integration tokens also need inventory:read and production:read (403 INSUFFICIENT_SCOPE otherwise). 400 INVALID_PERIOD for a period that has not started. Nothing is stored.",
+        "description": "Computes planned and reactive work, PM and schedule compliance, backlog size and age, work-request response, MTTR, MTBF, OEE, maintenance cost by type and asset, inventory value and turns, and stock-outs for the period and the one before, each with its definition, previous value, trend and status against a documented target band. A period still running is reported to now and compared with the same span of the period before. Integration tokens also need inventory:read and production:read (403 INSUFFICIENT_SCOPE otherwise). 400 INVALID_PERIOD for a period that has not started. Each workspace can open 20 scorecards a minute (429 RATE_LIMITED with Retry-After). Nothing is stored.",
         "x-required-scope": "work-orders:read",
         "x-additional-scopes": ["inventory:read", "production:read"],
         "x-workspace-roles": ["admin", "planner", "technician", "viewer"]

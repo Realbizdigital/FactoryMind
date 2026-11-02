@@ -105,6 +105,23 @@ describe('reporting periods', () => {
     );
   });
 
+  it('keeps years below 100 as they are', () => {
+    expect(
+      scorecardWindows(
+        'quarter',
+        time('0099-11-20T00:00:00.000Z'),
+        time('2026-11-02T00:00:00.000Z')
+      )
+    ).toMatchObject({
+      current: {
+        label: 'Q4 99',
+        since: '0099-10-01T00:00:00.000Z',
+        periodEnd: '0100-01-01T00:00:00.000Z',
+      },
+      previous: { since: '0099-07-01T00:00:00.000Z' },
+    });
+  });
+
   it('refuses a period that has not started', () => {
     expect(
       scorecardWindows(

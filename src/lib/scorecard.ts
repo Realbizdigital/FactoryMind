@@ -43,10 +43,10 @@ function bounds(kind: ScorecardPeriod, at: number): [number, number] {
   const date = new Date(at);
   const span = kind === 'month' ? 1 : 3;
   const month = date.getUTCMonth() - (date.getUTCMonth() % span);
-  return [
-    Date.UTC(date.getUTCFullYear(), month, 1),
-    Date.UTC(date.getUTCFullYear(), month + span, 1),
-  ];
+  // setUTCFullYear keeps years below 100 as given; Date.UTC would move them to 19xx.
+  const first = (offset: number) =>
+    new Date(0).setUTCFullYear(date.getUTCFullYear(), month + offset, 1);
+  return [first(0), first(span)];
 }
 
 export function periodLabel(kind: ScorecardPeriod, start: number) {

@@ -20,8 +20,9 @@ import {
 } from '@/lib/scorecard';
 import type { scorecardFiltersSchema } from '../contracts';
 import { ApiError } from '../errors';
+import { consumeLimits } from '../rate-limit';
 import { bookedCosts, type BookedCost } from './costs';
-import { reliabilityReport } from './reliability';
+import { correctiveReliability } from './reliability';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -31,6 +32,12 @@ const YEAR = 365.25 * DAY;
 const EPSILON = 1e-9;
 /** Assets listed in the cost breakdown, highest cost first. */
 export const SCORECARD_COST_ASSETS = 10;
+/**
+ * At the account limits (200,000 labor entries and ledger movements in one quarter) a
+ * scorecard takes about 1.5 seconds, so each workspace opens at most 20 a minute, apart
+ * from the API's per-request limit.
+ */
+export const SCORECARD_RATE = { maximum: 20, windowMs: 60000 };
 
 export type ScorecardFact = {
   key: string;
@@ -145,8 +152,9 @@ const FACTS: Record<MetricKey, [string, string, MetricUnit][]> = {
     ['stockedParts', 'Stocked parts', 'count'],
   ],
 };
+// Said of a band on the change when the previous figure is missing or zero.
 const NO_COMPARISON =
-  'The target compares with the previous period, which has no figure.';
+  'The target is a change from the previous period, which had nothing to compare with.';
 
 const round = (value: number | null) =>
   value === null ? null : Math.round(value * 100) / 100;
@@ -321,21 +329,11 @@ function requestResponse(db: DatabaseSync, userId: string, span: Span) {
 }
 
 /** MTTR and MTBF exactly as the reliability report defines them for the same window. */
-function reliability(
-  db: DatabaseSync,
-  userId: string,
-  span: Span,
-  now: number
-) {
+function reliability(db: DatabaseSync, userId: string, span: Span) {
   // A period that began this very millisecond has no time to measure yet.
   const corrective =
     span.from < span.to
-      ? reliabilityReport(
-          db,
-          userId,
-          { since: span.since, until: span.until },
-          now
-        ).corrective
+      ? correctiveReliability(db, userId, span.since, span.until)
       : null;
   return {
     mttr: reading(
@@ -481,7 +479,7 @@ function measure(
       ...compliance(db, userId, span, now),
       ...backlog(db, userId, span),
       requestResponse: requestResponse(db, userId, span),
-      ...reliability(db, userId, span, now),
+      ...reliability(db, userId, span),
       oee: oee(db, userId, span),
       maintenanceCost: cost(costs),
       ...stores(db, userId, span),
@@ -604,6 +602,7 @@ export function maintenanceScorecard(
       'INVALID_PERIOD',
       'That period has not started yet. Choose a date up to now.'
     );
+  consumeLimits(db, userId, [{ scope: 'scorecard', ...SCORECARD_RATE }], now);
   const current = measure(db, userId, windows.current, now);
   const previous = measure(db, userId, windows.previous, now);
   const metrics = (Object.keys(scorecardMetrics) as MetricKey[]).map((key) =>
