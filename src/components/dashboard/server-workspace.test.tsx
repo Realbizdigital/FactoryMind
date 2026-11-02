@@ -25,6 +25,15 @@ const report = {
   updatedAt: '2026-01-01',
 };
 const empty = { items: [], total: 0, limit: 100, offset: 0 };
+const unranked = {
+  asOf: '2026-10-28T00:00:00.000Z',
+  comparedWith: '2026-09-28T00:00:00.000Z',
+  bands: { good: 0, watch: 0, poor: 0, critical: 0 },
+  ...empty,
+};
+/** Answer requests a test does not look at: an empty page or an empty ranking. */
+const other = (path: string) =>
+  (path.startsWith('/assets/health') ? unranked : empty) as never;
 const snapshot = {
   workspace: { ownerId: 'alice', ownerName: 'Alice', role: 'owner' },
   summary: {
@@ -85,7 +94,7 @@ beforeEach(() => {
         skippedRetiredAssets: 0,
         limited: false,
       } as never;
-    return empty as never;
+    return other(path);
   });
 });
 afterEach(() => {
@@ -157,7 +166,7 @@ it('ranks asset health once on load, apart from the snapshot', async () => {
         assets: { ...empty, items: [motor], total: 1 },
       } as never;
     if (path === '/assets/health?limit=100') return fleet as never;
-    return empty as never;
+    return other(path);
   });
   render(<ServerWorkspace />);
   const tree = await screen.findByRole('list', { name: 'Asset tree' });
@@ -168,13 +177,47 @@ it('ranks asset health once on load, apart from the snapshot', async () => {
       .mock.calls.filter(([path]) => path === '/assets/health?limit=100')
   ).toHaveLength(1);
 });
+it('ranks health again on request and reports a failed ranking', async () => {
+  let answer: () => Promise<unknown> = async () => fleet;
+  vi.mocked(apiRequest).mockImplementation(async (path) => {
+    if (path === '/account/workspace')
+      return {
+        ...snapshot,
+        assets: { ...empty, items: [motor], total: 1 },
+      } as never;
+    if (path === '/assets/health?limit=100') return (await answer()) as never;
+    return other(path);
+  });
+  render(<ServerWorkspace />);
+  const card = (await screen.findByText('Worst assets')).closest(
+    'div'
+  )!.parentElement!;
+  await waitFor(() => expect(card).toHaveTextContent('Motor one'));
+  answer = async () => ({
+    ...fleet,
+    bands: { good: 1, watch: 0, poor: 0, critical: 0 },
+    items: [{ ...fleet.items[0], score: 90, band: 'good', mainDriver: null }],
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh health' }));
+  await waitFor(() =>
+    expect(screen.getByRole('list', { name: 'Asset tree' })).toHaveTextContent(
+      'Health 90 good'
+    )
+  );
+  answer = async () => {
+    throw new Error('Too many requests.');
+  };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh health' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Too many requests.'
+  );
+  expect(screen.getByRole('button', { name: 'Refresh health' })).toBeEnabled();
+});
 it('reports a health ranking that could not be loaded', async () => {
   vi.mocked(apiRequest).mockImplementation(async (path) => {
     if (path === '/assets/health?limit=100')
       throw new Error('The health index also needs the alerts:read scope.');
-    return path === '/account/workspace'
-      ? (snapshot as never)
-      : (empty as never);
+    return path === '/account/workspace' ? (snapshot as never) : other(path);
   });
   render(<ServerWorkspace />);
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -204,7 +247,7 @@ it('tells members whose workspace they are changing and who changed what', async
             ],
           },
         } as never)
-      : (empty as never)
+      : other(path)
   );
   render(<ServerWorkspace />);
   expect(await screen.findByText(/You are working in/)).toHaveTextContent(
@@ -243,7 +286,7 @@ it('shows the triage queue from the snapshot and keeps triage from viewers', asy
             workspace: { ownerId: 'alice', ownerName: 'Alice', role },
             workRequests: { ...empty, items: [open], total: 1 },
           } as never)
-        : (empty as never)
+        : other(path)
     );
   as('planner');
   render(<ServerWorkspace />);

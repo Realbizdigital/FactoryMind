@@ -5,6 +5,7 @@ import { ServerReportsSection } from './workspace/reports';
 import { TelemetrySection } from './workspace/telemetry';
 import { OrdersSection } from './workspace/work-orders';
 import { AssetsSection } from './workspace/assets';
+import { WorstAssetsCard } from './workspace/asset-health';
 import { AlertsSection } from './workspace/alerts';
 import { ReliabilitySection } from './workspace/reliability';
 import { SchedulesSection } from './workspace/schedules';
@@ -72,6 +73,7 @@ export function ServerWorkspace() {
   const [meterPlans, setMeterPlans] = useState<MeterPlan[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [health, setHealth] = useState<FleetHealth | null>(null);
+  const [rankingHealth, setRankingHealth] = useState(false);
   const [workspace, setWorkspace] = useState<
     WorkspaceSnapshot['workspace'] | null
   >(null);
@@ -135,6 +137,17 @@ export function ServerWorkspace() {
       active = false;
     };
   }, [load, accept, fail, loadHealth]);
+  const refreshHealth = async () => {
+    setRankingHealth(true);
+    setError('');
+    try {
+      setHealth(await loadHealth());
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setRankingHealth(false);
+    }
+  };
   const perform: Perform = async (run, success) => {
     setBusy(true);
     setError('');
@@ -275,6 +288,11 @@ export function ServerWorkspace() {
               records and do not establish machine safety or connectivity.
             </p>
           )}
+          <WorstAssetsCard
+            health={health}
+            busy={rankingHealth}
+            onRefresh={() => void refreshHealth()}
+          />
           <AssetsSection
             assets={assets}
             health={health}

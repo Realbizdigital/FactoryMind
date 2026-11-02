@@ -1,8 +1,19 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
-import { AssetHealthPanel, HealthBadge, trendText } from './asset-health';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  AssetHealthPanel,
+  HealthBadge,
+  trendText,
+  WorstAssetsCard,
+} from './asset-health';
 import { apiRequest } from '@/lib/api-client';
-import type { AssetHealth } from '@/server/operations';
+import type { AssetHealth, FleetHealth } from '@/server/operations';
 vi.mock('@/lib/api-client', async (original) => ({
   ...(await original<typeof import('@/lib/api-client')>()),
   apiRequest: vi.fn(),
@@ -115,4 +126,92 @@ it('reports a failed load and ignores answers after closing', async () => {
   answer(health);
   await Promise.resolve();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+describe('the worst assets card', () => {
+  const item = (
+    name: string,
+    score: number,
+    band: FleetHealth['items'][number]['band'],
+    driver: string | null
+  ): FleetHealth['items'][number] => ({
+    asset: { ...health.asset, id: name, name },
+    score,
+    band,
+    trend: { previousScore: score + 10, change: -10, direction: 'worsening' },
+    mainDriver: driver === null ? null : { key: 'backlog', driver },
+  });
+  const ranking: FleetHealth = {
+    asOf: '2026-10-28T00:00:00.000Z',
+    comparedWith: '2026-09-28T00:00:00.000Z',
+    bands: { good: 1, watch: 2, poor: 2, critical: 1 },
+    items: [
+      item('Press', 31, 'critical', '5 open work orders.'),
+      item('Pump', 45, 'poor', '1 critical alert active.'),
+      item('Fan', 52, 'poor', 'Last reading 30 hours ago.'),
+      item('Saw', 64, 'watch', '2 failures in the last 365 days.'),
+      item('Lathe', 70, 'watch', '1 overdue by 3 days.'),
+      item('Drill', 100, 'good', null),
+    ],
+    total: 6,
+    limit: 100,
+    offset: 0,
+  };
+
+  it('lists the five lowest scores with what drives each', () => {
+    const refresh = vi.fn();
+    render(
+      <WorstAssetsCard health={ranking} busy={false} onRefresh={refresh} />
+    );
+    expect(screen.getByText(/across 6 assets in service/)).toHaveTextContent(
+      '1 good, 2 watch, 2 poor, 1 critical across 6 assets'
+    );
+    const list = screen.getByRole('list', { name: 'Lowest health first' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent?.split(' ')[1])).toEqual([
+      '31',
+      '45',
+      '52',
+      '64',
+      '70',
+    ]);
+    expect(rows[0]).toHaveTextContent(
+      'Health 31 criticalPress5 open work orders. Worsening: -10 over 30 days (was 41).'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh health' }));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('says when nothing calls for attention, nothing is ranked or a ranking is under way', () => {
+    const { rerender } = render(
+      <WorstAssetsCard
+        health={{ ...ranking, items: ranking.items.slice(5), total: 1 }}
+        busy
+        onRefresh={() => {}}
+      />
+    );
+    expect(screen.getByText(/across 1 asset in service/)).toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent(
+      'Nothing calls for attention.'
+    );
+    expect(
+      screen.getByRole('button', { name: 'Refresh health' })
+    ).toBeDisabled();
+    rerender(
+      <WorstAssetsCard
+        health={{ ...ranking, items: [], total: 0 }}
+        busy={false}
+        onRefresh={() => {}}
+      />
+    );
+    expect(
+      screen.getByText('No assets in service to rank.')
+    ).toBeInTheDocument();
+    rerender(
+      <WorstAssetsCard health={null} busy={false} onRefresh={() => {}} />
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Ranking assets by health...'
+    );
+  });
 });
